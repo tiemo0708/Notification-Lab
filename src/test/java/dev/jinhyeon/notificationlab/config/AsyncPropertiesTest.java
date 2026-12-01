@@ -19,10 +19,11 @@ class AsyncPropertiesTest {
             assertThat(context).hasNotFailed();
             assertThat(context.getBean(RelayProperties.class)).isEqualTo(new RelayProperties(1, 1));
         });
-        runner.withPropertyValues("app.async.relay.publish-batch-size=1", "app.async.relay.submission-window-size=10")
+        runner.withPropertyValues("app.async.relay.publish-batch-size=1", "app.async.relay.submission-window-size=10",
+                        "app.async.relay.campaign-chunk-round-robin=true")
                 .run(context -> {
                     assertThat(context).hasNotFailed();
-                    assertThat(context.getBean(RelayProperties.class)).isEqualTo(new RelayProperties(1, 10));
+                    assertThat(context.getBean(RelayProperties.class)).isEqualTo(new RelayProperties(1, 10, true));
                 });
         for (int invalid : new int[]{0, 11}) {
             runner.withPropertyValues("app.async.relay.submission-window-size=" + invalid)

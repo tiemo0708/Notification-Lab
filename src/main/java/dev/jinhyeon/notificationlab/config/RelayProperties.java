@@ -10,11 +10,16 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties("app.async.relay")
 public record RelayProperties(@DefaultValue("1") @Min(1) @Max(10) int publishBatchSize,
-                              @DefaultValue("1") @Min(1) @Max(10) int submissionWindowSize) {
+                              @DefaultValue("1") @Min(1) @Max(10) int submissionWindowSize,
+                              @DefaultValue("false") boolean campaignChunkRoundRobin) {
     @ConstructorBinding
     public RelayProperties { }
 
     public RelayProperties(int publishBatchSize) {
         this(publishBatchSize, 1);
+    }
+
+    public RelayProperties(int publishBatchSize, int submissionWindowSize) {
+        this(publishBatchSize, submissionWindowSize, false);
     }
 }

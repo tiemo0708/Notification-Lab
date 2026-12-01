@@ -116,7 +116,8 @@ class WorkerAdmissionTest {
 
     @Test
     void rejectsInvalidBounds() {
-        for (int[] v : List.of(new int[]{0,1,1,100}, new int[]{4,1,1,100}, new int[]{2,3,1,100},
+        assertThat(new WorkerProperties(4, 4, 0, 100).maxActive()).isEqualTo(4);
+        for (int[] v : List.of(new int[]{0,1,1,100}, new int[]{5,1,1,100}, new int[]{2,3,1,100},
                 new int[]{1,0,1,100}, new int[]{1,1,-1,100}, new int[]{1,1,4,100},
                 new int[]{1,1,1,0}, new int[]{1,1,1,5001})) {
             assertThatThrownBy(() -> new WorkerProperties(v[0],v[1],v[2],v[3])).isInstanceOf(IllegalArgumentException.class);

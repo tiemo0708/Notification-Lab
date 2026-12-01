@@ -1,8 +1,13 @@
 package dev.jinhyeon.notificationlab.outbox;
 
-import dev.jinhyeon.notificationlab.config.TrafficRouting;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
+import dev.jinhyeon.notificationlab.campaign.CampaignChunk;
 import dev.jinhyeon.notificationlab.config.AsyncProperties;
 import dev.jinhyeon.notificationlab.config.RelayProperties;
+import dev.jinhyeon.notificationlab.config.TrafficRouting;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
@@ -31,6 +36,8 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "app.async.relay-enabled", havingValue = "true", matchIfMissing = true)
 public class OutboxRelay {
     private static final Logger log = LoggerFactory.getLogger(OutboxRelay.class);
+    private static final ObjectReader campaignChunkReader = new ObjectMapper().readerFor(CampaignChunk.class)
+            .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.ACCEPT_FLOAT_AS_INT);
     private final OutboxStore store;
     private final KafkaTemplate<String, String> kafka;
     private final AsyncProperties properties;
@@ -42,6 +49,7 @@ public class OutboxRelay {
     private final Timer runTime;
     private final int publishBatchSize;
     private final int submissionWindowSize;
+    private final boolean campaignChunkRoundRobin;
     private final long ackWaitNanos;
     private final AtomicBoolean running = new AtomicBoolean();
     // A timed-out/interrupted send can still be alive in the producer between scheduled runs.
@@ -69,6 +77,7 @@ public class OutboxRelay {
         if (ackWait.isNegative() || ackWait.isZero() || ackWait.compareTo(Duration.ofSeconds(12)) > 0) throw new IllegalArgumentException("ACK wait must be positive and at most 12 seconds");
         this.publishBatchSize = relay.publishBatchSize();
         this.submissionWindowSize = relay.submissionWindowSize();
+        this.campaignChunkRoundRobin = relay.campaignChunkRoundRobin();
         this.ackWaitNanos = ackWait.toNanos();
         this.store = store;
         this.kafka = kafka;
@@ -114,7 +123,7 @@ public class OutboxRelay {
                         var ack = Timer.start(registry);
                         try {
                             // No surrounding DB transaction. Only confirmed ACKs can become PUBLISHED.
-                            kafka.send(routing.destination(claim.eventType()), claim.kafkaKey(), claim.payload()).get(ackWaitNanos, TimeUnit.NANOSECONDS);
+                            send(claim).get(ackWaitNanos, TimeUnit.NANOSECONDS);
                         } finally {
                             ack.stop(ackTime);
                         }
@@ -144,6 +153,27 @@ public class OutboxRelay {
     private record Pending(OutboxStore.Claim claim, CompletableFuture<SendResult<String, String>> future,
                            long startedNanos) { }
 
+    private CompletableFuture<SendResult<String, String>> send(OutboxStore.Claim claim) {
+        String topic = routing.destination(claim.eventType());
+        if (!campaignChunkRoundRobin || !CampaignChunk.EVENT_TYPE.equals(claim.eventType())) {
+            return kafka.send(topic, claim.kafkaKey(), claim.payload());
+        }
+        CampaignChunk chunk;
+        try {
+            chunk = campaignChunkReader.readValue(claim.payload());
+        } catch (JsonProcessingException invalid) {
+            throw new IllegalArgumentException("Invalid campaign chunk routing payload");
+        }
+        if (chunk == null) throw new IllegalArgumentException("Missing campaign chunk routing payload");
+        int partitionCount = kafka.partitionsFor(topic).size();
+        if (partitionCount == 0) throw new IllegalStateException("Campaign topic has no partitions");
+
+        // The persisted ordinal keeps a re-claimed event on the same partition for a fixed topology.
+        long chunkIndex = (chunk.firstOrdinal() - 1) / CampaignChunk.SIZE;
+        int partition = (int) (chunkIndex % partitionCount);
+        return kafka.send(topic, partition, claim.kafkaKey(), claim.payload());
+    }
+
     private void relayWindows(List<OutboxStore.Claim> acknowledged) {
         int claimed = 0;
         while (claimed < 50 && !stopping && !Thread.currentThread().isInterrupted()) {
@@ -172,7 +202,7 @@ public class OutboxRelay {
                     }
                     long started = System.nanoTime();
                     try {
-                        var future = kafka.send(routing.destination(claim.eventType()), claim.kafkaKey(), claim.payload());
+                        var future = send(claim);
                         pending.add(new Pending(claim, future, started));
                         if (future.isCompletedExceptionally()) {
                             halt = true;

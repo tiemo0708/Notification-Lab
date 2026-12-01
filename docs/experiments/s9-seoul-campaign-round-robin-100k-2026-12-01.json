@@ -1,0 +1,147 @@
+{
+  "dateKst": "2026-12-01",
+  "location": "ap-northeast-2, existing m7i-flex.large",
+  "scope": "scheduled campaign / HTTP Mock / same JVM independent app contexts",
+  "sourceWorkspaceBase": "027f254aceedf421013f5aac213ead2bf63173f6",
+  "applicationSourceManifestSha256": "9da369de0ffa8f776160a04cde369bacee3971961471ce43c9a24e78755965b6",
+  "outboxRelaySourceSha256": "c73ce2f07ffdfa8c1fa124b9221c5c5cdb98395b29b59f46e4135b9e5416cd51",
+  "runtimeArchiveSha256": "de174c711278443afc55c7b3e641ef9977b36cd6682f25e96b6526cfe45670b3",
+  "rawReportSha256": "6d4e4a459c2e987dc477a5a513674c14e3d6dc921ff21b44cf42a83e0ca899f0",
+  "campaignRelayOption": "app.async.relay.campaign-chunk-round-robin=true",
+  "campaignProfile": "campaign-flexible",
+  "campaignTargets": 100000,
+  "campaignRequestRecords": 1000,
+  "databaseLayout": "SHARED_INSTANCE",
+  "campaignPartitions": {
+    "recoveryCapacity": 12,
+    "deadLetterPartitions": 3,
+    "retryPartitions": 3,
+    "requestsByConsumer": [
+      [
+        0
+      ],
+      [
+        1
+      ],
+      [
+        2
+      ],
+      [
+        3
+      ]
+    ],
+    "requestedPartitions": 4
+  },
+  "campaignConsumers": {
+    "configuredConsumers": 4,
+    "assignedPartitions": 7,
+    "workerMaxActive": 4,
+    "ackMode": "RECORD",
+    "syncCommits": true,
+    "childContainers": 4
+  },
+  "settings": {
+    "campaignBurst": 20,
+    "mockDelayMillis": 1,
+    "httpConnectionsPerLane": {
+      "REALTIME": 3,
+      "CAMPAIGN": 4
+    },
+    "totalRate": 1000,
+    "campaignRate": 200,
+    "totalBurst": 100,
+    "baselineProbes": 50,
+    "probeDelayMillis": 200,
+    "campaignWorkerMaxActive": 4,
+    "realtimeWorkerMaxActive": 3,
+    "recoveryCapacityPerLane": 12
+  },
+  "scheduledAtUtc": "2026-12-01T00:37:40Z",
+  "preparedAtUtc": "2026-12-01T00:34:03.292304Z",
+  "preparationSeconds": 195.589429716,
+  "finishedAtUtc": "2026-12-01T00:50:19.129417763Z",
+  "acceptanceMilestonesMillis": {
+    "p95Target": 95000,
+    "last": 751098.017272,
+    "firstAcceptedAtUtc": "2026-12-01T00:37:43.112305563Z",
+    "first": 3112.305563,
+    "p95": 716418.656824,
+    "p95AcceptedAtUtc": "2026-12-01T00:49:36.418656824Z"
+  },
+  "partitionAcceptances": [
+    {
+      "targets": 25000,
+      "firstMs": 3475.352719,
+      "partition": 0,
+      "p95Ms": 715595.428206,
+      "lastMs": 749864.532524
+    },
+    {
+      "targets": 25000,
+      "firstMs": 3954.905991,
+      "partition": 1,
+      "p95Ms": 716429.185892,
+      "lastMs": 750569.552182
+    },
+    {
+      "targets": 25000,
+      "firstMs": 3112.305563,
+      "partition": 2,
+      "p95Ms": 717197.037462,
+      "lastMs": 751098.017272
+    },
+    {
+      "targets": 25000,
+      "firstMs": 4186.991298,
+      "partition": 3,
+      "p95Ms": 716478.579004,
+      "lastMs": 750512.030532
+    }
+  ],
+  "onlyLastPartitionSeconds": 0.5284650899999542,
+  "averageMockAcceptancesPerSecond": 133.1384156267668,
+  "above100PerSecond": true,
+  "realtimeApiP95Ms": 34.518315,
+  "realtimeApiP95Within50Ms": true,
+  "realtimeApiSampleCount": 3234,
+  "actualCampaignResultCommits": {
+    "total": 22484,
+    "commitsBySize": {
+      "1": 250,
+      "2": 995,
+      "3": 2432,
+      "4": 3571,
+      "5": 15236
+    },
+    "verifiedSuccessResults": 100000
+  },
+  "audit": {
+    "uniqueRealtime": 3284,
+    "invalid": 0,
+    "duplicates": 0,
+    "uniqueCampaign": 100000
+  },
+  "missingCampaignAcceptances": 0,
+  "campaignDbCompleted": 100000,
+  "realtimeDbCompleted": 3284,
+  "mockRequests": 103284,
+  "mockIdempotencyReplays": 0,
+  "finalKafkaOffsetsAgree": true,
+  "retryAndDeadLetterRecords": 0,
+  "junit": {
+    "freshPassed": 1,
+    "failed": 0,
+    "skipped": 0
+  },
+  "accessAndCleanup": {
+    "bootstrap": "Seoul EC2 Instance Connect on TCP 22 and Mac IPv4 /32 temporary SSH on TCP 2222",
+    "remoteScratchRemoved": true,
+    "initialContainerSetVerified": true,
+    "temporaryEicAndMacSshRulesRestored": true,
+    "temporary2222ServiceAndCleanupTimerInactive": true,
+    "original22ListenersVerified": true,
+    "bothInstancesStopped": true,
+    "at": "2026-12-01T00:53:32.973Z"
+  },
+  "localEvidenceDirectory": "build/reports/seoul-campaign-round-robin-100k-20261201/"
+}
