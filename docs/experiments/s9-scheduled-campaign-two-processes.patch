@@ -1,0 +1,241 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -83,7 +83,9 @@
+     private final ObjectMapper mapper = new ObjectMapper();
+     private final List<Probe> probes = new ArrayList<>();
+     private final Map<String, Object> report = new LinkedHashMap<>();
+-    private final String quotaKey = "test:delivery-pilot:" + UUID.randomUUID();
++    private final boolean twoProcesses = Boolean.getBoolean("campaign.delivery.twoWorkerProcesses");
++    private String workerSlot;
++    private String quotaKey = "test:delivery-pilot:" + UUID.randomUUID();
+     private String mockUrl;
+     private int maxProbes;
+     private int relayInstances;
+@@ -193,7 +195,8 @@
+                 "probeDelayMillis", 200, "baselineProbes", BASELINE_PROBES, "mockDelayMillis", 1));
+         if (consumerComparison) {
+             settings.remove("workersPerLane");
+-            settings.put("campaignWorkerMaxActive", campaignConsumers); settings.put("realtimeWorkerMaxActive", 3);
++            if (twoProcesses) settings.put("campaignWorkerMaxActivePerProcess", campaignConsumers);
++            else settings.put("campaignWorkerMaxActive", campaignConsumers); settings.put("realtimeWorkerMaxActive", 3);
+         }
+         if (partitionComparison || compressionComparison || windowComparison) settings.put("recoveryCapacityPerLane", 12);
+         report.put("settings", settings);
+@@ -298,6 +301,11 @@
+                         report.put("baselineLatencyMs", latency(jdbc, "title='BASELINE' AND traffic_class='REALTIME'", BASELINE_PROBES));
+                         long drainStart = System.nanoTime() + Duration.between(Instant.now(), scheduledAt).toNanos();
+                         if (apiRequestTiming != null) apiRequestTiming.markDrainStart(drainStart);
++                        if (twoProcesses) {
++                            measureTwoProcesses(http, realtime, admin, audit, mock.getBean(MockPushEndpoint.class), campaignId,
++                                    targets, scheduledAt, drainStart, comparisonOutput, bounds);
++                            return;
++                        }
+                         var partitionProgress = new ArrayList<Map<String, Object>>();
+                         report.put("campaignRequestPartitionProgress", partitionProgress);
+                         var samples = new ArrayList<Map<String, Object>>();
+@@ -506,6 +514,169 @@
+         }
+     }
+ 
++    void runWorkerProcess(String name, int port, int consumers) throws Exception {
++        assertThat(consumers).isIn(2, 3);
++        workerSlot = name;
++        mockUrl = java.util.Objects.requireNonNull(System.getenv("LAB_WORKER_MOCK"));
++        quotaKey = java.util.Objects.requireNonNull(System.getenv("LAB_WORKER_QUOTA_KEY"));
++        campaignConsumers = consumers;
++        campaignPartitions = 6;
++        partitionComparison = true;
++        completionSize = 5;
++        try (var app = application("CAMPAIGN", true)) {
++            var routing = app.getBean(TrafficRouting.class);
++            var listener = (org.springframework.kafka.listener.ConcurrentMessageListenerContainer<?, ?>)
++                    app.getBean(KafkaListenerEndpointRegistry.class).getListenerContainer("notification-worker");
++            var config = app.getBean(dev.jinhyeon.notificationlab.config.WorkerProperties.class);
++            var http = app.getBean(dev.jinhyeon.notificationlab.config.ProviderProperties.class).http();
++            var redis = app.getBean(dev.jinhyeon.notificationlab.config.RateLimitProperties.class);
++            assertThat(app.getBeanNamesForType(dev.jinhyeon.notificationlab.outbox.OutboxRelay.class)).isEmpty();
++            assertThat(app.containsBean("campaignClaimBatches")).isTrue();
++            assertThat(app.getBeansOfType(dev.jinhyeon.notificationlab.worker.CampaignCompletionBatch.Factory.class)).hasSize(1);
++            assertThat(app.getEnvironment().getActiveProfiles()).contains("campaign-flexible");
++            assertThat(listener.getConcurrency()).isEqualTo(consumers);
++            assertThat(config.maxActive()).isEqualTo(consumers);
++            assertThat(http.maxConnections()).isEqualTo(4);
++            assertThat(redis.maxConnections()).isEqualTo(4);
++            assertThat(redis.key()).isEqualTo(quotaKey);
++            assertThat(listener.getContainerProperties().getAckMode().name()).isEqualTo("RECORD");
++            var affinity = SharedCpuSystem.verify(cpuMask).get("processAffinity");
++            var fixed = Map.of("consumers", consumers, "activeLimit", config.maxActive(), "httpConnections", http.maxConnections(),
++                    "redisConnections", redis.maxConnections(), "cpuList", affinity, "group", routing.group(),
++                    "ackMode", "RECORD", "relayEnabled", false, "workerDbTiming", timings.containsKey("CAMPAIGN"));
++            assertThat(timings).containsKey("CAMPAIGN");
++            CampaignWorkerProcesses.serve(name, port, () -> {
++                checkRunning(app, name);
++                return (long) completed(app);
++            }, () -> {
++                var state = new LinkedHashMap<String, Object>();
++                state.put("pid", ProcessHandle.current().pid());
++                state.put("settings", fixed);
++                state.put("completed", (long) completed(app));
++                state.put("quota", quotaCounters(app));
++                var counts = new LinkedHashMap<Integer, Long>();
++                for (int size = 1; size <= 5; size++) counts.put(size,
++                        (long) counter(app, "notification.worker.campaign.claim.commits", "size", Integer.toString(size)));
++                state.put("claimCommitsBySize", counts);
++                if (completed(app) > 0) state.put("resultCommits", resultCommits(app, (int) completed(app)));
++                var stages = new LinkedHashMap<String, Object>();
++                var registry = app.getBean(MeterRegistry.class);
++                for (String stage : List.of("worker.handler", "worker.claim.initial", "worker.claim.admitted", "worker.provider", "worker.complete")) {
++                    var timer = registry.get("notification.pipeline.stage").tag("stage", stage).timer();
++                    stages.put(stage, Map.of("count", timer.count(), "totalMs", timer.totalTime(TimeUnit.MILLISECONDS)));
++                }
++                state.put("stages", stages);
++                return state;
++            });
++        }
++    }
++
++    private void measureTwoProcesses(HttpClient http, ConfigurableApplicationContext realtime, Admin admin,
++            Audit audit, MockPushEndpoint mock, UUID campaignId, int targets, Instant scheduledAt, long drainStart,
++            Path output, CampaignDeliveryBounds bounds) throws Exception {
++        int perProcess = campaignConsumers;
++        assertThat(perProcess).isIn(2, 3);
++        assertThat(campaignPartitions).isEqualTo(6);
++        assertThat(campaignRate).isEqualTo(1000);
++        assertThat(targets).isEqualTo(10_000);
++        int campaignRecords = Math.ceilDiv(targets, CampaignChunk.SIZE);
++        var samples = new ArrayList<Map<String, Object>>();
++        report.put("samples", samples);
++        report.put("scope", "scheduled HTTP Mock, two worker-only JVMs on the shared 4-vCPU cpuset; realtime, Mock and one campaign relay in the coordinator");
++        report.put("coordinatorPid", ProcessHandle.current().pid());
++        report.put("workerProcesses", 2);
++        report.put("consumersPerWorkerProcess", perProcess);
++        report.put("totalCampaignConsumers", 2 * perProcess);
++        report.put("campaignProfile", "campaign-flexible");
++        // The legacy fields describe a single campaign context. Replace them with the observed two-process topology.
++        report.remove("consumerComparison");
++        report.remove("partitionComparison");
++        var jdbc = realtime.getBean(JdbcTemplate.class);
++        try (var campaign = application("CAMPAIGN", true);
++             var workers = CampaignWorkerProcesses.start(output, mockUrl, quotaKey, perProcess)) {
++            var routing = campaign.getBean(TrafficRouting.class);
++            var listener = campaign.getBean(KafkaListenerEndpointRegistry.class).getListenerContainer("notification-worker");
++            assertThat(listener.isRunning()).isFalse();
++            assertThat(campaign.getBeansOfType(dev.jinhyeon.notificationlab.outbox.OutboxRelay.class)).hasSize(1);
++            var owner = CampaignWorkerProcesses.awaitOwnership(admin, routing, perProcess);
++            report.put("ownershipBefore", owner);
++            var campaignJdbc = campaign.getBean(JdbcTemplate.class);
++            assertThat(jdbc.queryForObject("SELECT @@server_uuid", String.class))
++                    .isEqualTo(campaignJdbc.queryForObject("SELECT @@server_uuid", String.class));
++            report.put("mysqlDurability", Map.of("campaign", durability(campaignJdbc), "realtime", durability(jdbc)));
++            assertThat(offsets(admin, campaign)).hasSize(12).allSatisfy(row -> assertThat(row.get("end")).isEqualTo(0L));
++            assertThat(Instant.now()).isBefore(scheduledAt.minusSeconds(1));
++            var before = workers.snapshot();
++            report.put("workerBefore", before);
++            for (var state : before.values()) {
++                assertThat(state.required("completed").asLong()).isZero();
++                assertThat(state.at("/quota/allowed").asLong(-1)).isZero();
++            }
++            report.put("realtimeQuotaBefore", quotaCounters(realtime));
++            assertThat(audit.summary().get("uniqueCampaign")).isZero();
++            assertThat(Instant.now()).isBefore(scheduledAt);
++            while (Instant.now().isBefore(scheduledAt)) Thread.sleep(5);
++            long nextSample = 0;
++            long done;
++            while ((done = workers.completed()) < targets) {
++                if (seconds(drainStart) > bounds.drainLimitSeconds()) throw new IllegalStateException("Two-process drain timed out");
++                checkRunning(realtime, "realtime");
++                probe(http, realtime, "MIXED");
++                if (System.nanoTime() >= nextSample) {
++                    if (samples.size() >= bounds.maxResourceSamples()) throw new IllegalStateException("Resource sample bound exceeded");
++                    samples.add(twoProcessSample(campaign, realtime, drainStart, done));
++                    nextSample = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
++                }
++                Thread.sleep(200);
++            }
++            assertThat(done).isEqualTo(targets);
++            samples.add(twoProcessSample(campaign, realtime, drainStart, done));
++            int mixed = probes.size() - BASELINE_PROBES;
++            assertThat(mixed).isGreaterThanOrEqualTo(10);
++            report.put("mixedProbes", mixed);
++            await().atMost(Duration.ofSeconds(30)).until(() -> accepted(jdbc, "REALTIME") == probes.size());
++            awaitOffsets(admin, campaign, campaignRecords);
++            awaitOffsets(admin, realtime, probes.size());
++            var afterOwner = CampaignWorkerProcesses.ownership(admin, routing, perProcess);
++            assertThat(afterOwner).isEqualTo(owner);
++            report.put("ownershipAfter", afterOwner);
++            var after = workers.snapshot();
++            report.put("workerAfter", after);
++            var targetPartitions = campaignTargetPartitions(SharedCpuSystem.KAFKA, routing.topic(), campaignId, targets);
++            for (var entry : after.entrySet()) {
++                var assigned = owner.requests().entrySet().stream().filter(e -> e.getKey().startsWith(entry.getKey() + "-"))
++                        .flatMap(e -> e.getValue().stream()).collect(java.util.stream.Collectors.toSet());
++                long expected = Arrays.stream(targetPartitions).skip(1).filter(assigned::contains).count();
++                var state = entry.getValue();
++                assertThat(state.required("pid")).isEqualTo(before.get(entry.getKey()).required("pid"));
++                assertThat(state.required("completed").asLong()).isEqualTo(expected).isPositive();
++                assertThat(state.at("/quota/allowed").asLong(-1)).as("campaign permit count " + entry.getKey()).isEqualTo(expected);
++                assertThat(state.at("/stages/worker.provider/count").asLong(-1)).isEqualTo(expected);
++            }
++            report.put("mockAcceptanceElapsedMs", audit.milestones(scheduledAt));
++            report.put("campaignAcceptanceByPartition", audit.partitionMilestones(scheduledAt, targetPartitions));
++            report.put("realtimeQuotaAfter", quotaCounters(realtime));
++            report.put("realtimeStageTimings", stageTimings(realtime));
++            report.put("campaignOffsets", offsets(admin, campaign));
++            report.put("realtimeOffsets", offsets(admin, realtime));
++            report.put("mockStats", mock.stats());
++            assertThat(counter(realtime, "notification.rate.limit.decisions", "outcome", "allowed")).isEqualTo(probes.size());
++            verifyTargetMappings(campaignJdbc, campaignId, targets);
++            reconcile(jdbc, campaignJdbc, targets, campaignRecords, audit, mock);
++        }
++        report.put("workerProcessesExitedCleanly", true);
++        report.put("result", "PASS");
++    }
++
++    private Map<String, Object> twoProcessSample(ConfigurableApplicationContext campaign,
++            ConfigurableApplicationContext realtime, long start, long completedByWorkers) throws Exception {
++        var result = sample(campaign, realtime, start);
++        result.put("campaignCompleted", completedByWorkers);
++        result.put("campaignRelay", result.remove("campaign"));
++        result.put("campaignRelayState", result.remove("campaignState"));
++        return result;
++    }
++
+     private void verifyTiming(DeliveryTiming timing, long expectedJobs, OffsetCommitPolicy.Mode mode) {
+         var phases = (Map<String, Map<String, Map<String, Object>>>) timing.snapshot().get("phases");
+         for (String phase : List.of("WORKER_INITIAL", "WORKER_ADMITTED", "WORKER_COMPLETE")) {
+@@ -579,7 +750,7 @@
+             builder.sources(ApiFailurePilotSupport.Wiring.class)
+                     .initializers(context -> context.getBeanFactory().registerSingleton("apiFailureSupport", failure));
+         }
+-        boolean traceCampaign = Boolean.getBoolean("campaign.delivery.campaignWorkerDbTiming") && lane.equals("CAMPAIGN");
++        boolean traceCampaign = Boolean.getBoolean("campaign.delivery.campaignWorkerDbTiming") && lane.equals("CAMPAIGN") && (!twoProcesses || workerSlot != null);
+         if (live && (traceCampaign || Boolean.getBoolean("campaign.delivery.fineTiming") || api != null || failure != null)) {
+             DeliveryTiming.ApiObserver observer = failure != null ? failure.window : api == null ? null : api.observer();
+             if (api != null && Boolean.getBoolean("campaign.delivery.dbObservation")) {
+@@ -599,6 +770,9 @@
+         if (live && Boolean.getBoolean("campaign.delivery.offsetComparison")) {
+             builder.sources(OffsetCommitPolicy.Wiring.class);
+         }
++        boolean dualCampaign = twoProcesses && lane.equals("CAMPAIGN");
++        boolean enableWorker = live && (!dualCampaign || workerSlot != null);
++        boolean enableRelay = live && workerSlot == null && !(lane.equals("CAMPAIGN") && relayInstances > 0);
+         var arguments = new ArrayList<>(List.of(
+                         "--server.port=0", "--app.provider.mode=HTTP", "--app.provider.http.base-url=" + (mockUrl == null ? "http://127.0.0.1:18081" : mockUrl),
+                         "--app.provider.http.max-connections=" + (lane.equals("CAMPAIGN") ? 4 : 3), "--app.worker.consumers=" + (lane.equals("CAMPAIGN") ? campaignConsumers : 3), "--app.worker.max-active=" + (lane.equals("CAMPAIGN") ? campaignConsumers : 3),
+@@ -606,7 +780,7 @@
+                         "--app.async.relay.publish-batch-size=" + (lane.equals("CAMPAIGN") ? Integer.getInteger("campaign.delivery.publishBatchSize", 1) : 1),
+                         "--app.campaign.batch.grouped-outbox=true",
+                         "--app.worker.campaign-completion-batch-enabled=" + (lane.equals("CAMPAIGN") && completionSize == 5),
+-                        "--app.campaign.batch.chunk-size=100", "--app.async.relay-enabled=" + (live && !(lane.equals("CAMPAIGN") && relayInstances > 0)), "--app.async.worker-enabled=" + live,
++                        "--app.campaign.batch.chunk-size=100", "--app.async.relay-enabled=" + enableRelay, "--app.async.worker-enabled=" + enableWorker,
+                         "--app.traffic.split-enabled=true", "--app.traffic.lane=" + lane,
+                         "--app.traffic.campaign-rate=" + campaignRate, "--app.traffic.campaign-burst=20",
+                         "--app.rate-limit.transient-recovery-enabled=" + Boolean.getBoolean("campaign.delivery.transientQuotaRecovery"),
+@@ -632,6 +806,7 @@
+                 "--spring.kafka.producer.compression-type=" + (lane.equals("CAMPAIGN") ? campaignCompression : "none"),
+                 "--spring.kafka.producer.properties.linger.ms=0", "--spring.kafka.producer.batch-size=16384"));
+         if (windowComparison) arguments.add("--app.async.relay.submission-window-size=" + (lane.equals("CAMPAIGN") ? campaignWindow : 1));
++        if (workerSlot != null) arguments.add("--spring.kafka.consumer.client-id=" + workerSlot);
+         return builder.run(arguments.toArray(String[]::new));
+     }
+ 
