@@ -531,7 +531,7 @@ python3 scripts/experiments/summarize_warm_routing.py "$REPORT_DIR" "$RUNTIME" "
 | 3 | 4 | 5,000 / 5,000 | 67.7% | 6.52 | 3.70 | 5.98 |
 | 4 | 6 | 6,800 / 3,200 | 62.4% | 7.09 | 3.88 | 7.09 |
 
-통과한 3회에서는 본 캠페인 30,000건·예열 7,200건·실시간 409건의 DB 결과와 고유 Mock 수락이 일치했다. 이 회차들의 누락·중복 수락·멱등 재응답·재시도·DLQ는 0건이고 최종 Kafka lag도 0이었다. 기본 Gradle 검증과 별도로 새로 실행한 네 부하 파일럿은 3회 통과, 1회 실패였다. 기본 Gradle 테스트는 `UP-TO-DATE`였고 기존 XML에서 461개 통과, 실패·오류·건너뜀 0개를 확인했다. 다음은 6파티션에서 합성 알림 한 건의 HTTP 응답을 의도적으로 지연시키고, 검증이 중단되기 전에 토픽별 오프셋·MySQL 시도·Mock 고유 수락과 멱등 재응답을 함께 저장해 재처리 경로를 대조한다.
+통과한 3회에서는 본 캠페인 30,000건·예열 7,200건·실시간 409건의 DB 결과와 고유 Mock 수락이 일치했다. 이 회차들의 누락·중복 수락·멱등 재응답·재시도·DLQ는 0건이고 최종 Kafka lag도 0이었다. 기본 Gradle 검증과 별도로 새로 실행한 네 부하 파일럿은 3회 통과, 1회 실패였다. 기본 Gradle 테스트는 `UP-TO-DATE`였고 기존 XML에서 461개 통과, 실패·오류·건너뜀 0개를 확인했다. 후속 실험에서 수락 후 응답이 지연된 한 건의 재처리를 대조했다. [실험 결과](#6파티션에서-수락-후-응답-지연-한-건의-재시도-대조)
 
 ### 첫 시도의 내부 실패 두 건
 
@@ -548,6 +548,39 @@ javac --release 21 -proc:none -cp "$RUNTIME/classes:$RUNTIME/lib/*" -d "$RUNTIME
 java -cp "$RUNTIME/classes:$RUNTIME/lib/*" dev.jinhyeon.notificationlab.experiments.WarmHttpTimeoutCheck
 python3 scripts/run_shared_cpu_comparison.py "$RUNTIME" "$REPORT_DIR" "$SYNTHETIC_ID_FILE" --compare warm-partitions
 python3 scripts/experiments/summarize_warm_routing.py "$REPORT_DIR" "$RUNTIME" "$SUMMARY_JSON" --compare-partitions
+```
+
+## 6파티션에서 수락 후 응답 지연 한 건의 재시도 대조
+
+2026-12-03 로컬 Docker Linux에서 직전 6파티션 실험의 앱·Mock·의존성을 사용했다. 앱, MySQL, Kafka, Redis가 4 vCPU를 공유했고 MySQL 상한은 2 vCPU였다. 워커 JVM 2개와 JVM당 컨슈머 2개, 요청 파티션 6개, 순번 기반 균등 배정, 캠페인 분리 한도 1,000건/초와 `campaign-flexible`을 유지했다. 각 컨슈머가 600건씩 예열한 뒤 합성 캠페인 10,000건을 발송했다.
+
+Mock이 캠페인 대상 순번 1의 멱등 기록을 저장하고 첫 202 응답에 수락 ID를 넣은 시점에 응답 쓰기를 2,000ms 지연했다. 두 번째 응답은 즉시 반환할 수 있게 했다. 실제 두 워커의 HTTP 응답 대기는 1,000ms, 전체 호출 제한은 3,000ms였다. 이 지연은 실험용 Spring MVC `ResponseBodyAdvice`에서 첫 응답 한 건에만 적용했다. [실험 코드](../scripts/experiments/DelayedCampaignResponse.java) · [Spring Framework 6.2.19 응답 처리 시점](https://docs.spring.io/spring-framework/docs/6.2.19/javadoc-api/org/springframework/web/servlet/mvc/method/annotation/ResponseBodyAdvice.html)
+
+| 관측 위치 | 실제 결과 |
+| --- | --- |
+| MySQL 시도 이력 | 대상 1은 첫 시도 `RETRYABLE_FAILURE / HTTP_UNKNOWN_TIMEOUT`, 두 번째 시도 `PROVIDER_ACCEPTED`. 나머지 9,999건은 모두 첫 시도 성공 |
+| Outbox와 Kafka | 재시도 세대 1의 최초 예정 시각을 `PENDING`에서 관측했다. 이 시각을 기준으로 Outbox 발행 완료는 +80.55ms, 두 번째 시도 시작은 +9878.44ms였다. Kafka 재시도 토픽 파티션 1, 오프셋 0의 키·알림·작업·이벤트 ID가 MySQL 기록과 일치했다. |
+| HTTP Mock·H2 | 대상 알림에 발행한 응답은 2개, H2의 고유 수락 행은 1개였다. 첫 응답·멱등 재응답·H2 행·최종 MySQL의 공급자 수락 ID가 일치했다. |
+| 전체 대조 | 캠페인 10,000건·예열 2,400건·실시간 129건이 모두 DB 성공이었다. HTTP 호출 12,530회, 고유 수락 12,529건, 멱등 재응답 1회, DB 시도 12,530회였다. |
+
+| 토픽 | 예열 후 끝 오프셋 합 | 최종 끝 오프셋 합 | 최종 소비 지연 |
+| --- | ---: | ---: | ---: |
+| 캠페인 요청 (6파티션) | 24 | 124 | 0 |
+| 캠페인 재시도 (3파티션) | 0 | 1 | 0 |
+| 캠페인 DLQ (3파티션) | 0 | 0 | 0 |
+
+실시간 요청 토픽에는 129개, 실시간 재시도·DLQ에는 0개가 기록됐다. 두 소비자 그룹에서 총 21개 파티션의 끝 오프셋과 커밋 오프셋을 대조했다. 캠페인 세 토픽의 합 125개 중 124개는 알림 100건씩 묶은 예열·본 요청이고, 추가 1개가 재시도였다. [앞선 회차](#균등-배정에서-요청-파티션-6개와-4개-비교)의 127개는 토픽별 원본이 남지 않아 초과분 3개의 원인을 소급 확정할 수 없다. 다음은 지연 주입 없이 6파티션 1만 건을 재측정하며, 추가 레코드가 나오면 해당 토픽과 각 재시도 이벤트의 Outbox·시도·고유 수락을 대조한다.
+
+최종 정합성 검증 전에 토픽별 오프셋, 재시도 레코드와 Outbox의 대조, MySQL 시도 이력, Mock 카운터와 H2 행 조회를 `retry-evidence.json`에 원자적으로 저장했다. 각 관측 소스의 오류도 기록한다. 검증용 사본에서 수락 행 수, 재응답, 시도 결과, 오프셋 등 10가지를 하나씩 바꿨을 때 검증기가 10회 모두 거부했다. 새 부하 파일럿 1회 통과, 실패·건너뜀 0회. 기본 Gradle 테스트는 UP-TO-DATE였고 기존 XML 461건은 실패·건너뜀 0건이었다. [검증 결과와 원 보고서 체크섬](experiments/s9-local-campaign-single-response-retry-2026-12-03.json)
+
+첫 실행도 대상의 DB 시도 2회, Kafka 재시도 1개, 고유 Mock 수락 1건과 재응답 1회를 기록했다. JUnit은 통과했지만 후처리에서 발행 후의 `outbox_event.available_at`을 최초 예정 시각과 동일하게 취급한 검사가 실패했다. Relay가 선점 시 이 열을 30초 뒤 임대 만료 시각으로 갱신하는 것을 확인했다. 위 표의 재실행에서는 이벤트가 `PENDING`일 때 `delivery_task.next_attempt_at`과 같은 최초 시각을 읽고 발행·재시도 시각과 대조했다. 첫 실행의 독립 증거 파일 SHA-256은 `7fc789da1b7c6191de06387fb8ce78bdccdb29bc1e3a562c99c0258cb16b2ba0`이다.
+
+직전 실험용 테스트 소스와 런타임 사본에 [응답 지연 진단 패치](experiments/s9-scheduled-campaign-single-response-retry.patch)를 적용하고 아래 명령으로 실행한다. 포트를 공개하지 않는 로컬 컨테이너에서 합성 데이터만 사용한다. [증거 수집](../scripts/experiments/CampaignRetryEvidence.java) · [대조 코드](../scripts/experiments/verify_campaign_response_retry.py)
+
+```sh
+javac --release 21 -proc:none -cp "$RUNTIME/classes:$RUNTIME/lib/*" -d "$RUNTIME/classes" \
+  "$PILOT_SOURCE" scripts/experiments/CampaignRetryEvidence.java scripts/experiments/DelayedCampaignResponse.java
+python3 -B scripts/run_shared_cpu_comparison.py "$RUNTIME" "$REPORT_DIR" "$SYNTHETIC_ID_FILE" --compare response-retry
 ```
 
 ## AWS가 필요한가

@@ -1,0 +1,166 @@
+{
+  "scope": "Local Linux HTTP Mock, one synthetic campaign response delayed after acceptance",
+  "startedUtc": "2026-12-03T11:40:00.965705+00:00",
+  "finishedUtc": "2026-12-03T11:42:49.988621+00:00",
+  "cpuSet": "0-3",
+  "workerProcesses": 2,
+  "consumers": 4,
+  "campaignRequestPartitions": 6,
+  "routing": "ordinal-round-robin",
+  "images": {
+    "mysql": "mysql:8.4.8",
+    "kafka": "apache/kafka:4.0.2",
+    "redis": "redis:7.4.11-alpine",
+    "app": "eclipse-temurin:21-jre"
+  },
+  "runtime": {
+    "lib": {
+      "files": 121,
+      "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+    },
+    "classes": {
+      "files": 359,
+      "sha256": "50fca2dc8a130d9126ddfbf3e5cf2bbb8e13431c5f4c8c3c8b12e8211f2e1200"
+    }
+  },
+  "measured": 10000,
+  "warm": 2400,
+  "realtime": 129,
+  "target": {
+    "scheduleReadError": "",
+    "plannedDelayMs": 2000,
+    "sameReceiptOnReplay": true,
+    "ordinal": 1,
+    "firstReplyHeldMs": 2000,
+    "targetAcceptedReplies": 2,
+    "dueObservedWhilePending": true
+  },
+  "workerResponseTimeoutMs": 1000,
+  "workerDeadlineMs": 3000,
+  "campaignOffsetsAfterWarmup": {
+    "requested": 24,
+    "retry": 0,
+    "dlq": 0
+  },
+  "campaignOffsetsFinal": {
+    "requested": 124,
+    "retry": 1,
+    "dlq": 0
+  },
+  "realtimeOffsetsFinal": {
+    "requested": 129,
+    "retry": 0,
+    "dlq": 0
+  },
+  "lag": 0,
+  "retryRecord": {
+    "matchingLocations": [
+      {
+        "offset": 0,
+        "partition": 1
+      }
+    ],
+    "read": 1,
+    "matchingTargetAndOutbox": 1,
+    "matchedDistinctOutboxEvents": 1,
+    "available": 1
+  },
+  "database": {
+    "campaignStatuses": [
+      {
+        "status": "PROVIDER_ACCEPTED",
+        "total": 10000
+      }
+    ],
+    "attemptsPerTarget": [
+      {
+        "attempts": 1,
+        "total": 9999
+      },
+      {
+        "attempts": 2,
+        "total": 1
+      }
+    ],
+    "targetAttempts": [
+      {
+        "attempt": 1,
+        "outcome": "RETRYABLE_FAILURE",
+        "errorCode": "HTTP_UNKNOWN_TIMEOUT"
+      },
+      {
+        "attempt": 2,
+        "outcome": "PROVIDER_ACCEPTED",
+        "errorCode": ""
+      }
+    ],
+    "targetRetryOutbox": [
+      {
+        "generation": 1,
+        "status": "PUBLISHED",
+        "publishedAfterDueUs": 80545,
+        "secondAttemptAfterDueUs": 9878444
+      }
+    ],
+    "campaignOutbox": [
+      {
+        "eventType": "CAMPAIGN_CHUNK_REQUESTED",
+        "status": "PUBLISHED",
+        "total": 124
+      },
+      {
+        "eventType": "NOTIFICATION_RETRY",
+        "status": "PUBLISHED",
+        "total": 1
+      }
+    ],
+    "laneStatuses": [
+      {
+        "lane": "CAMPAIGN",
+        "status": "PROVIDER_ACCEPTED",
+        "total": 12400
+      },
+      {
+        "lane": "REALTIME",
+        "status": "PROVIDER_ACCEPTED",
+        "total": 129
+      }
+    ],
+    "totalAttempts": 12530,
+    "targetFinalStatus": "PROVIDER_ACCEPTED",
+    "targetRetryGeneration": 1,
+    "dbReceiptMatchesFirstReply": true
+  },
+  "mockStats": {
+    "requests": 12530,
+    "accepted": 12529,
+    "rateLimited": 0,
+    "serverErrors": 0,
+    "permanentFailures": 0,
+    "busy": 0,
+    "active": 0,
+    "maxActive": 4,
+    "idempotencyReplays": 1,
+    "storedAcceptances": 12529
+  },
+  "mockStore": {
+    "targetRows": 1,
+    "totalRows": 12529,
+    "receiptMatchesFirstReply": true
+  },
+  "observedHttpResponses": {
+    "uniqueWarm": 2400,
+    "uniqueRealtime": 129,
+    "duplicates": 1,
+    "invalid": 0,
+    "uniqueCampaign": 10000
+  },
+  "clientSamplesWithoutHeaders": 1,
+  "junit": {
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0
+  },
+  "rawReportSha256": "986bcd171490aba5e4cd7f086e9cacf3f840ebe9c00f2b2dc172485750b3fa79",
+  "checkpointSha256": "09312e87fa2d7a15397ea59fbdf1b1a6995efe07e4553263048d40482f3bc15e"
+}

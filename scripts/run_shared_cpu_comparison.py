@@ -9,7 +9,8 @@ uses s9-scheduled-campaign-warm-http.patch, WarmHttpTimings.java and TimedLeaseM
 The warm-routing comparison also requires s9-scheduled-campaign-warm-routing.patch.
 For warm-partitions, apply s9-scheduled-campaign-warm-partitions.patch and compile
 CampaignWarmupPartitions.java, CampaignWorkerProcesses.java and the current WarmHttpTimings.java.
-All images must be cached.
+For response-retry, also apply s9-scheduled-campaign-single-response-retry.patch and compile
+CampaignRetryEvidence.java and DelayedCampaignResponse.java. All images must be cached.
 """
 import argparse
 import json
@@ -86,7 +87,7 @@ class FailedPartitionTrial(RuntimeError):
 
 
 def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=200, compare_rate=False,
-             consumers_per_process=None, warm_http=False, routing=None, request_partitions=None):
+             consumers_per_process=None, warm_http=False, routing=None, request_partitions=None, delayed_response=False):
     label_suffix = f"-{campaign_rate}qps" if compare_rate else ""
     flags = [*FLAGS, f"-Dcampaign.delivery.campaignRate={campaign_rate}"]
     if consumers_per_process is not None:
@@ -106,6 +107,9 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         flags = [flag for flag in flags if flag.partition("=")[0].removeprefix("-D") not in replacements]
         flags.extend(f"-D{key}={value}" for key, value in replacements.items())
         flags.append("-Dcampaign.delivery.twoWorkerProcesses=true")
+    if delayed_response:
+        flags.append("-Dcampaign.delivery.delayOneReply=true")
+        label_suffix += "-response-retry"
     case = root / f"{index:02}-{len(cpu_ids(mask))}cpu{label_suffix}"
     case.mkdir()
     network = "notification-lab-cpu-" + uuid.uuid4().hex[:12]
@@ -178,8 +182,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
                 or report.get("totalCampaignConsumers") != 2 * consumers_per_process
                 or report.get("workerProcessesExitedCleanly") is not True):
             raise RuntimeError(f"Two-process verification failed for {case.name}; inspect its saved reports")
-        if warm_http and (report.get("warmVerifiedMappings") != 2400 or
-                          report.get("campaignHttpTiming", {}).get("CLIENT_LEASE", {}).get("count") != 10_000):
+        if warm_http and (report.get("warmVerifiedMappings") != 2400 or (not delayed_response and
+                          report.get("campaignHttpTiming", {}).get("CLIENT_LEASE", {}).get("count") != 10_000)):
             raise RuntimeError(f"Missing warm-up or HTTP timing evidence in {case.name}")
         if routing is not None and (report.get("campaignPartitionRouting") != routing
                 or report.get("campaignRoundRobinEnabled") is not (routing == "ordinal-round-robin")
@@ -194,8 +198,13 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         if compare_rate and report.get("result") == "PASS":
             if report.get("redisQuotaPolicy", {}).get("campaignRate") != campaign_rate or "quotaAfterSend" not in report:
                 raise RuntimeError("Campaign-rate comparison requires measured Redis settings and final counters")
-        print("END", case.name, report.get("result"), report.get("mockAcceptanceElapsedMs"),
-              "mixed p95", report.get("mixedApiLatencyMs", {}).get("p95"), flush=True)
+        if delayed_response:
+            from experiments.verify_campaign_response_retry import summarize
+            write_json(root / "summary.json", summarize(case, runtime))
+            print("END", case.name, "matched retry evidence", flush=True)
+        else:
+            print("END", case.name, report.get("result"), report.get("mockAcceptanceElapsedMs"),
+                  "mixed p95", report.get("mixedApiLatencyMs", {}).get("p95"), flush=True)
         if state["ExitCode"] != 0 or state["OOMKilled"] or report.get("result") != "PASS":
             # A Redis budget assertion may fail after all deliveries reconcile.
             # Keep that measurement and continue the predeclared order only for this known case.
@@ -212,8 +221,8 @@ def main():
     parser.add_argument("synthetic_campaign_id_file", type=Path)
     parser.add_argument("--two-cpus", default="0-1")
     parser.add_argument("--four-cpus", default="0-3")
-    parser.add_argument("--compare", choices=["shared-cpus", "campaign-rate", "campaign-processes", "warm-http", "warm-routing", "warm-partitions"], default="shared-cpus",
-                        help="compare CPUs, permits, consumers, routing or partition counts, or time the warm HTTP path")
+    parser.add_argument("--compare", choices=["shared-cpus", "campaign-rate", "campaign-processes", "warm-http", "warm-routing", "warm-partitions", "response-retry"], default="shared-cpus",
+                        help="compare CPUs, permits, consumers, routing or partitions, time warm HTTP, or verify one delayed response")
     parser.add_argument("--campaign-rates", type=int, nargs=2, choices=(200, 400, 1000),
                         metavar=("FIRST", "SECOND"),
                         help="campaign permits per second, tested in FIRST/SECOND/SECOND/FIRST order (default 200 400)")
@@ -228,12 +237,15 @@ def main():
     if args.compare == "campaign-processes" and not (
             runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignWorkerProcesses.class").is_file():
         parser.error("Two-process scheduled-campaign runtime required")
-    if args.compare in ("warm-http", "warm-routing", "warm-partitions") and not (
+    if args.compare in ("warm-http", "warm-routing", "warm-partitions", "response-retry") and not (
             runtime / "classes/dev/jinhyeon/notificationlab/experiments/TimedLeaseManager.class").is_file():
         parser.error("The warm HTTP diagnostic overlay is required")
-    if args.compare == "warm-partitions" and not (
+    if args.compare in ("warm-partitions", "response-retry") and not (
             runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignWarmupPartitions.class").is_file():
         parser.error("The per-consumer warm-up fixture is required")
+    if args.compare == "response-retry" and not (
+            runtime / "classes/dev/jinhyeon/notificationexperiment/DelayedCampaignResponse.class").is_file():
+        parser.error("The single delayed-response overlay is required")
     campaign_id = str(uuid.UUID(args.synthetic_campaign_id_file.read_text().strip()))
     small, large = cpu_ids(args.two_cpus), cpu_ids(args.four_cpus)
     if len(small) != 2 or len(large) != 4 or not small < large:
@@ -242,6 +254,11 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     write_json(args.output / "environment.json", dict(images=IMAGES, imageIds=images,
                docker=json.loads(output("info", "--format", '{"vcpus":{{.NCPU}},"memoryBytes":{{.MemTotal}},"cgroup":"{{.CgroupVersion}}","architecture":"{{.Architecture}}"}'))))
+    if args.compare == "response-retry":
+        run_case(args.output, runtime, campaign_id, 1, args.four_cpus, images, campaign_rate=1000,
+                 consumers_per_process=2, warm_http=True, routing="ordinal-round-robin", request_partitions=6,
+                 delayed_response=True)
+        return
     if args.compare == "warm-partitions":
         failures = []
         for index, count in enumerate((6, 4, 4, 6), start=1):
