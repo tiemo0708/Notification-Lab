@@ -7,6 +7,8 @@ The campaign-processes comparison uses s9-scheduled-campaign-two-processes.patch
 and scripts/experiments/CampaignWorkerProcesses.java. The warm-http diagnostic also
 uses s9-scheduled-campaign-warm-http.patch, WarmHttpTimings.java and TimedLeaseManager.java.
 The warm-routing comparison also requires s9-scheduled-campaign-warm-routing.patch.
+For warm-partitions, apply s9-scheduled-campaign-warm-partitions.patch and compile
+CampaignWarmupPartitions.java, CampaignWorkerProcesses.java and the current WarmHttpTimings.java.
 All images must be cached.
 """
 import argparse
@@ -79,14 +81,19 @@ def cpu_ids(value):
         result.update(range(ends[0], ends[-1] + 1))
     return result
 
+class FailedPartitionTrial(RuntimeError):
+    """A finished partition pilot wrote a failing JUnit report."""
+
+
 def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=200, compare_rate=False,
-             consumers_per_process=None, warm_http=False, routing=None):
+             consumers_per_process=None, warm_http=False, routing=None, request_partitions=None):
     label_suffix = f"-{campaign_rate}qps" if compare_rate else ""
     flags = [*FLAGS, f"-Dcampaign.delivery.campaignRate={campaign_rate}"]
     if consumers_per_process is not None:
         label_suffix = f"-2x{consumers_per_process}"
         replacements = {"campaign.delivery.campaignConsumers": consumers_per_process,
-                        "campaign.delivery.campaignPartitions": 6, "campaign.delivery.scheduleLeadSeconds": 120}
+                        "campaign.delivery.campaignPartitions": 6 if request_partitions is None else request_partitions,
+                        "campaign.delivery.scheduleLeadSeconds": 120}
         if warm_http:
             label_suffix += "-warm-http"
             replacements["campaign.delivery.scheduleLeadSeconds"] = 140
@@ -94,6 +101,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
             if routing is not None:
                 label_suffix += "-" + routing
                 replacements["campaign.delivery.balancedPartitionRouting"] = str(routing == "ordinal-round-robin").lower()
+            if request_partitions is not None:
+                label_suffix += f"-{request_partitions}part"
         flags = [flag for flag in flags if flag.partition("=")[0].removeprefix("-D") not in replacements]
         flags.extend(f"-D{key}={value}" for key, value in replacements.items())
         flags.append("-Dcampaign.delivery.twoWorkerProcesses=true")
@@ -161,6 +170,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         if len(files) != 1:
             raise RuntimeError("Expected exactly one final report")
         report = json.loads(files[0].read_bytes())
+        if request_partitions is not None and report.get("result") == "FAIL" and state["ExitCode"] != 0 and not state["OOMKilled"]:
+            raise FailedPartitionTrial(f"{case.name}: {report.get('failureType')}")
         if consumers_per_process is not None and (
                 report.get("result") != "PASS" or state["ExitCode"] != 0 or state["OOMKilled"]
                 or report.get("consumersPerWorkerProcess") != consumers_per_process
@@ -172,9 +183,14 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
             raise RuntimeError(f"Missing warm-up or HTTP timing evidence in {case.name}")
         if routing is not None and (report.get("campaignPartitionRouting") != routing
                 or report.get("campaignRoundRobinEnabled") is not (routing == "ordinal-round-robin")
-                or report.get("verifiedMeasuredChunkRoutes") != 100 or report.get("verifiedWarmChunkRoutes") != 24
-                or report.get("warmTargetsByPartition") != [400] * 6):
+                or report.get("verifiedMeasuredChunkRoutes") != 100 or report.get("verifiedWarmChunkRoutes") != 24):
             raise RuntimeError(f"Missing per-record routing or matched warm-up evidence in {case.name}")
+        if routing is not None and request_partitions is None and report.get("warmTargetsByPartition") != [400] * 6:
+            raise RuntimeError(f"Per-partition warm-up changed in {case.name}")
+        if request_partitions is not None and (report.get("campaignRequestPartitions") != request_partitions
+                or report.get("warmFixtureRoutedBeforeBaseline") != 24
+                or sorted(report.get("warmTargetsByAssignedConsumer", {}).values()) != [600] * 4):
+            raise RuntimeError(f"Unexpected topic size or unequal consumer warm-up in {case.name}")
         if compare_rate and report.get("result") == "PASS":
             if report.get("redisQuotaPolicy", {}).get("campaignRate") != campaign_rate or "quotaAfterSend" not in report:
                 raise RuntimeError("Campaign-rate comparison requires measured Redis settings and final counters")
@@ -196,8 +212,8 @@ def main():
     parser.add_argument("synthetic_campaign_id_file", type=Path)
     parser.add_argument("--two-cpus", default="0-1")
     parser.add_argument("--four-cpus", default="0-3")
-    parser.add_argument("--compare", choices=["shared-cpus", "campaign-rate", "campaign-processes", "warm-http", "warm-routing"], default="shared-cpus",
-                        help="compare CPUs, permits, consumers or warm campaign routing, or time the warm HTTP path")
+    parser.add_argument("--compare", choices=["shared-cpus", "campaign-rate", "campaign-processes", "warm-http", "warm-routing", "warm-partitions"], default="shared-cpus",
+                        help="compare CPUs, permits, consumers, routing or partition counts, or time the warm HTTP path")
     parser.add_argument("--campaign-rates", type=int, nargs=2, choices=(200, 400, 1000),
                         metavar=("FIRST", "SECOND"),
                         help="campaign permits per second, tested in FIRST/SECOND/SECOND/FIRST order (default 200 400)")
@@ -212,9 +228,12 @@ def main():
     if args.compare == "campaign-processes" and not (
             runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignWorkerProcesses.class").is_file():
         parser.error("Two-process scheduled-campaign runtime required")
-    if args.compare in ("warm-http", "warm-routing") and not (
+    if args.compare in ("warm-http", "warm-routing", "warm-partitions") and not (
             runtime / "classes/dev/jinhyeon/notificationlab/experiments/TimedLeaseManager.class").is_file():
         parser.error("The warm HTTP diagnostic overlay is required")
+    if args.compare == "warm-partitions" and not (
+            runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignWarmupPartitions.class").is_file():
+        parser.error("The per-consumer warm-up fixture is required")
     campaign_id = str(uuid.UUID(args.synthetic_campaign_id_file.read_text().strip()))
     small, large = cpu_ids(args.two_cpus), cpu_ids(args.four_cpus)
     if len(small) != 2 or len(large) != 4 or not small < large:
@@ -223,6 +242,19 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     write_json(args.output / "environment.json", dict(images=IMAGES, imageIds=images,
                docker=json.loads(output("info", "--format", '{"vcpus":{{.NCPU}},"memoryBytes":{{.MemTotal}},"cgroup":"{{.CgroupVersion}}","architecture":"{{.Architecture}}"}'))))
+    if args.compare == "warm-partitions":
+        failures = []
+        for index, count in enumerate((6, 4, 4, 6), start=1):
+            try:
+                run_case(args.output, runtime, campaign_id, index, args.four_cpus, images,
+                         campaign_rate=1000, consumers_per_process=2, warm_http=True,
+                         routing="ordinal-round-robin", request_partitions=count)
+            except FailedPartitionTrial as failure:
+                print("FAIL", failure, flush=True)
+                failures.append(str(failure))
+        if failures:
+            raise RuntimeError("Partition comparison has failed trials: " + ", ".join(failures))
+        return
     if args.compare == "warm-routing":
         order = ("default-key-hash", "ordinal-round-robin", "ordinal-round-robin", "default-key-hash")
         for index, routing in enumerate(order, start=1):

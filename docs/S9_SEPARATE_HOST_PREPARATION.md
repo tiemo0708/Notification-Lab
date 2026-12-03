@@ -496,7 +496,7 @@ python3 scripts/experiments/summarize_warm_http.py "$REPORT_DIR" "$RUNTIME" "$SU
 
 균등 배정에서 합산 처리량은 420.68→483.25건/초(+14.87%), 마지막 수락까지 걸린 평균 시간은 23.771→20.693초, 워커 간 시간 차이는 13.140→8.967초였다. 실시간 API p95는 발송 중 22.42ms(224건)와 25.82ms(195건), 기준 구간은 24.90ms와 34.60ms였다. 초당 100건 초과와 발송 중 API p95 50ms 이하를 함께 충족한 회차는 기본 2/2회, 균등 2/2회였다.
 
-균등 배정의 처리량 증가는 앞의 두 회차(1→2)에서 +15.01%, 뒤의 두 회차(4와 3을 비교)에서 +14.73%였다. 요청 컨슈머 네 개가 파티션을 2·2·1·1개씩 맡으므로 파티션별 묶음 수를 맞춘 뒤에도 두 워커의 처리 건수는 6,800건과 3,200건으로 갈렸다. 두 실행 순서에서 마지막 수락이 모두 빨라졌다. 발송 중 API p95의 균등−기본 차이는 앞 비교에서 −5.20ms, 뒤 비교에서 +9.89ms였다. 조건당 두 회차의 자료로는 실시간 지연 변화의 방향을 확정하기 어렵다. 평균 833.33건/초가 필요한 100만 건·20분의 속도에 해당하는 1만 건·12초를 충족한 회차는 0/4회였다. 다음은 균등 배정·컨슈머 4개를 고정하고 새 로컬 요청 토픽의 파티션을 6개와 4개로 비교한다. 컨슈머가 하나씩 맡을 때의 마지막 수락 시간과 실시간 API p95를 검증한다.
+균등 배정의 처리량 증가는 앞의 두 회차(1→2)에서 +15.01%, 뒤의 두 회차(4와 3을 비교)에서 +14.73%였다. 요청 컨슈머 네 개가 파티션을 2·2·1·1개씩 맡으므로 파티션별 묶음 수를 맞춘 뒤에도 두 워커의 처리 건수는 6,800건과 3,200건으로 갈렸다. 두 실행 순서에서 마지막 수락이 모두 빨라졌다. 발송 중 API p95의 균등−기본 차이는 앞 비교에서 −5.20ms, 뒤 비교에서 +9.89ms였다. 조건당 두 회차의 자료로는 실시간 지연 변화의 방향을 확정하기 어렵다. 평균 833.33건/초가 필요한 100만 건·20분의 속도에 해당하는 1만 건·12초를 충족한 회차는 0/4회였다. 후속 실험에서 컨슈머별 예열을 맞추고 요청 파티션 6개와 4개를 비교했다. [실험 결과](#균등-배정에서-요청-파티션-6개와-4개-비교)
 
 본 캠페인 40,000건·예열 9,600건·실시간 619건의 대상 또는 요청 ID를 DB 성공·첫 시도·고유 Mock 수락과 대조했다. 누락, 중복 수락, 멱등 재응답, 재시도·DLQ 레코드는 각각 0건이었다. 매회 21개 파티션의 최종 lag가 0이었고 전체 시도 행 수가 기대 건수와 일치했다. 새 부하 파일럿 4회 모두 통과했고 실패·건너뜀은 0회였다. 기본 Gradle 테스트는 `UP-TO-DATE`였고 기존 XML 기준 461개 통과, 실패·오류·건너뜀 0개였다.
 
@@ -506,6 +506,48 @@ python3 scripts/experiments/summarize_warm_http.py "$REPORT_DIR" "$RUNTIME" "$SU
 javac --release 21 -proc:none -cp "$RUNTIME/classes:$RUNTIME/lib/*" -d "$RUNTIME/classes" "$PILOT_SOURCE"
 python3 scripts/run_shared_cpu_comparison.py "$RUNTIME" "$REPORT_DIR" "$SYNTHETIC_ID_FILE" --compare warm-routing
 python3 scripts/experiments/summarize_warm_routing.py "$REPORT_DIR" "$RUNTIME" "$SUMMARY_JSON"
+```
+
+## 균등 배정에서 요청 파티션 6개와 4개 비교
+
+2026-12-03 로컬 Docker Linux에서 워커 JVM 두 개와 컨슈머 네 개를 고정하고 캠페인 요청 토픽을 회차마다 6·4·4·6개 파티션으로 새로 만들었다. 같은 합성 캠페인 10,000건을 미리 준비했고, 예약 시각부터 HTTP Mock이 고유 알림을 수락하기까지 측정했다. 앱·MySQL·Kafka·Redis는 CPU 0–3을 공유했고 MySQL 상한은 2 vCPU였다. `campaign-flexible`, 캠페인 허가 1,000건/초, 100건 묶음, 묶음 순번 기반 균등 배정, 선점·성공 결과 커밋 최대 5건을 고정했다.
+
+예열 때는 실제 Kafka 파티션 소유권을 확인하고 네 컨슈머가 각각 같은 순번의 600건을 받도록 합성 키 24개만 지정한 파티션으로 보냈다. DB 완료·고유 HTTP 수락·오프셋을 확인한 뒤 이 매핑을 해제하고 실시간 기준 요청 50건을 보냈다. 본 캠페인의 묶음 배정은 서비스 Relay가 수행했다. 통과 회차에서는 묶음 100개의 키·순번·실제 파티션, 대상별 첫 시도, 워커별 완료 카운터를 대조했다. [예열용 인터셉터](../scripts/experiments/CampaignWarmupPartitions.java) · [Kafka 3.9.2 ProducerInterceptor](https://kafka.apache.org/39/javadoc/org/apache/kafka/clients/producer/ProducerInterceptor.html)
+
+| 회차 | 요청 파티션 | 정합성 검증 | 첫 수락(초) | 95% 수락(초) | 마지막 수락(초) | 건/초 | 워커별 마지막 수락 차이(초) | 발송 중 실시간 API p95(ms) |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 6 | 실패 | — | — | — | — | — | 90.17 (225건) |
+| 2 | 4 | 통과 | 0.240 | 16.098 | 16.793 | 595.50 | 0.113 | 17.69 (79건) |
+| 3 | 4 | 통과 | 0.202 | 16.016 | 16.665 | 600.04 | 0.008 | 26.03 (78건) |
+| 4 | 6 | 통과 | 0.212 | 20.910 | 21.902 | 456.59 | 7.723 | 25.76 (102건) |
+
+처리량은 10,000건을 마지막 고유 수락까지 걸린 시간으로 나눈 값이다. 실시간 API는 직전 응답 후 약 200ms 간격으로 호출했다. 실패 회차에서 고유 수락 시각 대조를 마치기 전에 검증이 멈춘 항목은 빈칸으로 표시했다. 그 회차도 발송 중 실시간 요청 구간이 끝났다면 클라이언트의 개별 응답 시간에서 p95를 복원했다.
+
+4파티션 두 회차의 합산 처리량은 597.76건/초, 발송 중 실시간 API p95는 20.83ms였다. 6파티션은 한 회차가 Kafka 레코드 수 검증에서 멈춰 두 회차의 합산 처리량을 확정할 수 없었다. 6파티션 첫 회차는 워커 성공 카운터가 10,000건에 도달했고 실시간 요청 225건의 p95는 90.17ms였다. 캠페인 요청·재시도·DLQ의 최종 레코드 수 합계는 예상 124개(예열 24묶음과 본 캠페인 100묶음)에 비해 127개였다. 추가 레코드 3개가 어느 토픽에 기록됐는지, 해당 알림이 고유하게 수락됐는지는 이 회차의 보고서에서 확인할 수 없다. 6파티션에서 끝까지 대조한 회차는 456.59건/초였다. 통과한 역순 한 쌍에서 4파티션은 31.42% 빨랐고 두 워커의 마지막 수락 차이는 7.723초에서 0.008초로 줄었다. 네 회차의 발송 중 API 요청을 조건별로 합치면 6파티션 p95는 77.85ms(327건), 4파티션은 20.83ms(157건)였다. 4파티션은 두 회차 모두 100건/초와 실시간 API p95 50ms 기준을 충족했다. 100만 건을 20분 안에 수락하는 데 필요한 평균 833.33건/초에는 미치지 못했다.
+
+| 통과 회차 | 파티션 | 워커 A / B 대상 수 | 공유 4 CPU 사용률 | 워커 처리 평균(ms/건) | 그중 공급자 호출 평균(ms/건) | 발송 중 실시간 API JDBC 커밋 p95(ms) |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| 2 | 4 | 5,000 / 5,000 | 69.2% | 6.53 | 3.69 | 6.49 |
+| 3 | 4 | 5,000 / 5,000 | 67.7% | 6.52 | 3.70 | 5.98 |
+| 4 | 6 | 6,800 / 3,200 | 62.4% | 7.09 | 3.88 | 7.09 |
+
+통과한 3회에서는 본 캠페인 30,000건·예열 7,200건·실시간 409건의 DB 결과와 고유 Mock 수락이 일치했다. 이 회차들의 누락·중복 수락·멱등 재응답·재시도·DLQ는 0건이고 최종 Kafka lag도 0이었다. 기본 Gradle 검증과 별도로 새로 실행한 네 부하 파일럿은 3회 통과, 1회 실패였다. 기본 Gradle 테스트는 `UP-TO-DATE`였고 기존 XML에서 461개 통과, 실패·오류·건너뜀 0개를 확인했다. 다음은 6파티션에서 합성 알림 한 건의 HTTP 응답을 의도적으로 지연시키고, 검증이 중단되기 전에 토픽별 오프셋·MySQL 시도·Mock 고유 수락과 멱등 재응답을 함께 저장해 재처리 경로를 대조한다.
+
+### 첫 시도의 내부 실패 두 건
+
+계측을 보완하기 전 첫 두 회차의 처리량은 6·4파티션에서 각각 373.46·294.70건/초였다. 세 번째 4파티션 회차에서 DB 성공 카운터가 9,998건에서 멈췄다. 나머지 두 합성 ID 모두 MySQL 시도 이력에 `INTERNAL_PROVIDER_ERROR`가 있었고, Mock H2 파일 사본에는 해당 ID의 수락 기록이 있었다. JUnit 10분 제한에 도달해 이 시도의 네 번째 회차는 시작하지 않았다. 위 표에는 계측 보완 후 처음부터 실행한 네 회차를 모두 포함했다. [초기 회차별 기록과 원 보고서 체크섬](experiments/s9-local-warm-partitions-early-stop-2026-12-03.json)
+
+응답 헤더가 오지 않는 루프백 요청을 만들자 기존 실험 계측의 `finally`에서 `Invalid sample for CLIENT_TO_HEADERS` 예외가 발생했다. 당시 두 요청의 상세 예외 위치는 로그에 남지 않았다. 계측기를 보완해 누락 지점의 카운터를 올리고 불완전한 시간 표본을 통째로 제외했다. 같은 지연에서 계측을 켠 호출과 끈 호출 모두 공급자의 `RETRYABLE_FAILURE / HTTP_UNKNOWN_TIMEOUT` 결과를 보존했다. 성능 검증은 누락 표본이 하나라도 있으면 실패한다. [계측 코드](../scripts/experiments/WarmHttpTimings.java) · [지연 회귀 검사](../scripts/experiments/WarmHttpTimeoutCheck.java)
+
+[직전 묶음 배정 실험](#예열-후-6개-파티션에서-캠페인-묶음-배정-비교)의 테스트 소스·런타임 사본에 [파티션 비교용 패치](experiments/s9-scheduled-campaign-warm-partitions.patch)를 적용하고 아래 파일을 컴파일한다. 네 회차의 앱·Mock·의존성 바이너리는 같았다. 실행기는 각 JUnit 실패를 기록하고 나머지 독립 회차를 수행한 뒤 실패 종료한다. 아래 집계기는 실패 회차를 포함한 보고서를 만든다. [검증 수치와 원 보고서 체크섬](experiments/s9-local-warm-campaign-partitions-10k-2026-12-03.json)
+
+```sh
+javac --release 21 -proc:none -cp "$RUNTIME/classes:$RUNTIME/lib/*" -d "$RUNTIME/classes" \
+  "$PILOT_SOURCE" scripts/experiments/CampaignWorkerProcesses.java scripts/experiments/CampaignWarmupPartitions.java \
+  scripts/experiments/WarmHttpTimings.java scripts/experiments/WarmHttpTimeoutCheck.java
+java -cp "$RUNTIME/classes:$RUNTIME/lib/*" dev.jinhyeon.notificationlab.experiments.WarmHttpTimeoutCheck
+python3 scripts/run_shared_cpu_comparison.py "$RUNTIME" "$REPORT_DIR" "$SYNTHETIC_ID_FILE" --compare warm-partitions
+python3 scripts/experiments/summarize_warm_routing.py "$REPORT_DIR" "$RUNTIME" "$SUMMARY_JSON" --compare-partitions
 ```
 
 ## AWS가 필요한가

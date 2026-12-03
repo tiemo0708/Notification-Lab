@@ -22,7 +22,9 @@ def verify_offsets(rows, expected_records, partitions):
     assert sum(r["end"] for r in rows) == expected_records
 
 
-def audit(folder, *, routing=None):
+def audit(folder, *, routing=None, request_partitions=None):
+    topic_size = 6 if request_partitions is None else request_partitions
+    assert topic_size in (4, 6)
     raw, = folder.rglob("result.json")
     data = read(raw)
     launch, finish = read(folder / "launch.json"), read(folder / "finish.json")
@@ -45,7 +47,7 @@ def audit(folder, *, routing=None):
     warm = data["warmTargetsByAssignedConsumer"]
     assert data["ownershipBefore"] == data["ownershipAfter"] and set(warm) == set(owner) and len(warm) == 4
     assert sum(warm.values()) == data["warmVerifiedMappings"] == WARM and min(warm.values()) > 0
-    assert sorted(p for partitions in owner.values() for p in partitions) == list(range(6))
+    assert sorted(p for partitions in owner.values() for p in partitions) == list(range(topic_size))
     targets_by_partition = {r["partition"]: r["targets"] for r in data["campaignAcceptanceByPartition"]}
     assert sum(targets_by_partition.values()) == data["targets"] == TARGETS
     last_ms = {r["partition"]: r["lastMs"] for r in data["campaignAcceptanceByPartition"]}
@@ -83,8 +85,8 @@ def audit(folder, *, routing=None):
     mock = data["mockStats"]
     assert mock["requests"] == mock["accepted"] == mock["storedAcceptances"] == TARGETS + WARM + len(rows)
     assert all(mock[k] == 0 for k in ("idempotencyReplays", "rateLimited", "serverErrors", "busy", "permanentFailures", "active"))
-    verify_offsets(data["warmOffsetsBeforeBaseline"], WARM // 100, 12)
-    verify_offsets(data["campaignOffsets"], (TARGETS + WARM) // 100, 12)
+    verify_offsets(data["warmOffsetsBeforeBaseline"], WARM // 100, topic_size + 6)
+    verify_offsets(data["campaignOffsets"], (TARGETS + WARM) // 100, topic_size + 6)
     verify_offsets(data["realtimeOffsets"], len(rows), 9)
     stages = data["campaignHttpTiming"]
     assert set(stages) == set(STAGES)
@@ -113,7 +115,7 @@ def audit(folder, *, routing=None):
                   cpuBusyPercent=100*(sum(ticks)-ticks[3]-ticks[4])/sum(ticks), maxActiveMock=mock["maxActive"],
                   verified=dict(campaign=TARGETS, warm=WARM, realtime=len(rows), missing=0, duplicates=0,
                                 idempotencyReplays=0, totalUniqueReceipts=mock["storedAcceptances"],
-                                retryDlqRecords=0, endOffsetsMatched=21),
+                                retryDlqRecords=0, endOffsetsMatched=topic_size + 15),
                   junit=dict(passed=1, failed=0, skipped=0), rawReportSha256=hashlib.sha256(raw.read_bytes()).hexdigest())
     fixed = dict(flags=launch["flags"], cpuSet=launch["cpuSet"], images=launch["images"], quotas=data["redisQuotaPolicy"],
                  mysqlDurability=data["mysqlDurability"], targetsByPartition=targets_by_partition)
@@ -121,12 +123,33 @@ def audit(folder, *, routing=None):
         balanced = routing == "ordinal-round-robin"
         assert data["campaignRoundRobinEnabled"] is balanced
         assert data["verifiedMeasuredChunkRoutes"] == TARGETS // 100 and data["verifiedWarmChunkRoutes"] == WARM // 100
-        assert data["warmTargetsByPartition"] == [400] * 6
-        assert warm == {member: 400 * len(parts) for member, parts in owner.items()}
-        assert sorted(targets_by_partition) == list(range(6))
-        counts = [targets_by_partition[i] for i in range(6)]
+        if request_partitions is None:
+            assert data["warmTargetsByPartition"] == [400] * 6
+            assert warm == {member: 400 * len(parts) for member, parts in owner.items()}
+        else:
+            assert balanced and data["campaignRequestPartitions"] == topic_size
+            assert data["discardedMockHttpSamples"] == {}
+            assert all(state["discardedHttpSamples"] == {} for state in data["workerAfter"].values())
+            result["verified"]["discardedHttpTimingCalls"] = 0
+            assert data["partitionTopicPreparation"] == dict(beforeAnyApplicationContext=True, topics=6,
+                    totalTopicPartitions=topic_size + 15, allInitialEndOffsetsZero=True)
+            assert data["warmFixtureRoutedBeforeBaseline"] == WARM // 100
+            assert warm == dict.fromkeys(owner, 600)
+            warm_counts = data["warmTargetsByPartition"]
+            assert len(warm_counts) == topic_size
+            for parts in owner.values():
+                assert all(warm_counts[p] == 600 // len(parts) for p in parts)
+            result["campaignRequestPartitions"] = topic_size
+            result["verified"]["warmFixtureRoutesBeforeBaseline"] = data["warmFixtureRoutedBeforeBaseline"]
+            mixed_rows = [row for row in rows if row["window"] == "MIXED"]
+            assert all(row["parts"]["COMMIT"]["count"] == 1 for row in mixed_rows)
+            result["mixedApiServerP95Ms"] = p95([row["serverMillis"] for row in mixed_rows])
+            result["mixedApiJdbcCommitP95Ms"] = p95([row["parts"]["COMMIT"]["millis"] for row in mixed_rows])
+        assert sorted(targets_by_partition) == list(range(topic_size))
+        counts = [targets_by_partition[i] for i in range(topic_size)]
         if balanced:
-            assert counts == [1700, 1700, 1700, 1700, 1600, 1600]
+            chunks, extra = divmod(TARGETS // 100, topic_size)
+            assert counts == [100 * (chunks + (i < extra)) for i in range(topic_size)]
         last_by_worker = [worker["lastAcceptanceSeconds"] for worker in verified_workers.values()]
         assert max(last_by_worker) == times["last"] and min(last_by_worker) >= times["first"]
         result.update(routing=routing, actualRoundRobinEnabled=balanced, requestPartitionsByConsumer=owner,
@@ -135,6 +158,42 @@ def audit(folder, *, routing=None):
         result["verified"].update(measuredChunkRoutes=data["verifiedMeasuredChunkRoutes"],
                                   warmChunkRoutes=data["verifiedWarmChunkRoutes"], warmTargetsByPartition=data["warmTargetsByPartition"])
     return result, mixed, baseline, fixed
+
+
+def audit_failed_partitions(folder, partitions):
+    raw, = folder.rglob("result.json")
+    data = read(raw)
+    launch, finish = read(folder / "launch.json"), read(folder / "finish.json")
+    assert data["result"] == "FAIL" and finish["exitCode"] != 0 and not finish["oomKilled"]
+    console = (folder / "console.log").read_text()
+    for status, count in (("successful", 0), ("failed", 1), ("aborted", 0), ("skipped", 0)):
+        assert re.search(r"\[\s*" + str(count) + r" tests " + status + r"\s*\]", console), status
+    observed = dict(type=data["failureType"])
+    record_count = re.search(r"expected: (\d+)L\s+but was: (\d+)L within \d+ seconds", console)
+    if record_count and "lambda$awaitOffsets" in console:
+        observed["offsetRecordCount"] = dict(expected=int(record_count[1]), observed=int(record_count[2]))
+    for name in ("terminalCampaignFailures", "httpAuditAtFailure", "mockStatsAtFailure", "discardedMockHttpSamples"):
+        if name in data:
+            observed[name] = data[name]
+    samples = data.get("samples", [])
+    last_count = samples[-1]["campaignCompleted"] if samples else None
+    rows = data.get("apiRequestTiming", {}).get("rows", [])
+    baseline = [r["clientMillis"] for r in rows if r["window"] == "BASELINE"]
+    mixed = [r["clientMillis"] for r in rows if r["window"] == "MIXED"]
+    full_window = last_count == TARGETS and len(mixed) == data.get("mixedProbes") and bool(mixed)
+    if "campaignRequestPartitions" in data:
+        assert data["campaignRequestPartitions"] == partitions and data["campaignRoundRobinEnabled"]
+    trial = dict(name=folder.name, result="FAIL", campaignRequestPartitions=partitions, failure=observed,
+                 startedUtc=launch["startedUtc"], finishedUtc=finish["finishedUtc"], scheduledUtc=data.get("scheduledAtUtc"),
+                 warmCompletedUtc=data.get("warmCompletedUtc"), warmByConsumer=data.get("warmTargetsByAssignedConsumer"),
+                 requestPartitionsByConsumer=data.get("ownershipBefore", {}).get("requests"),
+                 observedWorkerSuccesses=last_count, mixedCount=len(mixed), mixedWindowComplete=full_window,
+                 baselineCount=len(baseline), baselineApiP95Ms=p95(baseline) if len(baseline) == 50 else None,
+                 mixedApiP95Ms=p95(mixed) if full_window else None, verifiedWarmMappings=data.get("warmVerifiedMappings"),
+                 junit=dict(passed=0, failed=1, skipped=0), rawReportSha256=hashlib.sha256(raw.read_bytes()).hexdigest())
+    fixed = dict(flags=launch["flags"], cpuSet=launch["cpuSet"], images=launch["images"],
+                 quotas=data.get("redisQuotaPolicy"), mysqlDurability=data.get("mysqlDurability"), targetsByPartition=None)
+    return trial, mixed if full_window else [], baseline, fixed
 
 
 def pool(trials, mixed, baseline):

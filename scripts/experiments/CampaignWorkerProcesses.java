@@ -100,6 +100,10 @@ public final class CampaignWorkerProcesses implements AutoCloseable {
     record Ownership(Map<String, List<Integer>> requests, Map<String, List<Integer>> retries) { }
 
     static Ownership ownership(Admin admin, TrafficRouting routing, int perProcess) throws Exception {
+        return ownership(admin, routing, perProcess, 6);
+    }
+
+    static Ownership ownership(Admin admin, TrafficRouting routing, int perProcess, int requestPartitions) throws Exception {
         var group = admin.describeConsumerGroups(List.of(routing.group())).all().get(5, TimeUnit.SECONDS).get(routing.group());
         assertThat(group.state()).isEqualTo(ConsumerGroupState.STABLE);
         assertThat(group.members()).hasSize(2 * perProcess);
@@ -112,22 +116,27 @@ public final class CampaignWorkerProcesses implements AutoCloseable {
             assertThat(partitions).allMatch(p -> p.topic().equals(routing.topic()) || p.topic().equals(routing.retryTopic()));
             var requestIds = partitions.stream().filter(p -> p.topic().equals(routing.topic()))
                     .map(TopicPartition::partition).sorted().toList();
-            assertThat(requestIds).isNotEmpty().hasSizeLessThanOrEqualTo(Math.ceilDiv(6, 2 * perProcess));
+            assertThat(requestIds).isNotEmpty().hasSizeLessThanOrEqualTo(Math.ceilDiv(requestPartitions, 2 * perProcess));
             requests.put(id, requestIds);
             retries.put(id, partitions.stream().filter(p -> p.topic().equals(routing.retryTopic()))
                     .map(TopicPartition::partition).sorted().toList());
         }
         for (String name : NAMES) assertThat(requests.keySet().stream().filter(id -> id.startsWith(name + "-")).count())
                 .as("members of " + name).isEqualTo(perProcess);
-        assertThat(requests.values().stream().flatMap(List::stream).sorted().toList()).containsExactly(0, 1, 2, 3, 4, 5);
+        assertThat(requests.values().stream().flatMap(List::stream).sorted().toList())
+                .isEqualTo(java.util.stream.IntStream.range(0, requestPartitions).boxed().toList());
         assertThat(retries.values().stream().flatMap(List::stream).sorted().toList()).containsExactly(0, 1, 2);
         return new Ownership(requests, retries);
     }
 
     static Ownership awaitOwnership(Admin admin, TrafficRouting routing, int perProcess) throws Exception {
+        return awaitOwnership(admin, routing, perProcess, 6);
+    }
+
+    static Ownership awaitOwnership(Admin admin, TrafficRouting routing, int perProcess, int requestPartitions) throws Exception {
         await().pollInterval(Duration.ofMillis(250)).atMost(Duration.ofSeconds(35))
-                .untilAsserted(() -> ownership(admin, routing, perProcess));
-        return ownership(admin, routing, perProcess);
+                .untilAsserted(() -> ownership(admin, routing, perProcess, requestPartitions));
+        return ownership(admin, routing, perProcess, requestPartitions);
     }
 
     static void serve(String name, int port, Supplier<Long> count, Supplier<Map<String, Object>> snapshot) throws IOException {

@@ -1,0 +1,66 @@
+{
+  "orderPlanned": [
+    6,
+    4,
+    4,
+    6
+  ],
+  "ran": [
+    6,
+    4,
+    4
+  ],
+  "fourthStarted": false,
+  "trials": [
+    {
+      "campaignRequestPartitions": 6,
+      "result": "PASS",
+      "rawReportSha256": "f56fb512b032dfaa864d12496ba28615619d7ad5df08a20002034464347ec9d7",
+      "startUtc": "2026-12-03T08:35:40.334407+00:00",
+      "finishUtc": "2026-12-03T08:38:45.619827+00:00",
+      "firstSeconds": 0.26022926,
+      "p95Seconds": 25.628217715999998,
+      "lastSeconds": 26.776305717,
+      "perSecond": 373.4645139508959,
+      "mixedApiP95Ms": 28.629417,
+      "verifiedTargets": 10000,
+      "duplicateAcceptances": 0
+    },
+    {
+      "campaignRequestPartitions": 4,
+      "result": "PASS",
+      "rawReportSha256": "e5fe8b6b76fa15578c85538a1871925d247c35c54f2aee1b2497203d4d5797c4",
+      "startUtc": "2026-12-03T08:38:47.724516+00:00",
+      "finishUtc": "2026-12-03T08:41:58.275369+00:00",
+      "firstSeconds": 0.228830013,
+      "p95Seconds": 33.005953917,
+      "lastSeconds": 33.933296334,
+      "perSecond": 294.69580265859236,
+      "mixedApiP95Ms": 96.10808399999999,
+      "verifiedTargets": 10000,
+      "duplicateAcceptances": 0
+    },
+    {
+      "campaignRequestPartitions": 4,
+      "result": "FAIL",
+      "rawReportSha256": "110c4fa5c7fd613a55b2ae1008436c90b3815a3af56aaa75efc31e2520b55cea",
+      "startUtc": "2026-12-03T08:41:59.293897+00:00",
+      "finishUtc": "2026-12-03T08:52:18.518558+00:00",
+      "dbMeasuredAccepted": 9998,
+      "dbMeasuredInternalFailure": 2,
+      "warmAccepted": 2400,
+      "failedIdsFoundInMockAcceptanceStore": 2,
+      "recordedProviderIllegalStateExceptions": 2,
+      "dbAttemptErrorCode": "INTERNAL_PROVIDER_ERROR",
+      "junitTimeoutMinutes": 10,
+      "finalCampaignCompletedMetric": 9998
+    }
+  ],
+  "causeEvidence": {
+    "reproduction": "Synthetic loopback connection with no HTTP response headers",
+    "oldMeasuredException": "IllegalStateException: Invalid sample for CLIENT_TO_HEADERS",
+    "fixedMeasuredAndControl": "RETRYABLE_FAILURE / HTTP_UNKNOWN_TIMEOUT",
+    "exceptionStageInTheTwoOriginalCalls": "not captured"
+  },
+  "includedInCorrectedComparison": false
+}

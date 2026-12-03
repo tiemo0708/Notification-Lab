@@ -1,0 +1,152 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -88,6 +88,7 @@
+     private final boolean twoProcesses = Boolean.getBoolean("campaign.delivery.twoWorkerProcesses");
+     private static final int WARM_TARGETS = 2400;
+     private static final UUID WARM_ID = UUID.nameUUIDFromBytes("notification-lab-routing-warm-v1-35".getBytes(StandardCharsets.UTF_8));
++    private List<Integer> warmChunkPartitions;
+     private String workerSlot;
+     private String quotaKey = "test:delivery-pilot:" + UUID.randomUUID();
+     private String mockUrl;
+@@ -516,7 +517,7 @@
+         mockUrl = java.util.Objects.requireNonNull(System.getenv("LAB_WORKER_MOCK"));
+         quotaKey = java.util.Objects.requireNonNull(System.getenv("LAB_WORKER_QUOTA_KEY"));
+         campaignConsumers = consumers;
+-        campaignPartitions = 6;
++        campaignPartitions = Integer.getInteger("campaign.delivery.campaignPartitions", 6);
+         partitionComparison = true;
+         completionSize = 5;
+         try (var app = application("CAMPAIGN", true)) {
+@@ -563,6 +564,7 @@
+                 }
+                 state.put("stages", stages);
+                 state.put("httpSamples", WarmHttpTimings.samples());
++                state.put("discardedHttpSamples", WarmHttpTimings.discardedAt());
+                 return state;
+             });
+         }
+@@ -573,7 +575,8 @@
+             Path output, CampaignDeliveryBounds bounds) throws Exception {
+         int perProcess = campaignConsumers;
+         assertThat(perProcess).isEqualTo(2);
+-        assertThat(campaignPartitions).isEqualTo(6);
++        assertThat(campaignPartitions).isIn(4, 6);
++        assertThat(Boolean.getBoolean("campaign.delivery.balancedPartitionRouting")).isTrue();
+         assertThat(campaignRate).isEqualTo(1000);
+         assertThat(targets).isEqualTo(10_000);
+         int campaignRecords = Math.ceilDiv(targets, CampaignChunk.SIZE);
+@@ -598,13 +601,15 @@
+             boolean roundRobin = campaign.getBean(dev.jinhyeon.notificationlab.config.RelayProperties.class).campaignChunkRoundRobin();
+             assertThat(roundRobin).isEqualTo(Boolean.getBoolean("campaign.delivery.balancedPartitionRouting"));
+             report.put("campaignRoundRobinEnabled", roundRobin);
+-            var owner = CampaignWorkerProcesses.awaitOwnership(admin, routing, perProcess);
++            var owner = CampaignWorkerProcesses.awaitOwnership(admin, routing, perProcess, campaignPartitions);
+             report.put("ownershipBefore", owner);
++            report.put("campaignRequestPartitions", campaignPartitions);
++            warmChunkPartitions = CampaignWarmupPartitions.prepare(routing.topic(), WARM_ID, WARM_TARGETS, owner.requests());
+             var campaignJdbc = campaign.getBean(JdbcTemplate.class);
+             assertThat(jdbc.queryForObject("SELECT @@server_uuid", String.class))
+                     .isEqualTo(campaignJdbc.queryForObject("SELECT @@server_uuid", String.class));
+             report.put("mysqlDurability", Map.of("campaign", durability(campaignJdbc), "realtime", durability(jdbc)));
+-            assertThat(offsets(admin, campaign)).hasSize(12).allSatisfy(row -> assertThat(row.get("end")).isEqualTo(0L));
++            assertThat(offsets(admin, campaign)).hasSize(campaignPartitions + 6).allSatisfy(row -> assertThat(row.get("end")).isEqualTo(0L));
+             assertThat(Instant.now()).isBefore(scheduledAt.minusSeconds(1));
+             // All measured JVMs are already in their final group. Run a separate campaign through the normal batch and relay.
+             try (var batch = application("CAMPAIGN", false)) {
+@@ -618,22 +623,22 @@
+             }
+             await().atMost(Duration.ofSeconds(60)).until(() -> workers.completed() == WARM_TARGETS);
+             awaitOffsets(admin, campaign, WARM_TARGETS / CampaignChunk.SIZE);
+-            assertThat(CampaignWorkerProcesses.ownership(admin, routing, perProcess)).isEqualTo(owner);
++            assertThat(CampaignWorkerProcesses.ownership(admin, routing, perProcess, campaignPartitions)).isEqualTo(owner);
+             assertThat(audit.warmCount()).isEqualTo(WARM_TARGETS);
+             assertThat(accepted(jdbc, "CAMPAIGN")).isEqualTo(WARM_TARGETS);
+             verifyTargetMappings(campaignJdbc, WARM_ID, WARM_TARGETS);
+             var before = workers.snapshot();
+             report.put("workerBefore", before);
+             var warmPartitions = campaignTargetPartitions(SharedCpuSystem.KAFKA, routing.topic(), WARM_ID, WARM_TARGETS);
+-            // The fixed warm fixture puts four chunks on each partition under both routing policies.
++            report.put("warmFixtureRoutedBeforeBaseline", CampaignWarmupPartitions.finish());
+             var warmCounts = IntStream.range(0, campaignPartitions)
+                     .mapToLong(p -> Arrays.stream(warmPartitions).skip(1).filter(actual -> actual == p).count()).boxed().toList();
+-            assertThat(warmCounts).hasSize(6).containsOnly(400L);
++            assertThat(warmCounts).hasSize(campaignPartitions).allMatch(count -> count > 0);
+             report.put("warmTargetsByPartition", warmCounts);
+             var warmed = new java.util.TreeMap<String, Long>();
+             for (var member : owner.requests().entrySet()) {
+                 long delivered = Arrays.stream(warmPartitions).skip(1).filter(member.getValue()::contains).count();
+-                assertThat(delivered).as("warm targets on " + member.getKey()).isPositive();
++                assertThat(delivered).as("warm targets on " + member.getKey()).isEqualTo(WARM_TARGETS / owner.requests().size());
+                 warmed.put(member.getKey(), delivered);
+             }
+             for (var entry : before.entrySet()) {
+@@ -664,7 +669,26 @@
+             while (Instant.now().isBefore(scheduledAt)) Thread.sleep(5);
+             long nextSample = 0;
+             long done;
++            long previousDone = -1;
++            long lastProgress = System.nanoTime();
+             while ((done = workers.completed() - WARM_TARGETS) < targets) {
++                if (done != previousDone) {
++                    previousDone = done;
++                    lastProgress = System.nanoTime();
++                } else if (System.nanoTime() - lastProgress >= TimeUnit.SECONDS.toNanos(10)) {
++                    lastProgress = System.nanoTime();
++                    var failures = campaignJdbc.queryForList("""
++                            SELECT status, COUNT(*) AS total FROM notification
++                            WHERE traffic_class='CAMPAIGN' AND title='CAMPAIGN'
++                              AND status IN ('INTERNAL_FAILURE', 'PERMANENT_FAILURE') GROUP BY status""");
++                    if (!failures.isEmpty()) {
++                        report.put("terminalCampaignFailures", failures);
++                        report.put("completedCampaignAtFailure", done);
++                        report.put("httpAuditAtFailure", audit.summary());
++                        report.put("mockStatsAtFailure", mock.stats());
++                        throw new IllegalStateException("Terminal campaign failure during drain");
++                    }
++                }
+                 if (seconds(drainStart) > bounds.drainLimitSeconds()) throw new IllegalStateException("Two-process drain timed out");
+                 checkRunning(realtime, "realtime");
+                 probe(http, realtime, "MIXED");
+@@ -683,14 +707,19 @@
+             await().atMost(Duration.ofSeconds(30)).until(() -> accepted(jdbc, "REALTIME") == probes.size());
+             awaitOffsets(admin, campaign, campaignRecords + WARM_TARGETS / CampaignChunk.SIZE);
+             awaitOffsets(admin, realtime, probes.size());
+-            var afterOwner = CampaignWorkerProcesses.ownership(admin, routing, perProcess);
++            var afterOwner = CampaignWorkerProcesses.ownership(admin, routing, perProcess, campaignPartitions);
+             assertThat(afterOwner).isEqualTo(owner);
+             report.put("ownershipAfter", afterOwner);
+             var after = workers.snapshot();
+             var durations = new java.util.TreeMap<String, com.fasterxml.jackson.databind.JsonNode>();
+             after.forEach((name, state) -> durations.put(name, ((com.fasterxml.jackson.databind.node.ObjectNode) state).remove("httpSamples")));
++            report.put("workerAfter", after);
++            report.put("discardedMockHttpSamples", WarmHttpTimings.discardedAt());
++            report.put("httpAudit", audit.summary());
++            report.put("mockStats", mock.stats());
++            for (var state : after.values()) assertThat(state.required("discardedHttpSamples").isEmpty()).isTrue();
++            assertThat(WarmHttpTimings.discardedAt()).isEmpty();
+             report.put("campaignHttpTiming", WarmHttpTimings.summarize(durations));
+-            report.put("workerAfter", after);
+             var targetPartitions = campaignTargetPartitions(SharedCpuSystem.KAFKA, routing.topic(), campaignId, targets);
+             for (var entry : after.entrySet()) {
+                 var assigned = owner.requests().entrySet().stream().filter(e -> e.getKey().startsWith(entry.getKey() + "-"))
+@@ -857,6 +886,8 @@
+                 "--spring.kafka.producer.compression-type=" + (lane.equals("CAMPAIGN") ? campaignCompression : "none"),
+                 "--spring.kafka.producer.properties.linger.ms=0", "--spring.kafka.producer.batch-size=16384"));
+         if (windowComparison) arguments.add("--app.async.relay.submission-window-size=" + (lane.equals("CAMPAIGN") ? campaignWindow : 1));
++        if (dualCampaign && enableRelay) arguments.add("--spring.kafka.producer.properties.interceptor.classes="
++                + CampaignWarmupPartitions.class.getName());
+         if (workerSlot != null) arguments.add("--spring.kafka.consumer.client-id=" + workerSlot);
+         return builder.run(arguments.toArray(String[]::new));
+     }
+@@ -1309,10 +1340,7 @@
+                             value.path("targetCount").asInt());
+                     assertThat(record.key()).isEqualTo(chunk.eventId().toString());
+                     int index = Math.toIntExact((chunk.firstOrdinal() - 1) / CampaignChunk.SIZE);
+-                    byte[] key = record.key().getBytes(StandardCharsets.UTF_8);
+-                    int expected = Boolean.getBoolean("campaign.delivery.balancedPartitionRouting")
+-                            ? index % campaignPartitions
+-                            : org.apache.kafka.common.utils.Utils.toPositive(org.apache.kafka.common.utils.Utils.murmur2(key)) % campaignPartitions;
++                    int expected = campaignId.equals(WARM_ID) ? warmChunkPartitions.get(index) : index % campaignPartitions;
+                     assertThat(record.partition()).as("partition of chunk %s", index).isEqualTo(expected);
+                     int start = Math.toIntExact(chunk.firstOrdinal());
+                     for (int ordinal = start; ordinal < start + chunk.targetCount(); ordinal++) {
