@@ -1,0 +1,674 @@
+{
+  "scope": "Local Linux, four scheduled 10k campaigns, no injected timeout, unique HTTP Mock acceptance",
+  "order": [
+    6,
+    4,
+    4,
+    6
+  ],
+  "environment": {
+    "images": {
+      "mysql": "mysql:8.4.8",
+      "kafka": "apache/kafka:4.0.2",
+      "redis": "redis:7.4.11-alpine",
+      "app": "eclipse-temurin:21-jre"
+    },
+    "imageIds": {
+      "mysql": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+      "kafka": "sha256:d6d91fc218402c6de180183ec7bab31599ecf316810a6e232ac880db00812900",
+      "redis": "sha256:ec4f171e9ff071bb2a1c936057d3be00206069b028b6c0d61df2477e1dd02c42",
+      "app": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0"
+    },
+    "docker": {
+      "vcpus": 10,
+      "memoryBytes": 8319438848,
+      "cgroup": "2",
+      "architecture": "aarch64"
+    }
+  },
+  "runtime": {
+    "lib": {
+      "files": 121,
+      "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+    },
+    "classes": {
+      "files": 362,
+      "sha256": "e95a511cc4862e210f4b4610e368f26a7fc231529f4eaf992a59ebf27b61e886"
+    }
+  },
+  "cpuSet": "0-3",
+  "workerProcesses": 2,
+  "consumersPerProcess": 2,
+  "warmTargetsPerConsumer": 600,
+  "routing": "ordinal-round-robin",
+  "profile": "campaign-flexible",
+  "campaignRate": 1000,
+  "mockConfiguration": {
+    "delayMs": 1,
+    "mode": "SUCCESS",
+    "delayedResponses": 0
+  },
+  "previousReports": [
+    "s9-local-unforced-campaign-retry-10k-2026-12-03.json",
+    "s9-local-unforced-campaign-four-partitions-10k-2026-12-03.json"
+  ],
+  "trials": [
+    {
+      "order": 1,
+      "source": "previous",
+      "startedUtc": "2026-12-03T12:05:34.403164+00:00",
+      "finishedUtc": "2026-12-03T12:08:26.088154+00:00",
+      "requestPartitions": 6,
+      "requestsByConsumer": {
+        "campaign-a-0": [
+          0,
+          1
+        ],
+        "campaign-a-1": [
+          2,
+          3
+        ],
+        "campaign-b-0": [
+          4
+        ],
+        "campaign-b-1": [
+          5
+        ]
+      },
+      "measuredWorkByProcess": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "completed": 6800,
+          "providerCalls": 6800
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            4,
+            5
+          ],
+          "completed": 3200,
+          "providerCalls": 3200
+        }
+      },
+      "acceptanceMs": {
+        "first": 176.207544,
+        "p95": 17528.54201,
+        "last": 18425.103636
+      },
+      "acceptedPerSecond": 542.7377884844805,
+      "mixedRealtimeApi": {
+        "p95": 19.131916999999998,
+        "max": 52.022375000000004,
+        "p99": 52.022375000000004,
+        "p50": 5.369,
+        "count": 88
+      },
+      "dbByCohort": {
+        "measured": 10000,
+        "realtime": 138,
+        "warm": 2400
+      },
+      "matchedReceipts": 12538,
+      "nonAccepted": 0,
+      "h2RowsWithoutNotification": 0,
+      "invalidAttemptHistories": 0,
+      "attempts": 12538,
+      "multiAttemptTargetCount": 0,
+      "mock": {
+        "requests": 12538,
+        "accepted": 12538,
+        "rateLimited": 0,
+        "serverErrors": 0,
+        "permanentFailures": 0,
+        "busy": 0,
+        "active": 0,
+        "maxActive": 4,
+        "idempotencyReplays": 0,
+        "storedAcceptances": 12538
+      },
+      "httpAudit": {
+        "invalid": 0,
+        "duplicates": 0,
+        "uniqueRealtime": 138,
+        "uniqueWarm": 2400,
+        "uniqueCampaign": 10000
+      },
+      "topics": {
+        "campaign": {
+          "requested": 124,
+          "retry": 0,
+          "dlq": 0
+        },
+        "realtime": {
+          "requested": 138,
+          "retry": 0,
+          "dlq": 0
+        }
+      },
+      "partitionCount": 21,
+      "finalLag": 0,
+      "events": {
+        "read": 262,
+        "available": 262,
+        "repeatedEvents": 0,
+        "unmatchedRecords": 0,
+        "outbox": 262,
+        "unpublished": 0,
+        "distinctMatched": 262
+      },
+      "campaignPermits": {
+        "allowed": 10000,
+        "limited": 1,
+        "unavailable": 0
+      },
+      "workerStageMsPerMeasuredTarget": {
+        "worker.handler": 5.8461717365,
+        "worker.claim.initial": 0.5769196956,
+        "worker.claim.admitted": 0.998441101,
+        "worker.provider": 3.1644286662,
+        "worker.complete": 0.9487393865
+      },
+      "junit": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "rawReportSha256": "fab53c4cd2fc81a1f7e2acefab2810b7612f4decc5ded056834a45ed3be3647d",
+      "checkpointSha256": "759c25cb1769db2bd17f83dd8df8963ec3b7bbe2afd7d86ee7fcb7ce1e5845a8"
+    },
+    {
+      "order": 2,
+      "source": "previous",
+      "startedUtc": "2026-12-03T12:19:21.939953+00:00",
+      "finishedUtc": "2026-12-03T12:22:11.632452+00:00",
+      "requestPartitions": 4,
+      "requestsByConsumer": {
+        "campaign-a-0": [
+          0
+        ],
+        "campaign-a-1": [
+          1
+        ],
+        "campaign-b-0": [
+          2
+        ],
+        "campaign-b-1": [
+          3
+        ]
+      },
+      "measuredWorkByProcess": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 5000,
+          "providerCalls": 5000
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 5000,
+          "providerCalls": 5000
+        }
+      },
+      "acceptanceMs": {
+        "first": 158.646969,
+        "p95": 16746.843171,
+        "last": 17379.339046
+      },
+      "acceptedPerSecond": 575.395875155654,
+      "mixedRealtimeApi": {
+        "max": 219.845083,
+        "p99": 219.845083,
+        "p50": 7.628541,
+        "count": 80,
+        "p95": 25.113375
+      },
+      "dbByCohort": {
+        "measured": 10000,
+        "realtime": 130,
+        "warm": 2400
+      },
+      "matchedReceipts": 12530,
+      "nonAccepted": 0,
+      "h2RowsWithoutNotification": 0,
+      "invalidAttemptHistories": 0,
+      "attempts": 12530,
+      "multiAttemptTargetCount": 0,
+      "mock": {
+        "requests": 12530,
+        "accepted": 12530,
+        "rateLimited": 0,
+        "serverErrors": 0,
+        "permanentFailures": 0,
+        "busy": 0,
+        "active": 0,
+        "maxActive": 4,
+        "idempotencyReplays": 0,
+        "storedAcceptances": 12530
+      },
+      "httpAudit": {
+        "uniqueWarm": 2400,
+        "uniqueCampaign": 10000,
+        "invalid": 0,
+        "duplicates": 0,
+        "uniqueRealtime": 130
+      },
+      "topics": {
+        "campaign": {
+          "requested": 124,
+          "retry": 0,
+          "dlq": 0
+        },
+        "realtime": {
+          "requested": 130,
+          "retry": 0,
+          "dlq": 0
+        }
+      },
+      "partitionCount": 19,
+      "finalLag": 0,
+      "events": {
+        "outbox": 254,
+        "unpublished": 0,
+        "distinctMatched": 254,
+        "read": 254,
+        "available": 254,
+        "repeatedEvents": 0,
+        "unmatchedRecords": 0
+      },
+      "campaignPermits": {
+        "allowed": 10000,
+        "limited": 0,
+        "unavailable": 0
+      },
+      "workerStageMsPerMeasuredTarget": {
+        "worker.handler": 6.7997530028,
+        "worker.claim.initial": 0.6300554898,
+        "worker.claim.admitted": 1.1318662032,
+        "worker.provider": 3.7278194892000003,
+        "worker.complete": 1.1688544643
+      },
+      "junit": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "rawReportSha256": "6c991c8bf2e4cde04f31dc0a26e25aa095d22d85e158dd55313152639c0a1ffc",
+      "checkpointSha256": "09061d69b3dfb85b421e431953b343bbe3316c25be0bc59393386a3108e528cd"
+    },
+    {
+      "order": 3,
+      "source": "reverse",
+      "startedUtc": "2026-12-03T14:45:37.521080+00:00",
+      "finishedUtc": "2026-12-03T14:48:21.605497+00:00",
+      "requestPartitions": 4,
+      "requestsByConsumer": {
+        "campaign-a-0": [
+          0
+        ],
+        "campaign-a-1": [
+          1
+        ],
+        "campaign-b-0": [
+          2
+        ],
+        "campaign-b-1": [
+          3
+        ]
+      },
+      "measuredWorkByProcess": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 5000,
+          "providerCalls": 5000
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 5000,
+          "providerCalls": 5000
+        }
+      },
+      "acceptanceMs": {
+        "first": 138.692469,
+        "p95": 11692.118627,
+        "last": 12548.205502
+      },
+      "acceptedPerSecond": 796.9266998700449,
+      "mixedRealtimeApi": {
+        "max": 31.653417000000005,
+        "p99": 31.653417000000005,
+        "p50": 4.765000000000001,
+        "count": 61,
+        "p95": 10.802166999999999
+      },
+      "dbByCohort": {
+        "measured": 10000,
+        "realtime": 111,
+        "warm": 2400
+      },
+      "matchedReceipts": 12511,
+      "nonAccepted": 0,
+      "h2RowsWithoutNotification": 0,
+      "invalidAttemptHistories": 0,
+      "attempts": 12511,
+      "multiAttemptTargetCount": 0,
+      "mock": {
+        "requests": 12511,
+        "accepted": 12511,
+        "rateLimited": 0,
+        "serverErrors": 0,
+        "permanentFailures": 0,
+        "busy": 0,
+        "active": 0,
+        "maxActive": 4,
+        "idempotencyReplays": 0,
+        "storedAcceptances": 12511
+      },
+      "httpAudit": {
+        "uniqueWarm": 2400,
+        "uniqueCampaign": 10000,
+        "invalid": 0,
+        "duplicates": 0,
+        "uniqueRealtime": 111
+      },
+      "topics": {
+        "campaign": {
+          "requested": 124,
+          "retry": 0,
+          "dlq": 0
+        },
+        "realtime": {
+          "requested": 111,
+          "retry": 0,
+          "dlq": 0
+        }
+      },
+      "partitionCount": 19,
+      "finalLag": 0,
+      "events": {
+        "outbox": 235,
+        "unpublished": 0,
+        "distinctMatched": 235,
+        "read": 235,
+        "available": 235,
+        "repeatedEvents": 0,
+        "unmatchedRecords": 0
+      },
+      "campaignPermits": {
+        "allowed": 10000,
+        "limited": 9,
+        "unavailable": 0
+      },
+      "workerStageMsPerMeasuredTarget": {
+        "worker.handler": 4.683152439600001,
+        "worker.claim.initial": 0.4011850212,
+        "worker.claim.admitted": 0.7892582902999999,
+        "worker.provider": 2.6543910873,
+        "worker.complete": 0.7276828652
+      },
+      "junit": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "rawReportSha256": "5dcfee16912de291026c7db7ea5d9d4416871e47f723b3baacfef80ff62f2884",
+      "checkpointSha256": "d1c6e6446956351298f71344aa6a98c3c68ee864982524485c8af538f2f62e92"
+    },
+    {
+      "order": 4,
+      "source": "reverse",
+      "startedUtc": "2026-12-03T14:49:01.951615+00:00",
+      "finishedUtc": "2026-12-03T14:51:47.347800+00:00",
+      "requestPartitions": 6,
+      "requestsByConsumer": {
+        "campaign-a-0": [
+          0,
+          1
+        ],
+        "campaign-a-1": [
+          2,
+          3
+        ],
+        "campaign-b-0": [
+          4
+        ],
+        "campaign-b-1": [
+          5
+        ]
+      },
+      "measuredWorkByProcess": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "completed": 6800,
+          "providerCalls": 6800
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            4,
+            5
+          ],
+          "completed": 3200,
+          "providerCalls": 3200
+        }
+      },
+      "acceptanceMs": {
+        "first": 176.701674,
+        "p95": 13437.917708,
+        "last": 14349.058167
+      },
+      "acceptedPerSecond": 696.9098517558473,
+      "mixedRealtimeApi": {
+        "p99": 41.5725,
+        "max": 41.5725,
+        "p95": 17.478583,
+        "count": 69,
+        "p50": 3.7055000000000002
+      },
+      "dbByCohort": {
+        "measured": 10000,
+        "realtime": 119,
+        "warm": 2400
+      },
+      "matchedReceipts": 12519,
+      "nonAccepted": 0,
+      "h2RowsWithoutNotification": 0,
+      "invalidAttemptHistories": 0,
+      "attempts": 12519,
+      "multiAttemptTargetCount": 0,
+      "mock": {
+        "requests": 12519,
+        "accepted": 12519,
+        "rateLimited": 0,
+        "serverErrors": 0,
+        "permanentFailures": 0,
+        "busy": 0,
+        "active": 0,
+        "maxActive": 4,
+        "idempotencyReplays": 0,
+        "storedAcceptances": 12519
+      },
+      "httpAudit": {
+        "uniqueWarm": 2400,
+        "uniqueRealtime": 119,
+        "duplicates": 0,
+        "invalid": 0,
+        "uniqueCampaign": 10000
+      },
+      "topics": {
+        "campaign": {
+          "requested": 124,
+          "retry": 0,
+          "dlq": 0
+        },
+        "realtime": {
+          "requested": 119,
+          "retry": 0,
+          "dlq": 0
+        }
+      },
+      "partitionCount": 21,
+      "finalLag": 0,
+      "events": {
+        "distinctMatched": 243,
+        "unpublished": 0,
+        "outbox": 243,
+        "unmatchedRecords": 0,
+        "repeatedEvents": 0,
+        "available": 243,
+        "read": 243
+      },
+      "campaignPermits": {
+        "allowed": 10000,
+        "limited": 4,
+        "unavailable": 0
+      },
+      "workerStageMsPerMeasuredTarget": {
+        "worker.handler": 4.3433369864,
+        "worker.claim.initial": 0.3685901372,
+        "worker.claim.admitted": 0.6994325247000001,
+        "worker.provider": 2.5249624387,
+        "worker.complete": 0.6469882224
+      },
+      "junit": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "rawReportSha256": "6bafa306f64600887bab2719a0e2f8e9eba82604455b0961858196bc1e5aeb26",
+      "checkpointSha256": "0550959f6e5c1db1ac4c0cb71362e38141e2459237b077f52f88b6e69abef27b"
+    }
+  ],
+  "pairedComparisons": [
+    {
+      "sixTrial": 1,
+      "fourTrial": 2,
+      "fourMinusSixLastSeconds": -1.0457645899999988,
+      "fourMinusSixApiP95Ms": 5.9814580000000035,
+      "fourVersusSixThroughputPercent": 6.0172863146984445
+    },
+    {
+      "sixTrial": 4,
+      "fourTrial": 3,
+      "fourMinusSixLastSeconds": -1.8008526649999985,
+      "fourMinusSixApiP95Ms": -6.6764160000000015,
+      "fourVersusSixThroughputPercent": 14.351475712706252
+    }
+  ],
+  "byPartitions": {
+    "4": {
+      "trials": [
+        2,
+        3
+      ],
+      "measured": 20000,
+      "totalSecondsToLast": 29.927544548,
+      "acceptedPerSecond": 668.2806859721661,
+      "meanSecondsToLast": 14.963772274,
+      "mixedApiSampleCount": 141,
+      "mixedApiP95Ms": 16.54725,
+      "mixedApiNearestRank": 134,
+      "sub12SecondTrials": 0,
+      "apiP95Within50msTrials": 2
+    },
+    "6": {
+      "trials": [
+        1,
+        4
+      ],
+      "measured": 20000,
+      "totalSecondsToLast": 32.774161803,
+      "acceptedPerSecond": 610.2368115534626,
+      "meanSecondsToLast": 16.3870809015,
+      "mixedApiSampleCount": 157,
+      "mixedApiP95Ms": 19.131916999999998,
+      "mixedApiNearestRank": 150,
+      "sub12SecondTrials": 0,
+      "apiP95Within50msTrials": 2
+    }
+  },
+  "reference": {
+    "targetCount": 1000000,
+    "targetSeconds": 1200,
+    "equivalent10kSeconds": 12,
+    "requiredRate": 833.3333333333334,
+    "maxMixedApiP95Ms": 50
+  },
+  "measures": {
+    "acceptance": "Scheduled time to unique HTTP Mock 202 response completion",
+    "groupedRate": "Sum of target counts / sum of each trial time to last acceptance in seconds",
+    "groupedApiP95": "Nearest rank from all mixed-window client samples for this partition count",
+    "workerStages": "Sum of both JVMs' timer increments after warm-up divided by measured targets"
+  },
+  "earlierHttpDiagnostics": {
+    "source": "s9-local-warm-campaign-partitions-10k-2026-12-03.json",
+    "scope": "Two earlier four-partition timing trials, distinct instrumented build, excluded from all totals above",
+    "runtime": {
+      "lib": {
+        "files": 121,
+        "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+      },
+      "classes": {
+        "files": 356,
+        "sha256": "da4aee360dceeb71269d557e6b8a92650e61ef7bfc8eb2e10c560661f080757d"
+      }
+    },
+    "trials": [
+      {
+        "trial": "02-4cpu-2x2-warm-http-ordinal-round-robin-4part",
+        "rawReportSha256": "74bb34c6e5b92bf3bf0d9cfc4d2bb93bb7b2ca894e6c6f701b91ca297280569c",
+        "samplesPerStage": 10000,
+        "p95Ms": {
+          "CLIENT_TOTAL": 7.903625,
+          "CLIENT_LEASE": 0.038459,
+          "CLIENT_TO_HEADERS": 7.576125,
+          "CLIENT_BODY_AND_CLOSE": 0.259,
+          "SERVER_SERVLET": 6.516875,
+          "SERVER_LOCK_WAIT": 2.706459,
+          "SERVER_LOCK_HELD": 2.727208,
+          "SERVER_LOOKUP": 0.08525,
+          "SERVER_INSERT": 0.506083,
+          "SERVER_CHECKPOINT": 2.108542,
+          "SERVER_DELAY": 1.244875
+        }
+      },
+      {
+        "trial": "03-4cpu-2x2-warm-http-ordinal-round-robin-4part",
+        "rawReportSha256": "4b0400ca74e0e73ac23ed969ba2200488d01027bc14cf46055b1129a932239fd",
+        "samplesPerStage": 10000,
+        "p95Ms": {
+          "CLIENT_TOTAL": 7.7875,
+          "CLIENT_LEASE": 0.03825,
+          "CLIENT_TO_HEADERS": 7.507583,
+          "CLIENT_BODY_AND_CLOSE": 0.239583,
+          "SERVER_SERVLET": 6.503875,
+          "SERVER_LOCK_WAIT": 2.829708,
+          "SERVER_LOCK_HELD": 2.5835,
+          "SERVER_LOOKUP": 0.076125,
+          "SERVER_INSERT": 0.462708,
+          "SERVER_CHECKPOINT": 2.069792,
+          "SERVER_DELAY": 1.244791
+        }
+      }
+    ]
+  }
+}
