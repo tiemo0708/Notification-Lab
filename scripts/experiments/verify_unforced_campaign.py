@@ -1,0 +1,138 @@
+"""Reconcile a scheduled 10k campaign without injecting an HTTP response delay."""
+import hashlib
+import math
+import re
+from collections import Counter
+
+from .summarize_campaign_processes import binary_manifest, read
+from .verify_campaign_response_retry import topic_counts
+
+
+def reconcile(evidence, measured, warm, realtime):
+    cohorts = dict(measured=measured, warm=warm, realtime=realtime)
+    total = sum(cohorts.values())
+    db, events, mock = (evidence[k] for k in ("deliveries", "events", "mockStats"))
+    assert db["dbByCohort"] == cohorts and db["h2Rows"] == db["matchedReceipts"] == total
+    assert db["h2WithoutNotification"] == db["invalidAttemptHistories"] == db["nonAccepted"] == 0
+    assert mock["accepted"] == mock["storedAcceptances"] == total and mock["active"] == 0
+    by_target = {}
+    retry_keys = set()
+    attempts = total
+    for target in db["multiAttemptTargets"]:
+        key = (target["cohort"], target["ordinal"])
+        assert key not in by_target and 1 <= key[1] <= cohorts[key[0]]
+        by_target[key] = target
+        history = target["history"]
+        assert target["receiptMatched"] and len(history) == target["attempts"] > 1
+        assert [row["attempt"] for row in history] == list(range(1, len(history) + 1))
+        assert history[-1] == dict(attempt=len(history), outcome="PROVIDER_ACCEPTED", errorCode="")
+        assert all(row["outcome"] in ("UNKNOWN", "RETRYABLE_FAILURE") and row["errorCode"] for row in history[:-1])
+        assert sum(row["outcome"] == "RETRYABLE_FAILURE" for row in history) == target["generation"]
+        attempts += len(history) - 1
+        retry_keys.update((*key, generation) for generation in range(1, target["generation"] + 1))
+    assert db["attempts"] == attempts
+
+    campaign = topic_counts(evidence["campaignOffsets"], "campaign", 6)
+    live = topic_counts(evidence["realtimeOffsets"], "realtime", 3)
+    expected_topics = {"partition-pilot." + kind + suffix: count for suffix, counts in ((".campaign", campaign), ("", live))
+                       for kind, count in counts.items()}
+    assert events["byTopic"] == expected_topics
+    assert events["available"] == events["read"] == sum(expected_topics.values())
+    assert events["outbox"] == events["distinctMatched"] and events["unpublished"] == events["unmatchedRecords"] == 0
+    assert events["read"] == events["distinctMatched"] + events["repeatedEvents"]
+    seen_retries, locations, duplicates = set(), set(), Counter()
+    ends = {(row["topic"], row["partition"]): row["end"] for row in evidence["campaignOffsets"] + evidence["realtimeOffsets"]}
+    for record in events["details"]:
+        topic = record["topic"]
+        location = (topic, record["partition"], record["offset"])
+        assert record["matched"] and location not in locations and 0 <= location[2] < ends[location[:2]]
+        locations.add(location)
+        cohort, ordinal, generation = record["cohort"], record["ordinal"], record["generation"]
+        assert cohort in cohorts and 1 <= ordinal <= cohorts[cohort]
+        assert topic.endswith(".campaign") == (cohort != "realtime")
+        if record["repeatedEvent"]:
+            duplicates[topic] += 1
+        if record["eventType"] == "NOTIFICATION_RETRY":
+            assert ".retry" in topic and (cohort, ordinal, generation) in retry_keys
+            if not record["repeatedEvent"]:
+                assert (cohort, ordinal, generation) not in seen_retries
+                seen_retries.add((cohort, ordinal, generation))
+        else:
+            assert record["repeatedEvent"] and ".requested" in topic and generation == 0
+            assert record["eventType"] == ("NOTIFICATION_REQUESTED" if cohort == "realtime" else "CAMPAIGN_CHUNK_REQUESTED")
+    assert seen_retries == retry_keys and sum(duplicates.values()) == events["repeatedEvents"]
+    for suffix, counts, expected_requests in ((".campaign", campaign, (warm + measured) // 100), ("", live, realtime)):
+        assert counts["requested"] == expected_requests + duplicates["partition-pilot.requested" + suffix]
+        retries = sum((cohort == "realtime") == (suffix == "") for cohort, ordinal, generation in retry_keys)
+        assert counts["retry"] == retries + duplicates["partition-pilot.retry" + suffix] and counts["dlq"] == 0
+    assert total + mock["idempotencyReplays"] <= mock["requests"] <= attempts
+    assert mock["requests"] == total + mock["idempotencyReplays"] + sum(mock[k] for k in (
+        "rateLimited", "serverErrors", "permanentFailures", "busy"))
+    audit = evidence["httpAudit"]
+    assert (audit["uniqueCampaign"], audit["uniqueWarm"], audit["uniqueRealtime"]) == (measured, warm, realtime)
+    assert audit["duplicates"] <= mock["idempotencyReplays"] and audit["invalid"] <= mock["requests"] - total
+    return campaign, live
+
+
+def summarize(case, runtime):
+    if not __debug__:
+        raise RuntimeError("Evidence verification requires Python assertions")
+    raw, = case.rglob("result.json")
+    checkpoint, = case.rglob("retry-evidence.json")
+    report, evidence = read(raw), read(checkpoint)
+    launch, finish = read(case / "launch.json"), read(case / "finish.json")
+    assert report["result"] == "PASS" and finish["exitCode"] == 0 and not finish["oomKilled"]
+    assert report["retryEvidence"] == evidence and not evidence["captureErrors"]
+    assert report["delayedResponseAdviceCount"] == 0 and evidence["mockConfiguration"] == dict(mode="SUCCESS", delayMs=1, delayedResponses=0)
+    assert "-Dcampaign.delivery.observeUnforced=true" in launch["flags"]
+    assert all("campaign.delivery.delayOneReply" not in flag for flag in launch["flags"])
+    assert report["partitionTopicPreparation"]["allInitialEndOffsetsZero"] and report["campaignRequestPartitions"] == 6
+    assert report["campaignRoundRobinEnabled"] and report["campaignPartitionRouting"] == "ordinal-round-robin"
+    assert report["campaignProfile"] == "campaign-flexible" and launch["campaignRate"] == report["redisQuotaPolicy"]["campaignRate"] == 1000
+    assert report["requestedMaxCampaignSuccessesPerCommit"] == 5 and report["workerProcesses"] == report["consumersPerWorkerProcess"] == 2
+    assert report["workerProcessesExitedCleanly"] and report["ownershipBefore"] == report["ownershipAfter"]
+    assert sorted(report["warmTargetsByAssignedConsumer"].values()) == [600] * 4
+    assert report["verifiedWarmChunkRoutes"] == 24 and report["verifiedMeasuredChunkRoutes"] == 100
+    cpu = report["sharedCpuConfiguration"]
+    assert len(cpu["threadSiblings"]) == 4 and cpu["mysql"]["cpuMax"] == "200000 100000"
+    assert all(cpu[role]["effectiveCpuList"] == cpu["processAffinity"] for role in ("app", "mysql", "kafka", "redis"))
+    measured, warm, realtime = report["verifiedTargetMappings"], report["warmVerifiedMappings"], report["verifiedRealtimeMappings"]
+    assert measured == report["targets"] == 10000 and warm == 2400 and realtime == report["mixedProbes"] + 50
+    campaign, live = reconcile(evidence, measured, warm, realtime)
+    workers = evidence["workers"]
+    assert set(workers) == {"campaign-a", "campaign-b"} and sum(row["completed"] for row in workers.values()) == measured + warm
+    work_by_process = {}
+    for name, row in workers.items():
+        prior = report["workerBefore"][name]
+        assert row["pid"] == prior["pid"] and row["settings"]["consumers"] == 2
+        assert row["httpLimits"] == dict(responseTimeoutMs=1000, deadlineMs=3000)
+        partitions = sorted(p for member, assigned in report["ownershipBefore"]["requests"].items()
+                            if member.startswith(name + "-") for p in assigned)
+        work_by_process[name] = dict(requestPartitions=partitions,
+                                     completed=row["completed"] - prior["completed"],
+                                     providerCalls=row["stages"]["worker.provider"]["count"] - prior["stages"]["worker.provider"]["count"])
+    assert sorted(p for row in work_by_process.values() for p in row["requestPartitions"]) == list(range(6))
+    assert sum(row["completed"] for row in work_by_process.values()) == measured
+    before = topic_counts(report["warmOffsetsBeforeBaseline"], "campaign", 6)
+    assert before["requested"] >= 24 and all(before[k] <= campaign[k] for k in before)
+    ms = evidence["acceptanceMillis"]
+    assert ms["p95Target"] == 9500 and 0 < ms["first"] <= ms["p95"] <= ms["last"]
+    timing = report["apiRequestTiming"]
+    samples = sorted(row["clientMillis"] for row in timing["rows"] if row["window"] == "MIXED")
+    assert len(samples) == report["mixedProbes"] == evidence["mixedApiMillis"]["count"] and not timing["pending"]
+    p95 = samples[math.ceil(0.95 * len(samples)) - 1]
+    assert math.isclose(p95, evidence["mixedApiMillis"]["p95"], abs_tol=0.001)
+    console = (case / "console.log").read_text()
+    for status, count in (("successful", 1), ("failed", 0), ("aborted", 0), ("skipped", 0)):
+        assert re.search(r"\[\s*" + str(count) + r" tests " + status + r"\s*\]", console), status
+    return dict(scope="Local Linux scheduled campaign without an injected timeout, one trial",
+                startedUtc=launch["startedUtc"], finishedUtc=finish["finishedUtc"], images=read(case.parent / "environment.json")["images"],
+                runtime=binary_manifest(runtime), cpuSet=launch["cpuSet"], mysqlCpuMax=cpu["mysql"]["cpuMax"],
+                workerProcesses=2, consumers=4, campaignRequestPartitions=6, routing=report["campaignPartitionRouting"],
+                measuredWorkByProcess=work_by_process, campaignRate=launch["campaignRate"], profile=report["campaignProfile"], mockConfiguration=evidence["mockConfiguration"],
+                measured=measured, warm=warm, realtime=realtime, warmCampaignOffsets=before,
+                campaignOffsets=campaign, realtimeOffsets=live, partitionOffsets=evidence["campaignOffsets"] + evidence["realtimeOffsets"],
+                lag=0, events=evidence["events"], deliveries=evidence["deliveries"], httpAudit=evidence["httpAudit"], mockStats=evidence["mockStats"],
+                acceptanceMs={k: ms[k] for k in ("first", "p95", "last")}, acceptedPerSecond=measured * 1000 / ms["last"],
+                mixedRealtimeApi=evidence["mixedApiMillis"], junit=dict(passed=1, failed=0, skipped=0),
+                rawReportSha256=hashlib.sha256(raw.read_bytes()).hexdigest(), checkpointSha256=hashlib.sha256(checkpoint.read_bytes()).hexdigest())

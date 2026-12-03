@@ -1,0 +1,272 @@
+{
+  "scope": "Local Linux scheduled campaign without an injected timeout, one trial",
+  "startedUtc": "2026-12-03T12:05:34.403164+00:00",
+  "finishedUtc": "2026-12-03T12:08:26.088154+00:00",
+  "images": {
+    "mysql": "mysql:8.4.8",
+    "kafka": "apache/kafka:4.0.2",
+    "redis": "redis:7.4.11-alpine",
+    "app": "eclipse-temurin:21-jre"
+  },
+  "runtime": {
+    "lib": {
+      "files": 121,
+      "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+    },
+    "classes": {
+      "files": 362,
+      "sha256": "e95a511cc4862e210f4b4610e368f26a7fc231529f4eaf992a59ebf27b61e886"
+    }
+  },
+  "cpuSet": "0-3",
+  "mysqlCpuMax": "200000 100000",
+  "workerProcesses": 2,
+  "consumers": 4,
+  "campaignRequestPartitions": 6,
+  "routing": "ordinal-round-robin",
+  "measuredWorkByProcess": {
+    "campaign-a": {
+      "requestPartitions": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "completed": 6800,
+      "providerCalls": 6800
+    },
+    "campaign-b": {
+      "requestPartitions": [
+        4,
+        5
+      ],
+      "completed": 3200,
+      "providerCalls": 3200
+    }
+  },
+  "campaignRate": 1000,
+  "profile": "campaign-flexible",
+  "mockConfiguration": {
+    "delayMs": 1,
+    "delayedResponses": 0,
+    "mode": "SUCCESS"
+  },
+  "measured": 10000,
+  "warm": 2400,
+  "realtime": 138,
+  "warmCampaignOffsets": {
+    "requested": 24,
+    "retry": 0,
+    "dlq": 0
+  },
+  "campaignOffsets": {
+    "requested": 124,
+    "retry": 0,
+    "dlq": 0
+  },
+  "realtimeOffsets": {
+    "requested": 138,
+    "retry": 0,
+    "dlq": 0
+  },
+  "partitionOffsets": [
+    {
+      "topic": "partition-pilot.requested.campaign",
+      "committed": 20,
+      "end": 20,
+      "partition": 1
+    },
+    {
+      "topic": "partition-pilot.requested.campaign",
+      "committed": 20,
+      "end": 20,
+      "partition": 2
+    },
+    {
+      "topic": "partition-pilot.requested.campaign",
+      "committed": 20,
+      "end": 20,
+      "partition": 0
+    },
+    {
+      "topic": "partition-pilot.retry.campaign",
+      "committed": 0,
+      "end": 0,
+      "partition": 0
+    },
+    {
+      "topic": "partition-pilot.retry.campaign",
+      "committed": 0,
+      "end": 0,
+      "partition": 1
+    },
+    {
+      "topic": "partition-pilot.retry.campaign",
+      "committed": 0,
+      "end": 0,
+      "partition": 2
+    },
+    {
+      "topic": "partition-pilot.requested.campaign",
+      "committed": 22,
+      "end": 22,
+      "partition": 5
+    },
+    {
+      "topic": "partition-pilot.dlq.campaign",
+      "committed": 0,
+      "end": 0,
+      "partition": 2
+    },
+    {
+      "topic": "partition-pilot.requested.campaign",
+      "committed": 20,
+      "end": 20,
+      "partition": 3
+    },
+    {
+      "topic": "partition-pilot.dlq.campaign",
+      "committed": 0,
+      "end": 0,
+      "partition": 1
+    },
+    {
+      "topic": "partition-pilot.requested.campaign",
+      "committed": 22,
+      "end": 22,
+      "partition": 4
+    },
+    {
+      "topic": "partition-pilot.dlq.campaign",
+      "committed": 0,
+      "end": 0,
+      "partition": 0
+    },
+    {
+      "topic": "partition-pilot.dlq",
+      "committed": 0,
+      "end": 0,
+      "partition": 2
+    },
+    {
+      "topic": "partition-pilot.retry",
+      "committed": 0,
+      "end": 0,
+      "partition": 0
+    },
+    {
+      "topic": "partition-pilot.requested",
+      "committed": 47,
+      "end": 47,
+      "partition": 1
+    },
+    {
+      "topic": "partition-pilot.requested",
+      "committed": 46,
+      "end": 46,
+      "partition": 2
+    },
+    {
+      "topic": "partition-pilot.requested",
+      "committed": 45,
+      "end": 45,
+      "partition": 0
+    },
+    {
+      "topic": "partition-pilot.retry",
+      "committed": 0,
+      "end": 0,
+      "partition": 2
+    },
+    {
+      "topic": "partition-pilot.retry",
+      "committed": 0,
+      "end": 0,
+      "partition": 1
+    },
+    {
+      "topic": "partition-pilot.dlq",
+      "committed": 0,
+      "end": 0,
+      "partition": 1
+    },
+    {
+      "topic": "partition-pilot.dlq",
+      "committed": 0,
+      "end": 0,
+      "partition": 0
+    }
+  ],
+  "lag": 0,
+  "events": {
+    "read": 262,
+    "available": 262,
+    "repeatedEvents": 0,
+    "unmatchedRecords": 0,
+    "outbox": 262,
+    "unpublished": 0,
+    "distinctMatched": 262,
+    "details": [],
+    "byTopic": {
+      "partition-pilot.dlq": 0,
+      "partition-pilot.dlq.campaign": 0,
+      "partition-pilot.requested": 138,
+      "partition-pilot.requested.campaign": 124,
+      "partition-pilot.retry": 0,
+      "partition-pilot.retry.campaign": 0
+    }
+  },
+  "deliveries": {
+    "nonAccepted": 0,
+    "h2Rows": 12538,
+    "matchedReceipts": 12538,
+    "multiAttemptTargets": [],
+    "invalidAttemptHistories": 0,
+    "dbByCohort": {
+      "measured": 10000,
+      "realtime": 138,
+      "warm": 2400
+    },
+    "h2WithoutNotification": 0,
+    "attempts": 12538
+  },
+  "httpAudit": {
+    "invalid": 0,
+    "duplicates": 0,
+    "uniqueRealtime": 138,
+    "uniqueWarm": 2400,
+    "uniqueCampaign": 10000
+  },
+  "mockStats": {
+    "requests": 12538,
+    "accepted": 12538,
+    "rateLimited": 0,
+    "serverErrors": 0,
+    "permanentFailures": 0,
+    "busy": 0,
+    "active": 0,
+    "maxActive": 4,
+    "idempotencyReplays": 0,
+    "storedAcceptances": 12538
+  },
+  "acceptanceMs": {
+    "first": 176.207544,
+    "p95": 17528.54201,
+    "last": 18425.103636
+  },
+  "acceptedPerSecond": 542.7377884844805,
+  "mixedRealtimeApi": {
+    "p95": 19.131916999999998,
+    "max": 52.022375000000004,
+    "p99": 52.022375000000004,
+    "p50": 5.369,
+    "count": 88
+  },
+  "junit": {
+    "passed": 1,
+    "failed": 0,
+    "skipped": 0
+  },
+  "rawReportSha256": "fab53c4cd2fc81a1f7e2acefab2810b7612f4decc5ded056834a45ed3be3647d",
+  "checkpointSha256": "759c25cb1769db2bd17f83dd8df8963ec3b7bbe2afd7d86ee7fcb7ce1e5845a8"
+}

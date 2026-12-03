@@ -1,0 +1,147 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -91,6 +91,7 @@
+     private static final UUID WARM_ID = UUID.nameUUIDFromBytes("notification-lab-routing-warm-v1-35".getBytes(StandardCharsets.UTF_8));
+     private List<Integer> warmChunkPartitions;
+     private DelayedCampaignResponse delayedReply;
++    private final boolean observeUnforced = Boolean.getBoolean("campaign.delivery.observeUnforced");
+     private String workerSlot;
+     private String quotaKey = "test:delivery-pilot:" + UUID.randomUUID();
+     private String mockUrl;
+@@ -290,6 +291,11 @@
+                          "--mock.http.mode=SUCCESS", "--mock.http.response-delay-ms=1", "--mock.http.max-in-flight=8",
+                          "--mock.http.requests-per-window=10000", "--mock.http.window-ms=1000",
+                          "--logging.level.root=WARN", "--spring.main.banner-mode=off")) {
++                if (observeUnforced) {
++                    int count = mock.getBeansOfType(DelayedCampaignResponse.class).size();
++                    report.put("delayedResponseAdviceCount", count);
++                    assertThat(count).isZero();
++                }
+                 mockUrl = "http://127.0.0.1:" + mock.getWebServer().getPort();
+                 try (var realtime = application("REALTIME", true);
+                      var admin = Admin.create(Map.of("bootstrap.servers", SharedCpuSystem.KAFKA))) {
+@@ -562,7 +568,7 @@
+                 for (int size = 1; size <= 5; size++) counts.put(size,
+                         (long) counter(app, "notification.worker.campaign.claim.commits", "size", Integer.toString(size)));
+                 state.put("claimCommitsBySize", counts);
+-                if (Boolean.getBoolean("campaign.delivery.delayOneReply")) {
++                if (observeUnforced || Boolean.getBoolean("campaign.delivery.delayOneReply")) {
+                     state.put("httpLimits", Map.of("responseTimeoutMs", http.responseTimeoutMs(), "deadlineMs", http.deadlineMs()));
+                 } else if (completed(app) > 0) {
+                     state.put("resultCommits", resultCommits(app, (int) completed(app)));
+@@ -606,8 +612,8 @@
+         try (var campaign = application("CAMPAIGN", true);
+              var workers = CampaignWorkerProcesses.start(output, mockUrl, quotaKey, perProcess);
+              AutoCloseable failureEvidence = () -> {
+-                 if (delayedReply != null && !report.containsKey("retryEvidence")) {
+-                     saveRetryEvidence(output, admin, realtime, campaign, workers, audit, mock, campaignId);
++                 if ((observeUnforced || delayedReply != null) && !report.containsKey("retryEvidence")) {
++                     saveRetryEvidence(output, admin, realtime, campaign, workers, audit, mock, campaignId, scheduledAt);
+                  }
+              }) {
+             var routing = campaign.getBean(TrafficRouting.class);
+@@ -664,8 +670,10 @@
+             for (var entry : before.entrySet()) {
+                 long expected = warmed.entrySet().stream().filter(e -> e.getKey().startsWith(entry.getKey() + "-"))
+                         .mapToLong(Map.Entry::getValue).sum();
+-                assertThat(entry.getValue().required("completed").asLong()).isEqualTo(expected);
+-                assertThat(entry.getValue().at("/quota/allowed").asLong(-1)).isEqualTo(expected);
++                if (!observeUnforced) {
++                    assertThat(entry.getValue().required("completed").asLong()).isEqualTo(expected);
++                    assertThat(entry.getValue().at("/quota/allowed").asLong(-1)).isEqualTo(expected);
++                }
+                 assertThat(entry.getValue().required("httpSamples").size()).isZero();
+             }
+             report.put("warmTargetsByAssignedConsumer", warmed);
+@@ -724,12 +732,14 @@
+             int mixed = probes.size() - BASELINE_PROBES;
+             assertThat(mixed).isGreaterThanOrEqualTo(10);
+             report.put("mixedProbes", mixed);
+-            if (delayedReply != null) {
++            if (observeUnforced || delayedReply != null) {
+                 await().atMost(Duration.ofSeconds(30)).until(() -> accepted(jdbc, "REALTIME") == probes.size()
+                         && offsets(admin, campaign).stream().allMatch(r -> r.get("committed").equals(r.get("end")))
+                         && offsets(admin, realtime).stream().allMatch(r -> r.get("committed").equals(r.get("end")))
+-                        && ((Number) delayedReply.snapshot().get("firstReplyHeldMs")).longValue() > 0);
+-                saveRetryEvidence(output, admin, realtime, campaign, workers, audit, mock, campaignId);
++                        && (delayedReply == null || ((Number) delayedReply.snapshot().get("firstReplyHeldMs")).longValue() > 0)
++                        && (!observeUnforced || campaignJdbc.queryForObject(
++                                "SELECT COUNT(*) FROM outbox_event WHERE status <> 'PUBLISHED'", Long.class) == 0));
++                saveRetryEvidence(output, admin, realtime, campaign, workers, audit, mock, campaignId, scheduledAt);
+                 var afterOwner = CampaignWorkerProcesses.ownership(admin, routing, perProcess, campaignPartitions);
+                 report.put("ownershipAfter", afterOwner);
+                 assertThat(afterOwner).isEqualTo(owner);
+@@ -785,20 +795,30 @@
+
+     private void saveRetryEvidence(Path output, Admin admin, ConfigurableApplicationContext realtime,
+             ConfigurableApplicationContext campaign, CampaignWorkerProcesses workers, Audit audit, MockPushEndpoint mock,
+-            UUID campaignId) throws Exception {
++            UUID campaignId, Instant scheduledAt) throws Exception {
+         var evidence = new CampaignRetryEvidence();
+         var db = campaign.getBean(JdbcTemplate.class);
+         var routing = campaign.getBean(TrafficRouting.class);
+-        var target = CampaignTargetIds.of(campaignId, DelayedCampaignResponse.ORDINAL);
+-        evidence.capture("injectedResponse", delayedReply::snapshot);
++        if (observeUnforced) {
++            var observation = new UnforcedCampaignEvidence(db, campaignId, WARM_ID, probes.stream().map(Probe::id).toList());
++            evidence.capture("mockConfiguration", () -> Map.of("mode", mock.config().mode().name(),
++                    "delayMs", mock.config().responseDelayMs(), "delayedResponses", report.get("delayedResponseAdviceCount")));
++            evidence.capture("deliveries", () -> observation.deliveries(mock));
++            evidence.capture("events", () -> observation.events(SharedCpuSystem.KAFKA, routing, realtime.getBean(TrafficRouting.class), mapper));
++            evidence.capture("acceptanceMillis", () -> audit.milestones(scheduledAt));
++            evidence.capture("mixedApiMillis", () -> percentiles(probes.subList(BASELINE_PROBES, probes.size()).stream().map(Probe::apiMillis).toList()));
++        } else {
++            var target = CampaignTargetIds.of(campaignId, DelayedCampaignResponse.ORDINAL);
++            evidence.capture("injectedResponse", delayedReply::snapshot);
++            evidence.capture("mockStore", () -> CampaignRetryEvidence.mockStore(mock, target.notificationId(), delayedReply));
++            evidence.capture("database", () -> CampaignRetryEvidence.database(db, campaignId, delayedReply));
++            evidence.capture("retryRecords", () -> CampaignRetryEvidence.retryRecords(SharedCpuSystem.KAFKA,
++                    routing.retryTopic(), campaignId, db, mapper));
++        }
+         evidence.capture("mockStats", mock::stats);
+         evidence.capture("httpAudit", audit::summary);
+-        evidence.capture("mockStore", () -> CampaignRetryEvidence.mockStore(mock, target.notificationId(), delayedReply));
+-        evidence.capture("database", () -> CampaignRetryEvidence.database(db, campaignId, delayedReply));
+         evidence.capture("campaignOffsets", () -> offsets(admin, campaign));
+         evidence.capture("realtimeOffsets", () -> offsets(admin, realtime));
+-        evidence.capture("retryRecords", () -> CampaignRetryEvidence.retryRecords(SharedCpuSystem.KAFKA,
+-                routing.retryTopic(), campaignId, db, mapper));
+         evidence.capture("workers", () -> {
+             var states = workers.snapshot();
+             states.values().forEach(state -> ((com.fasterxml.jackson.databind.node.ObjectNode) state).remove("httpSamples"));
+@@ -1141,8 +1161,13 @@
+                 assertThat(row.get("status")).isEqualTo("PROVIDER_ACCEPTED");
+                 assertThat(row.get("event_status")).isEqualTo("PUBLISHED");
+                 boolean delayed = delayedReply != null && !campaignId.equals(WARM_ID) && ordinal == DelayedCampaignResponse.ORDINAL;
+-                assertThat(((Number) row.get("attempt_count")).intValue()).isEqualTo(delayed ? 2 : 1);
+-                assertThat(row.get("outcome")).isEqualTo(delayed ? "RETRYABLE_FAILURE" : "PROVIDER_ACCEPTED");
++                int attempts = ((Number) row.get("attempt_count")).intValue();
++                if (observeUnforced && attempts > 1) {
++                    assertThat(row.get("outcome")).isIn("RETRYABLE_FAILURE", "UNKNOWN");
++                } else {
++                    assertThat(attempts).isEqualTo(delayed ? 2 : 1);
++                    assertThat(row.get("outcome")).isEqualTo(delayed ? "RETRYABLE_FAILURE" : "PROVIDER_ACCEPTED");
++                }
+                 assertThat(row.get("completed_at")).isNotNull();
+             }
+         }
+@@ -1404,6 +1429,8 @@
+                     int expected = campaignId.equals(WARM_ID) ? warmChunkPartitions.get(index) : index % campaignPartitions;
+                     assertThat(record.partition()).as("partition of chunk %s", index).isEqualTo(expected);
+                     int start = Math.toIntExact(chunk.firstOrdinal());
++                    // The independent full-topic scan accounts for each repeated publication.
++                    if (observeUnforced && targetPartitions[start] == record.partition()) continue;
+                     for (int ordinal = start; ordinal < start + chunk.targetCount(); ordinal++) {
+                         assertThat(ordinal).isLessThanOrEqualTo(targets);
+                         assertThat(targetPartitions[ordinal]).isEqualTo(-1);
+@@ -1422,7 +1449,9 @@
+     private void awaitOffsets(Admin admin, ConfigurableApplicationContext app, long count) {
+         await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
+             var rows = offsets(admin, app);
+-            assertThat(rows.stream().mapToLong(row -> ((Number) row.get("end")).longValue()).sum()).isEqualTo(count);
++            long end = rows.stream().mapToLong(row -> ((Number) row.get("end")).longValue()).sum();
++            if (observeUnforced) assertThat(end).isGreaterThanOrEqualTo(count);
++            else assertThat(end).isEqualTo(count);
+             rows.forEach(row -> assertThat(row.get("committed")).isEqualTo(row.get("end")));
+         });
+     }

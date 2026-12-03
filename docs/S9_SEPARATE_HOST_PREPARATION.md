@@ -569,7 +569,7 @@ Mock이 캠페인 대상 순번 1의 멱등 기록을 저장하고 첫 202 응�
 | 캠페인 재시도 (3파티션) | 0 | 1 | 0 |
 | 캠페인 DLQ (3파티션) | 0 | 0 | 0 |
 
-실시간 요청 토픽에는 129개, 실시간 재시도·DLQ에는 0개가 기록됐다. 두 소비자 그룹에서 총 21개 파티션의 끝 오프셋과 커밋 오프셋을 대조했다. 캠페인 세 토픽의 합 125개 중 124개는 알림 100건씩 묶은 예열·본 요청이고, 추가 1개가 재시도였다. [앞선 회차](#균등-배정에서-요청-파티션-6개와-4개-비교)의 127개는 토픽별 원본이 남지 않아 초과분 3개의 원인을 소급 확정할 수 없다. 다음은 지연 주입 없이 6파티션 1만 건을 재측정하며, 추가 레코드가 나오면 해당 토픽과 각 재시도 이벤트의 Outbox·시도·고유 수락을 대조한다.
+실시간 요청 토픽에는 129개, 실시간 재시도·DLQ에는 0개가 기록됐다. 두 소비자 그룹에서 총 21개 파티션의 끝 오프셋과 커밋 오프셋을 대조했다. 캠페인 세 토픽의 합 125개 중 124개는 알림 100건씩 묶은 예열·본 요청이고, 추가 1개가 재시도였다. [앞선 회차](#균등-배정에서-요청-파티션-6개와-4개-비교)의 127개는 토픽별 원본이 남지 않아 초과분 3개의 원인을 소급 확정할 수 없다. 응답 지연을 주입하지 않은 후속 회차를 완료했다. [대조 결과](#지연-주입-없이-6파티션의-캠페인-레코드-대조)
 
 최종 정합성 검증 전에 토픽별 오프셋, 재시도 레코드와 Outbox의 대조, MySQL 시도 이력, Mock 카운터와 H2 행 조회를 `retry-evidence.json`에 원자적으로 저장했다. 각 관측 소스의 오류도 기록한다. 검증용 사본에서 수락 행 수, 재응답, 시도 결과, 오프셋 등 10가지를 하나씩 바꿨을 때 검증기가 10회 모두 거부했다. 새 부하 파일럿 1회 통과, 실패·건너뜀 0회. 기본 Gradle 테스트는 UP-TO-DATE였고 기존 XML 461건은 실패·건너뜀 0건이었다. [검증 결과와 원 보고서 체크섬](experiments/s9-local-campaign-single-response-retry-2026-12-03.json)
 
@@ -581,6 +581,44 @@ Mock이 캠페인 대상 순번 1의 멱등 기록을 저장하고 첫 202 응�
 javac --release 21 -proc:none -cp "$RUNTIME/classes:$RUNTIME/lib/*" -d "$RUNTIME/classes" \
   "$PILOT_SOURCE" scripts/experiments/CampaignRetryEvidence.java scripts/experiments/DelayedCampaignResponse.java
 python3 -B scripts/run_shared_cpu_comparison.py "$RUNTIME" "$REPORT_DIR" "$SYNTHETIC_ID_FILE" --compare response-retry
+```
+
+## 지연 주입 없이 6파티션의 캠페인 레코드 대조
+
+2026-12-03 로컬 Docker Linux에서 합성 캠페인 10,000건을 예약 시각 전 준비했다. 직전 응답 지연 실험과 같은 앱·Mock·의존 JAR, 공유 4 vCPU(0–3), MySQL 2 vCPU 상한, 캠페인 요청 6파티션, 워커 JVM 2개와 JVM당 컨슈머 2개를 사용했다. 캠페인 프로필은 `campaign-flexible`, 한도는 1,000건/초, 요청 묶음은 100건, 묶음 배정은 순번 기반 균등 배정이었다. 예열은 컨슈머당 600건이었다. Mock의 성공 모드와 기본 처리 지연 1ms를 유지했고, 실제 등록된 응답 지연 실험용 컴포넌트는 0개였다.
+
+| 본 캠페인 1만 건 | 실측 |
+| --- | ---: |
+| 예약 시각 → 첫 고유 HTTP Mock 수락 | 0.176초 |
+| 예약 시각 → 9,500번째 수락 | 17.529초 |
+| 예약 시각 → 마지막 수락 | 18.425초 |
+| 평균 수락 속도 | 542.74건/초 |
+| 발송 중 실시간 API p95 | 19.13ms (88건) |
+
+수락 시각은 Mock의 HTTP 202 처리가 끝난 시점에 합성 알림 순번별로 처음 관측한 값이다. 처리량은 10,000건을 마지막 수락까지 걸린 시간으로 나눴다. 실시간 요청은 기준 구간 50건과 발송 중 88건이었다. p95는 발송 중 요청의 클라이언트 시간을 정렬한 뒤 95% 위치에서 구했다.
+
+| 대조 항목 | 결과 |
+| --- | --- |
+| 캠페인 Kafka 요청 | 124개. 예열 24묶음, 본 발송 100묶음 |
+| 실시간 Kafka 요청 | 138개 |
+| 캠페인·실시간 재시도 및 DLQ | 네 토픽 모두 0개 |
+| Kafka ↔ Outbox | 262개 전체의 키·이벤트 ID·내용·대상 토픽이 발행된 Outbox와 일치. 동일 이벤트 ID의 재발행 0개. 총 21개 파티션의 끝·커밋 오프셋 일치 |
+| MySQL ↔ HTTP Mock | 캠페인 10,000건·예열 2,400건·실시간 138건에서 알림 ID별로 최종 공급자 수락 ID가 H2 기록과 일치. DB 시도 12,538회, Mock 호출 12,538회, 고유 수락 12,538건, 멱등 재응답 0회 |
+| 캠페인 워커별 본 발송 완료 | JVM A는 요청 파티션 0–3에서 6,800건, JVM B는 4–5에서 3,200건. 예열 완료는 각각 1,200건 |
+
+[앞선 6파티션 실패 회차](#균등-배정에서-요청-파티션-6개와-4개-비교)의 초과 레코드 3개는 이번 1회에서 재현되지 않았다. 당시의 토픽별 원본이 없어 원인은 미확정이다. 이번 속도는 100건/초를 넘었고 실시간 p95는 50ms 이하였다. 100만 건을 20분 안에 수락하는 데 필요한 평균 833.34건/초에는 미달했다. 다음은 같은 대조를 켠 4파티션·4컨슈머에서 1만 건을 보내 워커별 완료량, 마지막 수락 시각, 실시간 API p95를 비교한다.
+
+### 검증 및 재실행
+
+관측기는 워커의 처리가 끝난 뒤 `KafkaConsumer.assign`으로 여섯 토픽을 직접 읽었다. 두 워커 그룹의 오프셋은 별도로 조회했다. 재시도 이벤트가 있으면 합성 대상 순번과 세대를 기준으로 시도 이력·H2 수락 ID를 대조하고, 같은 Outbox 이벤트가 여러 오프셋에 있으면 별도로 집계한다. 대조 전용 JSON은 최종 검증 전에 저장한다. [Kafka 3.9.2 클라이언트 문서](https://kafka.apache.org/39/javadoc/org/apache/kafka/clients/consumer/KafkaConsumer.html) · [관측 코드](../scripts/experiments/UnforcedCampaignEvidence.java) · [대조 코드](../scripts/experiments/verify_unforced_campaign.py)
+
+[직전 지연 진단](#6파티션에서-수락-후-응답-지연-한-건의-재시도-대조)의 실험용 소스·런타임 사본에 [이번 패치](experiments/s9-scheduled-campaign-unforced-retry.patch)를 적용한 뒤 실행한다. 새 로컬 Docker 파일럿은 JUnit 1개 통과, 실패·건너뜀 0개였다. Python 회귀 테스트 3개에서 요청 재발행과 알림 재시도를 구별하고, 잘못 연결된 대상·수락·오프셋을 검출했다. 기본 Gradle 테스트는 UP-TO-DATE였고 기존 XML 461건은 실패·오류·건너뜀 0건이었다. 실험 전용 컨테이너와 네트워크는 종료 후 0개였다. [측정 결과와 원본 체크섬](experiments/s9-local-unforced-campaign-retry-10k-2026-12-03.json)
+
+```sh
+javac --release 21 -proc:none -cp "$RUNTIME/classes:$RUNTIME/lib/*" -d "$RUNTIME/classes" \
+  "$PILOT_SOURCE" scripts/experiments/UnforcedCampaignEvidence.java
+python3 -B scripts/run_shared_cpu_comparison.py "$RUNTIME" "$REPORT_DIR" "$SYNTHETIC_ID_FILE" --compare unforced-retry
+python3 -B -m unittest scripts.experiments.test_verify_unforced_campaign
 ```
 
 ## AWS가 필요한가
