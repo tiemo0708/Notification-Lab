@@ -19,6 +19,7 @@ public final class WarmHttpTimings {
     private static final ThreadLocal<long[]> ACTIVE = new ThreadLocal<>();
     private static final Map<Stage, long[]> SAMPLES = new EnumMap<>(Stage.class);
     private static final int[] COUNTS = new int[Stage.values().length];
+    private static final Map<Stage, Long> DISCARDED = new EnumMap<>(Stage.class);
 
     public static void begin(String title) {
         if ("CAMPAIGN".equals(title)) {
@@ -39,9 +40,20 @@ public final class WarmHttpTimings {
         ACTIVE.remove();
         for (int i = first.ordinal(); i <= last.ordinal(); i++) {
             Stage stage = Stage.values()[i];
-            if (row[i] < 0 || COUNTS[i] >= TARGETS) throw new IllegalStateException("Invalid sample for " + stage);
+            // A timeout may return before headers. Observing it in finally must preserve the provider result.
+            if (row[i] < 0 || COUNTS[i] >= TARGETS) {
+                DISCARDED.merge(stage, 1L, Long::sum);
+                return;
+            }
+        }
+        for (int i = first.ordinal(); i <= last.ordinal(); i++) {
+            Stage stage = Stage.values()[i];
             SAMPLES.computeIfAbsent(stage, unused -> new long[TARGETS])[COUNTS[i]++] = row[i];
         }
+    }
+
+    public static synchronized Map<Stage, Long> discardedAt() {
+        return Map.copyOf(DISCARDED);
     }
 
     /** Child processes share durations only through the private control socket, after the drain. */
