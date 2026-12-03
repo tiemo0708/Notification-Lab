@@ -1,0 +1,72 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -128,7 +128,7 @@
+         int targets = Integer.getInteger("campaign.delivery.targets", 10_000);
+         completionSize = Integer.getInteger("campaign.delivery.resultCommitSize", 1);
+         assertThat(completionSize).isIn(1, 5);
+-        assertThat(campaignRate).isIn(200, 1000);
++        assertThat(campaignRate).isIn(200, 400, 1000);
+         ApiFailureObservationPlan observation = failureWindow ? new ApiFailureObservationPlan(
+                 ApiFailureObservationPlan.Profile.valueOf(System.getProperty("campaign.delivery.failureProfile", "PILOT")),
+                 ApiFailurePilotSupport.Mode.valueOf(System.getProperty("campaign.delivery.failureMode", "NONE"))) : null;
+@@ -256,8 +256,15 @@
+                 assertThat(connection.eval(new ClassPathResource("redis/initialize-split-quota.lua")
+                         .getContentAsString(StandardCharsets.UTF_8), List.of(quotaKey), List.of(String.valueOf(totalRate), "100", String.valueOf(campaignRate), "20")))
+                         .isEqualTo("QUOTA_INITIALIZED_EMPTY");
+-                assertThat(connection.hmget(quotaKey, "rate", "burst", "campaign_rate", "campaign_burst"))
+-                        .containsExactly(String.valueOf(totalRate), "100", String.valueOf(campaignRate), "20");
++                var policy = connection.hmget(quotaKey, "rate", "burst", "campaign_rate", "campaign_burst");
++                assertThat(policy).containsExactly(String.valueOf(totalRate), "100", String.valueOf(campaignRate), "20");
++                var rate = Integer.parseInt(policy.get(0));
++                var burst = Integer.parseInt(policy.get(1));
++                var campaignBudget = Integer.parseInt(policy.get(2));
++                var campaignBurst = Integer.parseInt(policy.get(3));
++                report.put("redisQuotaPolicy", Map.of("totalRate", rate, "totalBurst", burst,
++                        "campaignRate", campaignBudget, "campaignBurst", campaignBurst,
++                        "realtimeRate", rate - campaignBudget, "realtimeBurst", burst - campaignBurst));
+             }
+             var audit = new Audit(campaignId, targets, maxProbes);
+             var mockApplication = new SpringApplication(MockServerApplication.class, AuditConfiguration.class);
+@@ -325,6 +332,7 @@
+                                 assertThat(offsets(admin, campaign)).allSatisfy(row -> assertThat(row.get("end")).isEqualTo(0L));
+                                 assertThat(Instant.now()).isBefore(scheduledAt.minusSeconds(1));
+                                 while (Instant.now().isBefore(scheduledAt.minusMillis(300))) Thread.sleep(5);
++                                report.put("quotaBeforeSend", Map.of("campaign", quotaCounters(campaign), "realtime", quotaCounters(realtime)));
+                                 report.put("mysqlWaitsBefore", CampaignCommitObservation.mysql(mysqlObserver));
+                                 while (Instant.now().isBefore(scheduledAt)) Thread.sleep(5);
+                                 long nextSample = 0;
+@@ -414,6 +422,7 @@
+                                         "app.worker.campaign-event-lookup-batch-enabled", Boolean.class, false));
+                                 report.put("campaignStageTimings", stageTimings(campaign));
+                                 report.put("realtimeStageTimings", stageTimings(realtime));
++                                report.put("quotaAfterSend", Map.of("campaign", quotaCounters(campaign), "realtime", quotaCounters(realtime)));
+                                 report.put("quotaDiagnostics", Map.of("campaign", CampaignDeliveryDiagnostics.application(campaign).get("redisQuota"),
+                                         "realtime", CampaignDeliveryDiagnostics.application(realtime).get("redisQuota")));
+                                 assertThat(counter(campaign, "notification.rate.limit.decisions", "outcome", "allowed"))
+@@ -831,6 +840,26 @@
+         return jdbc.queryForObject("SELECT COUNT(*) FROM notification WHERE traffic_class=? AND status='PROVIDER_ACCEPTED'", Long.class, lane);
+     }
+ 
++    private Map<String, Object> quotaCounters(ConfigurableApplicationContext app) {
++        var registry = app.getBean(MeterRegistry.class);
++        var result = new LinkedHashMap<String, Object>();
++        for (String outcome : List.of("allowed", "limited", "unavailable")) {
++            result.put(outcome, (long) registry.get("notification.rate.limit.decisions").tag("outcome", outcome).counter().count());
++        }
++        // Pause/resume counters are created on the first event. Concurrent denials can share a pause.
++        for (String reason : List.of("quota", "quota_transient", "campaign.chunk", "campaign.lease", "database", "circuit")) {
++            var counts = new LinkedHashMap<String, Long>();
++            for (String action : List.of("pauses", "resumes")) {
++                var counter = registry.find("notification.worker." + reason + "." + action).counter();
++                counts.put(action, counter == null ? 0L : (long) counter.count());
++            }
++            result.put(reason, counts);
++        }
++        result.put("pendingQuotaPauses", (long) registry.get("notification.worker.quota.pauses.pending").gauge().value());
++        result.put("initialChecks", registry.get("notification.pipeline.stage").tag("stage", "worker.claim.initial").timer().count());
++        return result;
++    }
++
+     private double completed(ConfigurableApplicationContext app) { return counter(app, "notification.completed", "status", "PROVIDER_ACCEPTED"); }
+     private double counter(ConfigurableApplicationContext app, String name, String key, String value) {
+         var counter = app.getBean(MeterRegistry.class).find(name).tag(key, value).counter();

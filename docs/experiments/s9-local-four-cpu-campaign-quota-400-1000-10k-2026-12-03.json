@@ -1,0 +1,1209 @@
+{
+  "experiment": "Local Linux, 4 vCPUs x 4 campaign workers, HTTP Mock acceptance",
+  "dateKst": "2026-12-03",
+  "scope": {
+    "order": [
+      400,
+      1000,
+      1000,
+      400
+    ],
+    "targetsPerRun": 10000,
+    "definition": "seconds from scheduled instant to nth unique HTTP 202 completion; concurrent API p95 is nearest rank over client responses in the mixed window",
+    "aggregation": "20000 divided by sum of both last-accept intervals per rate; individual mixed requests pooled across both runs",
+    "quotaMeasurement": "cumulative Micrometer counter differences immediately before scheduled release and after both lanes' final Kafka offsets; quota pauses may coalesce",
+    "realtimeLane": "800 per second and burst 80, campaign burst 20; total provider budgets 1200 and 1800",
+    "checks": "per-target mapping, one successful Mock acceptance, row/attempt and provider mapping, idempotency replays, retry and DLQ records, all 19 partitions"
+  },
+  "imagesAndVm": {
+    "images": {
+      "mysql": "mysql:8.4.8",
+      "kafka": "apache/kafka:4.0.2",
+      "redis": "redis:7.4.11-alpine",
+      "app": "eclipse-temurin:21-jre"
+    },
+    "imageIds": {
+      "mysql": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+      "kafka": "sha256:d6d91fc218402c6de180183ec7bab31599ecf316810a6e232ac880db00812900",
+      "redis": "sha256:ec4f171e9ff071bb2a1c936057d3be00206069b028b6c0d61df2477e1dd02c42",
+      "app": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0"
+    },
+    "docker": {
+      "vcpus": 10,
+      "memoryBytes": 8319438848,
+      "cgroup": "2",
+      "architecture": "aarch64"
+    }
+  },
+  "fixed": {
+    "infra": {
+      "kafka": "4.0.2",
+      "redis": "7.4.11",
+      "mysqlMemoryMiB": 2048,
+      "mysqlBufferPoolMiB": 512,
+      "mysqlCpu": 2,
+      "kafkaMemoryMiB": 1024,
+      "kafkaCpu": 1,
+      "redisMemoryMiB": 256,
+      "mysql": "8.4.8"
+    },
+    "kernel": "Linux 7.0.14-linuxkit aarch64",
+    "java": "Eclipse Adoptium 21.0.13.1",
+    "cpuConfiguration": {
+      "app": {
+        "cpuMax": "max 100000",
+        "memoryMax": "2147483648",
+        "effectiveCpuList": "0-3"
+      },
+      "mysql": {
+        "cpuMax": "200000 100000",
+        "memoryMax": "2147483648",
+        "effectiveCpuList": "0-3"
+      },
+      "kafka": {
+        "cpuMax": "100000 100000",
+        "memoryMax": "1073741824",
+        "effectiveCpuList": "0-3"
+      },
+      "redis": {
+        "cpuMax": "100000 100000",
+        "memoryMax": "268435456",
+        "effectiveCpuList": "0-3"
+      },
+      "processAffinity": "0-3",
+      "online": "0-9",
+      "threadSiblings": {
+        "0": "0",
+        "1": "1",
+        "2": "2",
+        "3": "3"
+      }
+    },
+    "redisRealtimeRate": 800,
+    "redisRealtimeBurst": 80,
+    "mysqlDurability": {
+      "campaign": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      },
+      "realtime": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      }
+    },
+    "images": {
+      "mysql": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+      "kafka": "sha256:d6d91fc218402c6de180183ec7bab31599ecf316810a6e232ac880db00812900",
+      "redis": "sha256:ec4f171e9ff071bb2a1c936057d3be00206069b028b6c0d61df2477e1dd02c42",
+      "app": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0"
+    },
+    "flags": [
+      "-Xms128m",
+      "-Xmx768m",
+      "-XX:ActiveProcessorCount=4",
+      "-Djunit.jupiter.execution.timeout.test.method.default=10m",
+      "-Dcampaign.delivery.load=false",
+      "-Dcampaign.delivery.targets=10000",
+      "-Dcampaign.delivery.scheduleLeadSeconds=100",
+      "-Dcampaign.delivery.partitionComparison=true",
+      "-Dcampaign.delivery.campaignPartitions=4",
+      "-Dcampaign.delivery.consumerComparison=true",
+      "-Dcampaign.delivery.campaignConsumers=4",
+      "-Dcampaign.delivery.resultCommitSize=5",
+      "-Dcampaign.delivery.balancedPartitionRouting=false",
+      "-Dcampaign.delivery.apiTiming=true",
+      "-Dcampaign.delivery.campaignWorkerDbTiming=true",
+      "-Dcampaign.delivery.transientQuotaRecovery=true",
+      "-Dapp.worker.campaign-claim-batch-enabled=true",
+      "-Dapp.worker.campaign-attempt-multirow-enabled=true",
+      "-Dapp.worker.campaign-event-lookup-batch-enabled=false",
+      "-Dcampaign.delivery.mysqlCpuLimit=2"
+    ],
+    "profile": "campaign-flexible",
+    "routing": "default-key-hash",
+    "partitions": {
+      "0": 2400,
+      "1": 2300,
+      "2": 2200,
+      "3": 3100
+    },
+    "settings": {
+      "probeDelayMillis": 200,
+      "campaignBurst": 20,
+      "mockDelayMillis": 1,
+      "httpConnectionsPerLane": {
+        "CAMPAIGN": 4,
+        "REALTIME": 3
+      },
+      "totalBurst": 100,
+      "baselineProbes": 50,
+      "campaignWorkerMaxActive": 4,
+      "realtimeWorkerMaxActive": 3,
+      "recoveryCapacityPerLane": 12
+    }
+  },
+  "hashes": {
+    "WorkerStore.class": "0c3fe9f1627f4c51233d674264e2bc379053aab2c794f96ac84af7acbd31e0b7",
+    "NotificationWorker.class": "b0e2f517c98ca97fec40446de9daeaae490034fc06f17d9f3d09d27319efb944",
+    "WorkerPauseErrorHandler.class": "04145b156368a3fac7e2551fc79d61019ce28f50eb5f42c6f7a9af3dfe821099",
+    "CampaignDeliveryPilotTest.class": "7f7eaa0ef43c8493db054ea9f28aceb7cf6f60849fc002419962b511b5e8c55e",
+    "SharedCpuSystem.class": "02bbf96fffad243df5277c874c6159e5f555bd01a6e7aaa432b3948cc56659d1",
+    "run_shared_cpu_comparison.py": "0ceab51f7ad4010f78ff4f0c9535742d30e24302473c19385101e55a03f8e03e",
+    "s9-scheduled-campaign-four-cpu-quota.patch": "cfb61a5548af00964317f28589b60cac1ec493f4192f3aac42a92187dbf0a05f"
+  },
+  "cases": {
+    "01-4cpu-400qps": {
+      "case": "01-4cpu-400qps",
+      "redisPolicy": {
+        "totalRate": 1200,
+        "totalBurst": 100,
+        "campaignRate": 400,
+        "campaignBurst": 20,
+        "realtimeRate": 800,
+        "realtimeBurst": 80
+      },
+      "startedUtc": "2026-12-03T05:54:10.703679+00:00",
+      "preparedUtc": "2026-12-03T05:54:28.880776Z",
+      "scheduledUtc": "2026-12-03T05:56:02Z",
+      "finishedUtc": "2026-12-03T05:56:34.592341+00:00",
+      "preloadSeconds": 3.599902918,
+      "acceptanceSeconds": {
+        "first": 0.163838043,
+        "p95": 27.912624792,
+        "last": 29.758512625999998
+      },
+      "meanPerSecond": 336.03830022280766,
+      "apiMixedCount": 144,
+      "apiMixedP95Ms": 14.169625,
+      "apiBaselineP95Ms": 21.70575,
+      "mixedQuota": {
+        "campaign": {
+          "allowed": 10000,
+          "limited": 505,
+          "unavailable": 0,
+          "initialChecks": 10505,
+          "quota": {
+            "pauses": 174,
+            "resumes": 174
+          },
+          "quota_transient": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.chunk": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.lease": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "database": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "circuit": {
+            "pauses": 0,
+            "resumes": 0
+          }
+        },
+        "realtime": {
+          "allowed": 144,
+          "limited": 0,
+          "unavailable": 0,
+          "initialChecks": 144,
+          "quota": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "quota_transient": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.chunk": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.lease": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "database": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "circuit": {
+            "pauses": 0,
+            "resumes": 0
+          }
+        }
+      },
+      "baselineCounts": {
+        "allowed": 50,
+        "limited": 0,
+        "unavailable": 0
+      },
+      "extraCampaignInitialChecks": 505,
+      "guard": {
+        "rateOver100": true,
+        "p95AtMost50": true,
+        "permitsPassed": true
+      },
+      "junit": {
+        "found": 1,
+        "started": 1,
+        "successful": 1,
+        "aborted": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "providerAudit": {
+        "duplicates": 0,
+        "uniqueCampaign": 10000,
+        "uniqueRealtime": 194,
+        "invalid": 0
+      },
+      "verifiedTargetMappings": 10000,
+      "verifiedCampaignDbAccepted": 10000,
+      "verifiedRealtimeDbAccepted": 194,
+      "idempotencyReplays": 0,
+      "matchedOffsetPartitions": 19,
+      "retryAndDlqRecords": 0,
+      "mockHttpRequests": 10194,
+      "resources": {
+        "seconds": 29.776077971,
+        "selectedCpuBusyPct": 39.68861876613104,
+        "appCpuWaitPct": 6.026922020246613,
+        "mysqlCpuWaitPct": 3.763218920541965,
+        "mysqlCpuUsageCores": 0.3755177565994425,
+        "mysqlThrottledPeriods": 0,
+        "mysqlPeriods": 298,
+        "cpuPressureSomeUs": {
+          "app": 1794581,
+          "mysql": 1120539,
+          "kafka": 169877,
+          "redis": 37978
+        }
+      },
+      "samples": 16,
+      "stageTotals": {
+        "worker.claim.initial": {
+          "events": 10505,
+          "millis": 4618.498856
+        },
+        "worker.claim.admitted": {
+          "events": 2235,
+          "millis": 9221.781726
+        },
+        "worker.provider": {
+          "events": 10000,
+          "millis": 32078.425365
+        },
+        "worker.complete": {
+          "events": 2235,
+          "millis": 8180.934292
+        },
+        "worker.handler": {
+          "events": 605,
+          "millis": 56262.109847
+        }
+      },
+      "dbClaimCommits": 2235,
+      "dbResultCommits": 2235,
+      "claimSqlCalls": {
+        "LOCK_NOTIFICATION": 10000,
+        "CHECK_EVENT": 10000,
+        "LOCK_TASK": 10000,
+        "MARK_PROCESSING": 10000,
+        "INCREMENT_ATTEMPT": 10000,
+        "INSERT_ATTEMPT": 2235,
+        "READ_NOTIFICATION": 0,
+        "OTHER": 0
+      },
+      "claimMillisPerTarget": {
+        "STORE_CALL": 0.920199,
+        "ACQUIRE": 0.00032,
+        "EXECUTE": 0.420377,
+        "COMMIT": 0.398642
+      },
+      "partitionLastAcceptSeconds": {
+        "0": 26.855450333,
+        "1": 25.281922180000002,
+        "2": 26.453549749999997,
+        "3": 29.758512625999998
+      },
+      "rawReportSha256": "7c758d848fb0f9c922de5c6408bb90ad5a6eeb6898b7bedaf9fb9ddaf2b3c3cb",
+      "partitionTail": {
+        "lastPartition": 3,
+        "secondsAfterOtherPartitions": 2.903062292999998
+      },
+      "mockPeakActiveAcrossLanes": 3,
+      "campaignClaimSqlMillisPerTarget": {
+        "LOCK_NOTIFICATION": 0.072104,
+        "CHECK_EVENT": 0.071477,
+        "LOCK_TASK": 0.059955,
+        "MARK_PROCESSING": 0.102988,
+        "INCREMENT_ATTEMPT": 0.072526,
+        "INSERT_ATTEMPT": 0.041326,
+        "READ_NOTIFICATION": 0.0,
+        "OTHER": 0.0
+      },
+      "resourceSampleCpuTicks": [
+        3433,
+        0,
+        470,
+        6995,
+        249,
+        0,
+        864,
+        0
+      ],
+      "mixedWindowRealtimeQuotaUnavailable": 0,
+      "million20minPacePassedOn10k": false
+    },
+    "02-4cpu-1000qps": {
+      "case": "02-4cpu-1000qps",
+      "redisPolicy": {
+        "totalRate": 1800,
+        "totalBurst": 100,
+        "campaignRate": 1000,
+        "campaignBurst": 20,
+        "realtimeRate": 800,
+        "realtimeBurst": 80
+      },
+      "startedUtc": "2026-12-03T05:56:35.270206+00:00",
+      "preparedUtc": "2026-12-03T05:56:53.420540Z",
+      "scheduledUtc": "2026-12-03T05:58:25Z",
+      "finishedUtc": "2026-12-03T05:58:44.984766+00:00",
+      "preloadSeconds": 3.489618044,
+      "acceptanceSeconds": {
+        "first": 0.181209429,
+        "p95": 15.237370297,
+        "last": 17.073979630999997
+      },
+      "meanPerSecond": 585.6865368307995,
+      "apiMixedCount": 82,
+      "apiMixedP95Ms": 14.857958,
+      "apiBaselineP95Ms": 21.779959,
+      "mixedQuota": {
+        "campaign": {
+          "allowed": 10000,
+          "limited": 0,
+          "unavailable": 0,
+          "initialChecks": 10000,
+          "quota": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "quota_transient": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.chunk": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.lease": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "database": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "circuit": {
+            "pauses": 0,
+            "resumes": 0
+          }
+        },
+        "realtime": {
+          "allowed": 82,
+          "limited": 0,
+          "unavailable": 0,
+          "initialChecks": 82,
+          "quota": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "quota_transient": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.chunk": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.lease": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "database": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "circuit": {
+            "pauses": 0,
+            "resumes": 0
+          }
+        }
+      },
+      "baselineCounts": {
+        "allowed": 50,
+        "limited": 0,
+        "unavailable": 0
+      },
+      "extraCampaignInitialChecks": 0,
+      "guard": {
+        "rateOver100": true,
+        "p95AtMost50": true,
+        "permitsPassed": true
+      },
+      "junit": {
+        "found": 1,
+        "started": 1,
+        "successful": 1,
+        "aborted": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "providerAudit": {
+        "uniqueRealtime": 132,
+        "invalid": 0,
+        "duplicates": 0,
+        "uniqueCampaign": 10000
+      },
+      "verifiedTargetMappings": 10000,
+      "verifiedCampaignDbAccepted": 10000,
+      "verifiedRealtimeDbAccepted": 132,
+      "idempotencyReplays": 0,
+      "matchedOffsetPartitions": 19,
+      "retryAndDlqRecords": 0,
+      "mockHttpRequests": 10132,
+      "resources": {
+        "seconds": 17.087291675,
+        "selectedCpuBusyPct": 59.8519615099926,
+        "appCpuWaitPct": 13.9353505827014,
+        "mysqlCpuWaitPct": 6.988140793236621,
+        "mysqlCpuUsageCores": 0.5783495236087495,
+        "mysqlThrottledPeriods": 0,
+        "mysqlPeriods": 171,
+        "cpuPressureSomeUs": {
+          "app": 2381174,
+          "mysql": 1194084,
+          "kafka": 191361,
+          "redis": 39101
+        }
+      },
+      "samples": 10,
+      "stageTotals": {
+        "worker.claim.initial": {
+          "events": 10000,
+          "millis": 4751.761977
+        },
+        "worker.claim.admitted": {
+          "events": 2000,
+          "millis": 9241.055813
+        },
+        "worker.provider": {
+          "events": 10000,
+          "millis": 33744.219649
+        },
+        "worker.complete": {
+          "events": 2000,
+          "millis": 8736.719372
+        },
+        "worker.handler": {
+          "events": 100,
+          "millis": 57820.068106
+        }
+      },
+      "dbClaimCommits": 2000,
+      "dbResultCommits": 2000,
+      "claimSqlCalls": {
+        "LOCK_NOTIFICATION": 10000,
+        "CHECK_EVENT": 10000,
+        "LOCK_TASK": 10000,
+        "MARK_PROCESSING": 10000,
+        "INCREMENT_ATTEMPT": 10000,
+        "INSERT_ATTEMPT": 2000,
+        "READ_NOTIFICATION": 0,
+        "OTHER": 0
+      },
+      "claimMillisPerTarget": {
+        "STORE_CALL": 0.922216,
+        "ACQUIRE": 0.000184,
+        "EXECUTE": 0.439973,
+        "COMMIT": 0.377563
+      },
+      "partitionLastAcceptSeconds": {
+        "0": 14.381110213,
+        "1": 14.004999546999999,
+        "2": 13.629231338,
+        "3": 17.073979630999997
+      },
+      "rawReportSha256": "221dca048aecfb2d1c44c9e6656d588059cff668a7437d0c7f786e58f9d69911",
+      "partitionTail": {
+        "lastPartition": 3,
+        "secondsAfterOtherPartitions": 2.6928694179999972
+      },
+      "mockPeakActiveAcrossLanes": 4,
+      "campaignClaimSqlMillisPerTarget": {
+        "LOCK_NOTIFICATION": 0.072166,
+        "CHECK_EVENT": 0.077569,
+        "LOCK_TASK": 0.065448,
+        "MARK_PROCESSING": 0.106247,
+        "INCREMENT_ATTEMPT": 0.075961,
+        "INSERT_ATTEMPT": 0.042583,
+        "READ_NOTIFICATION": 0.0,
+        "OTHER": 0.0
+      },
+      "resourceSampleCpuTicks": [
+        3118,
+        0,
+        422,
+        2503,
+        209,
+        0,
+        503,
+        0
+      ],
+      "mixedWindowRealtimeQuotaUnavailable": 0,
+      "million20minPacePassedOn10k": false
+    },
+    "03-4cpu-1000qps": {
+      "case": "03-4cpu-1000qps",
+      "redisPolicy": {
+        "totalRate": 1800,
+        "totalBurst": 100,
+        "campaignRate": 1000,
+        "campaignBurst": 20,
+        "realtimeRate": 800,
+        "realtimeBurst": 80
+      },
+      "startedUtc": "2026-12-03T05:58:45.723556+00:00",
+      "preparedUtc": "2026-12-03T05:59:01.869965Z",
+      "scheduledUtc": "2026-12-03T06:00:35Z",
+      "finishedUtc": "2026-12-03T06:00:56.195805+00:00",
+      "preloadSeconds": 3.624906835,
+      "acceptanceSeconds": {
+        "first": 0.15429167000000002,
+        "p95": 16.406168094,
+        "last": 18.296241095000003
+      },
+      "meanPerSecond": 546.5603534669643,
+      "apiMixedCount": 87,
+      "apiMixedP95Ms": 23.523083,
+      "apiBaselineP95Ms": 24.425792,
+      "mixedQuota": {
+        "campaign": {
+          "allowed": 10000,
+          "limited": 0,
+          "unavailable": 0,
+          "initialChecks": 10000,
+          "quota": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "quota_transient": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.chunk": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.lease": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "database": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "circuit": {
+            "pauses": 0,
+            "resumes": 0
+          }
+        },
+        "realtime": {
+          "allowed": 87,
+          "limited": 0,
+          "unavailable": 0,
+          "initialChecks": 87,
+          "quota": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "quota_transient": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.chunk": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.lease": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "database": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "circuit": {
+            "pauses": 0,
+            "resumes": 0
+          }
+        }
+      },
+      "baselineCounts": {
+        "allowed": 50,
+        "limited": 0,
+        "unavailable": 0
+      },
+      "extraCampaignInitialChecks": 0,
+      "guard": {
+        "rateOver100": true,
+        "p95AtMost50": true,
+        "permitsPassed": true
+      },
+      "junit": {
+        "found": 1,
+        "started": 1,
+        "successful": 1,
+        "aborted": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "providerAudit": {
+        "uniqueCampaign": 10000,
+        "duplicates": 0,
+        "invalid": 0,
+        "uniqueRealtime": 137
+      },
+      "verifiedTargetMappings": 10000,
+      "verifiedCampaignDbAccepted": 10000,
+      "verifiedRealtimeDbAccepted": 137,
+      "idempotencyReplays": 0,
+      "matchedOffsetPartitions": 19,
+      "retryAndDlqRecords": 0,
+      "mockHttpRequests": 10137,
+      "resources": {
+        "seconds": 18.423606384,
+        "selectedCpuBusyPct": 62.06706223264799,
+        "appCpuWaitPct": 15.941390294522481,
+        "mysqlCpuWaitPct": 8.004404616897942,
+        "mysqlCpuUsageCores": 0.6001387442581394,
+        "mysqlThrottledPeriods": 0,
+        "mysqlPeriods": 184,
+        "cpuPressureSomeUs": {
+          "app": 2936979,
+          "mysql": 1474700,
+          "kafka": 291761,
+          "redis": 56655
+        }
+      },
+      "samples": 10,
+      "stageTotals": {
+        "worker.claim.initial": {
+          "events": 10000,
+          "millis": 5166.744846
+        },
+        "worker.claim.admitted": {
+          "events": 2000,
+          "millis": 10315.910436
+        },
+        "worker.provider": {
+          "events": 10000,
+          "millis": 36332.790976
+        },
+        "worker.complete": {
+          "events": 2001,
+          "millis": 9439.381996
+        },
+        "worker.handler": {
+          "events": 100,
+          "millis": 62722.674608
+        }
+      },
+      "dbClaimCommits": 2000,
+      "dbResultCommits": 2001,
+      "claimSqlCalls": {
+        "LOCK_NOTIFICATION": 10000,
+        "CHECK_EVENT": 10000,
+        "LOCK_TASK": 10000,
+        "MARK_PROCESSING": 10000,
+        "INCREMENT_ATTEMPT": 10000,
+        "INSERT_ATTEMPT": 2000,
+        "READ_NOTIFICATION": 0,
+        "OTHER": 0
+      },
+      "claimMillisPerTarget": {
+        "STORE_CALL": 1.029711,
+        "ACQUIRE": 0.000182,
+        "EXECUTE": 0.507319,
+        "COMMIT": 0.409
+      },
+      "partitionLastAcceptSeconds": {
+        "0": 15.650318552,
+        "1": 15.181438594,
+        "2": 14.775012927,
+        "3": 18.296241095000003
+      },
+      "rawReportSha256": "98480e8442ec5875574e1a7dac61b1d18d81ebf3682b76600563289fe31b31da",
+      "partitionTail": {
+        "lastPartition": 3,
+        "secondsAfterOtherPartitions": 2.645922543000003
+      },
+      "mockPeakActiveAcrossLanes": 4,
+      "campaignClaimSqlMillisPerTarget": {
+        "LOCK_NOTIFICATION": 0.082185,
+        "CHECK_EVENT": 0.088374,
+        "LOCK_TASK": 0.071463,
+        "MARK_PROCESSING": 0.118371,
+        "INCREMENT_ATTEMPT": 0.095669,
+        "INSERT_ATTEMPT": 0.051257,
+        "READ_NOTIFICATION": 0.0,
+        "OTHER": 0.0
+      },
+      "resourceSampleCpuTicks": [
+        3504,
+        0,
+        484,
+        2540,
+        209,
+        0,
+        510,
+        0
+      ],
+      "mixedWindowRealtimeQuotaUnavailable": 0,
+      "million20minPacePassedOn10k": false
+    },
+    "04-4cpu-400qps": {
+      "case": "04-4cpu-400qps",
+      "redisPolicy": {
+        "totalRate": 1200,
+        "totalBurst": 100,
+        "campaignRate": 400,
+        "campaignBurst": 20,
+        "realtimeRate": 800,
+        "realtimeBurst": 80
+      },
+      "startedUtc": "2026-12-03T06:00:56.939062+00:00",
+      "preparedUtc": "2026-12-03T06:01:13.182078Z",
+      "scheduledUtc": "2026-12-03T06:02:46Z",
+      "finishedUtc": "2026-12-03T06:03:22.027993+00:00",
+      "preloadSeconds": 3.646758377,
+      "acceptanceSeconds": {
+        "first": 0.254332967,
+        "p95": 30.531100632999998,
+        "last": 32.608350634
+      },
+      "meanPerSecond": 306.66991140524675,
+      "apiMixedCount": 151,
+      "apiMixedP95Ms": 25.214042,
+      "apiBaselineP95Ms": 17.935333,
+      "mixedQuota": {
+        "campaign": {
+          "allowed": 10000,
+          "limited": 415,
+          "unavailable": 0,
+          "initialChecks": 10415,
+          "quota": {
+            "pauses": 145,
+            "resumes": 145
+          },
+          "quota_transient": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.chunk": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.lease": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "database": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "circuit": {
+            "pauses": 0,
+            "resumes": 0
+          }
+        },
+        "realtime": {
+          "allowed": 151,
+          "limited": 0,
+          "unavailable": 0,
+          "initialChecks": 151,
+          "quota": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "quota_transient": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.chunk": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.lease": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "database": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "circuit": {
+            "pauses": 0,
+            "resumes": 0
+          }
+        }
+      },
+      "baselineCounts": {
+        "allowed": 50,
+        "limited": 0,
+        "unavailable": 0
+      },
+      "extraCampaignInitialChecks": 415,
+      "guard": {
+        "rateOver100": true,
+        "p95AtMost50": true,
+        "permitsPassed": true
+      },
+      "junit": {
+        "found": 1,
+        "started": 1,
+        "successful": 1,
+        "aborted": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "providerAudit": {
+        "duplicates": 0,
+        "uniqueCampaign": 10000,
+        "uniqueRealtime": 201,
+        "invalid": 0
+      },
+      "verifiedTargetMappings": 10000,
+      "verifiedCampaignDbAccepted": 10000,
+      "verifiedRealtimeDbAccepted": 201,
+      "idempotencyReplays": 0,
+      "matchedOffsetPartitions": 19,
+      "retryAndDlqRecords": 0,
+      "mockHttpRequests": 10201,
+      "resources": {
+        "seconds": 32.754953515000004,
+        "selectedCpuBusyPct": 50.0547816559712,
+        "appCpuWaitPct": 13.479432959592156,
+        "mysqlCpuWaitPct": 6.712334361864228,
+        "mysqlCpuUsageCores": 0.49209118836388,
+        "mysqlThrottledPeriods": 0,
+        "mysqlPeriods": 327,
+        "cpuPressureSomeUs": {
+          "app": 4415182,
+          "mysql": 2198622,
+          "kafka": 841245,
+          "redis": 118585
+        }
+      },
+      "samples": 17,
+      "stageTotals": {
+        "worker.claim.initial": {
+          "events": 10415,
+          "millis": 6849.461086
+        },
+        "worker.claim.admitted": {
+          "events": 2201,
+          "millis": 12113.545593
+        },
+        "worker.provider": {
+          "events": 10000,
+          "millis": 45910.615613
+        },
+        "worker.complete": {
+          "events": 2215,
+          "millis": 12939.920558
+        },
+        "worker.handler": {
+          "events": 515,
+          "millis": 79173.346127
+        }
+      },
+      "dbClaimCommits": 2201,
+      "dbResultCommits": 2215,
+      "claimSqlCalls": {
+        "LOCK_NOTIFICATION": 10000,
+        "CHECK_EVENT": 10000,
+        "LOCK_TASK": 10000,
+        "MARK_PROCESSING": 10000,
+        "INCREMENT_ATTEMPT": 10000,
+        "INSERT_ATTEMPT": 2201,
+        "READ_NOTIFICATION": 0,
+        "OTHER": 0
+      },
+      "claimMillisPerTarget": {
+        "STORE_CALL": 1.208023,
+        "ACQUIRE": 0.000719,
+        "EXECUTE": 0.569628,
+        "COMMIT": 0.493338
+      },
+      "partitionLastAcceptSeconds": {
+        "0": 30.475926217,
+        "1": 30.278481633,
+        "2": 28.854607716,
+        "3": 32.608350634
+      },
+      "rawReportSha256": "6465d6f3a3f49b24e6880c7b376346bad19c6bca90e55ff298a4d6eccf018fec",
+      "partitionTail": {
+        "lastPartition": 3,
+        "secondsAfterOtherPartitions": 2.1324244169999957
+      },
+      "mockPeakActiveAcrossLanes": 3,
+      "campaignClaimSqlMillisPerTarget": {
+        "LOCK_NOTIFICATION": 0.096017,
+        "CHECK_EVENT": 0.098982,
+        "LOCK_TASK": 0.083623,
+        "MARK_PROCESSING": 0.138159,
+        "INCREMENT_ATTEMPT": 0.097135,
+        "INSERT_ATTEMPT": 0.05571,
+        "READ_NOTIFICATION": 0.0,
+        "OTHER": 0.0
+      },
+      "resourceSampleCpuTicks": [
+        4850,
+        0,
+        686,
+        6081,
+        301,
+        0,
+        860,
+        0
+      ],
+      "mixedWindowRealtimeQuotaUnavailable": 0,
+      "million20minPacePassedOn10k": false
+    }
+  },
+  "pooledByCampaignRate": {
+    "400": {
+      "cases": [
+        "01-4cpu-400qps",
+        "04-4cpu-400qps"
+      ],
+      "targets": 20000,
+      "sumLastSeconds": 62.366863259999995,
+      "meanPerSecond": 320.6831152726471,
+      "apiMixedCount": 295,
+      "apiMixedP95Ms": 20.402290999999998,
+      "mixedQuota": {
+        "campaign": {
+          "allowed": 20000,
+          "limited": 920,
+          "unavailable": 0,
+          "initialChecks": 20920,
+          "quota": {
+            "pauses": 319,
+            "resumes": 319
+          },
+          "quota_transient": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.chunk": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.lease": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "database": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "circuit": {
+            "pauses": 0,
+            "resumes": 0
+          }
+        },
+        "realtime": {
+          "allowed": 295,
+          "limited": 0,
+          "unavailable": 0,
+          "initialChecks": 295,
+          "quota": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "quota_transient": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.chunk": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.lease": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "database": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "circuit": {
+            "pauses": 0,
+            "resumes": 0
+          }
+        }
+      },
+      "verifiedCampaign": 20000,
+      "verifiedRealtime": 395,
+      "bothPerformanceCriteriaPassed": 2,
+      "extraCampaignInitialChecks": 920,
+      "stageMillisPerTarget": {
+        "worker.claim.initial": 0.5733979971000001,
+        "worker.claim.admitted": 1.06676636595,
+        "worker.provider": 3.8994520489,
+        "worker.complete": 1.0560427425,
+        "worker.handler": 6.771772798699999
+      },
+      "selectedMysqlThrottlePeriods": 0,
+      "resourceSample": {
+        "seconds": 62.531031486,
+        "selectedBusyPct": 45.03207067650974,
+        "cpuWaitPct": {
+          "app": 9.93069017482991,
+          "mysql": 5.308022146960941,
+          "kafka": 1.6169923571888924,
+          "redis": 0.25037648712871896
+        },
+        "mysqlPeriods": 625,
+        "mysqlThrottledPeriods": 0
+      },
+      "rateAsPercentOfMillion20minPace": 38.48197383271766,
+      "twelveSecond10kRuns": 0
+    },
+    "1000": {
+      "cases": [
+        "02-4cpu-1000qps",
+        "03-4cpu-1000qps"
+      ],
+      "targets": 20000,
+      "sumLastSeconds": 35.370220726,
+      "meanPerSecond": 565.4474184634751,
+      "apiMixedCount": 169,
+      "apiMixedP95Ms": 18.576708,
+      "mixedQuota": {
+        "campaign": {
+          "allowed": 20000,
+          "limited": 0,
+          "unavailable": 0,
+          "initialChecks": 20000,
+          "quota": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "quota_transient": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.chunk": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.lease": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "database": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "circuit": {
+            "pauses": 0,
+            "resumes": 0
+          }
+        },
+        "realtime": {
+          "allowed": 169,
+          "limited": 0,
+          "unavailable": 0,
+          "initialChecks": 169,
+          "quota": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "quota_transient": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.chunk": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "campaign.lease": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "database": {
+            "pauses": 0,
+            "resumes": 0
+          },
+          "circuit": {
+            "pauses": 0,
+            "resumes": 0
+          }
+        }
+      },
+      "verifiedCampaign": 20000,
+      "verifiedRealtime": 269,
+      "bothPerformanceCriteriaPassed": 2,
+      "extraCampaignInitialChecks": 0,
+      "stageMillisPerTarget": {
+        "worker.claim.initial": 0.49592534115,
+        "worker.claim.admitted": 0.97784831245,
+        "worker.provider": 3.50385053125,
+        "worker.complete": 0.9088050684,
+        "worker.handler": 6.027137135699999
+      },
+      "selectedMysqlThrottlePeriods": 0,
+      "resourceSample": {
+        "seconds": 35.510898059,
+        "selectedBusyPct": 60.998428795886305,
+        "cpuWaitPct": {
+          "app": 14.976115194732873,
+          "mysql": 7.515394275768293,
+          "kafka": 1.3604893889118526,
+          "redis": 0.2696524313209569
+        },
+        "mysqlPeriods": 355,
+        "mysqlThrottledPeriods": 0
+      },
+      "rateAsPercentOfMillion20minPace": 67.85369021561701,
+      "twelveSecond10kRuns": 0
+    }
+  },
+  "pooledRateChangePct": 76.32590914015773,
+  "cleanup": {
+    "experimentContainers": 0,
+    "experimentNetworks": 0
+  },
+  "fixedSettingsChangedSincePreviousQuotaComparison": [],
+  "runtimeSameAsPreviousQuotaComparison": true,
+  "releaseTarget": {
+    "recipients": 1000000,
+    "seconds": 1200,
+    "meanPerSecond": 833.3333333333334,
+    "scope": "The 10k pilot measured unique HTTP Mock acceptance. A 1m campaign was not run."
+  }
+}

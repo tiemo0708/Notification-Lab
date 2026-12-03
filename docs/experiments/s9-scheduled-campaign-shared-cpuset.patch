@@ -1,0 +1,376 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -1,9 +1,6 @@
+ package dev.jinhyeon.notificationlab.campaign.batch;
+ 
+ import com.fasterxml.jackson.databind.ObjectMapper;
+-import com.github.dockerjava.api.command.CreateContainerCmd;
+-import com.github.dockerjava.api.model.PortBinding;
+-import com.github.dockerjava.api.model.Ports;
+ import dev.jinhyeon.notificationlab.NotificationLabApplication;
+ import dev.jinhyeon.notificationlab.campaign.CampaignChunk;
+ import dev.jinhyeon.notificationlab.campaign.CampaignRequest;
+@@ -63,10 +60,6 @@
+ import org.springframework.kafka.core.KafkaTemplate;
+ import org.springframework.web.filter.OncePerRequestFilter;
+ import org.springframework.web.util.ContentCachingRequestWrapper;
+-import org.testcontainers.containers.GenericContainer;
+-import org.testcontainers.containers.MySQLContainer;
+-import org.testcontainers.kafka.KafkaContainer;
+-import org.testcontainers.utility.DockerImageName;
+ import redis.clients.jedis.Jedis;
+ 
+ import static org.assertj.core.api.Assertions.assertThat;
+@@ -84,6 +77,7 @@
+     private int campaignWindow = 1;
+     private String campaignCompression = "none";
+     private int campaignPartitions = 3;
++    private final String cpuMask = System.getProperty("campaign.delivery.sharedCpuSet");
+     private static final int BASELINE_PROBES = 50;
+     private static final int QUERY_PAGE = 1000;
+     private final ObjectMapper mapper = new ObjectMapper();
+@@ -130,7 +124,7 @@
+         if (scaling && load && !offsetComparison) throw new IllegalArgumentException("Relay scaling load requires the explicit offset comparison");
+         relayInstances = scaling ? CampaignRelayGroup.validate(Integer.parseInt(System.getProperty("campaign.delivery.relayInstances", "1"))) : 0;
+         int mysqlCpuLimit = Integer.parseInt(System.getProperty("campaign.delivery.mysqlCpuLimit", "2"));
+-        assertThat(mysqlCpuLimit).as("MySQL CPU limit for the local comparison").isIn(2, 3);
++        assertThat(mysqlCpuLimit).as("fixed MySQL CPU quota").isEqualTo(2);
+         int targets = Integer.getInteger("campaign.delivery.targets", 10_000);
+         completionSize = Integer.getInteger("campaign.delivery.resultCommitSize", 1);
+         assertThat(completionSize).isIn(1, 5);
+@@ -155,14 +149,13 @@
+         maxProbes = bounds.maxRealtimeProbes();
+         int drainLimitSeconds = bounds.drainLimitSeconds();
+         int campaignRecords = Math.ceilDiv(targets, CampaignChunk.SIZE);
+-        String externalUrl = System.getenv("CAMPAIGN_TEST_REALTIME_DB_JDBC_URL");
+-        boolean localSplit = Boolean.getBoolean("campaign.delivery.localSplit");
+-        assertThat(localSplit && externalUrl != null).isFalse();
++        assertThat(Boolean.getBoolean("campaign.delivery.localSplit")).isFalse();
++        assertThat(System.getenv("CAMPAIGN_TEST_REALTIME_DB_JDBC_URL")).isNull();
+         var originalZone = TimeZone.getDefault();
+         TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+         report.put("startedAtUtc", Instant.now().toString());
+         report.put("scope", "scheduled campaign / HTTP Mock / same JVM independent app contexts");
+-        report.put("realtimeDatabaseLayout", externalUrl != null ? "EXTERNAL_INSTANCE" : localSplit ? "SECOND_LOCAL_CONTAINER" : "SHARED_INSTANCE");
++        report.put("realtimeDatabaseLayout", "SHARED_INSTANCE");
+         report.put("campaignRequestRecords", campaignRecords);
+         report.put("realtimeProbeSpacingAfterResponseMs", 200);
+         report.put("acceptanceTimer", "Mock HTTP 202 response completion, unique recipients only");
+@@ -225,35 +218,17 @@
+                 "mysqlBufferPoolMiB", 512, "kafka", "4.0.2", "kafkaCpu", 1, "kafkaMemoryMiB", 1024,
+                 "redis", "7.4.11", "redisMemoryMiB", 256));
+         Throwable primaryFailure = null;
+-        try (var mysql = mysql(mysqlCpuLimit);
+-             var realtimeMysql = localSplit ? mysql(2) : null;
+-             var kafka = new KafkaContainer(DockerImageName.parse("apache/kafka:4.0.2"))
+-                     .withEnv("KAFKA_HEAP_OPTS", "-Xms256m -Xmx512m")
+-                     .withCreateContainerCmdModifier(cmd -> limit(cmd, 1024, 1));
+-             var redis = new GenericContainer<>("redis:7.4.11-alpine").withExposedPorts(6379)
+-                     .withCommand("redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction")
+-                     .withCreateContainerCmdModifier(cmd -> limit(cmd, 256, 1));
+-             var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()) {
++        try (var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()) {
++            report.put("sharedCpuConfiguration", SharedCpuSystem.verify(cpuMask));
++            var mysqlMax = Files.readString(SharedCpuSystem.group("mysql").resolve("cpu.max")).strip().split("\\s+");
++            report.put("mysqlCpuMax", Map.of("quotaMicros", Long.parseLong(mysqlMax[0]), "periodMicros", Long.parseLong(mysqlMax[1])));
+             if (observation != null) failureSupport = ApiFailurePilotSupport.create(maxProbes, observation.mode());
+-            mysql.start();
+-            var cpuMax = mysql.execInContainer("cat", "/sys/fs/cgroup/cpu.max");
+-            assertThat(cpuMax.getExitCode()).isZero();
+-            var fields = cpuMax.getStdout().strip().split("\\s+");
+-            assertThat(fields).hasSize(2);
+-            long periodMicros = Long.parseLong(fields[1]);
+-            long quotaMicros = Long.parseLong(fields[0]);
+-            assertThat(periodMicros).isPositive();
+-            assertThat(quotaMicros).as("live MySQL CPU quota").isEqualTo(periodMicros * mysqlCpuLimit);
+-            report.put("mysqlCpuMax", Map.of("quotaMicros", quotaMicros, "periodMicros", periodMicros));
+-            if (realtimeMysql != null) realtimeMysql.start();
+-            kafka.start();
+-            redis.start();
+             var scheduledAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+                     .plusSeconds(Integer.getInteger("campaign.delivery.scheduleLeadSeconds", 75));
+             report.put("scheduledAtUtc", scheduledAt.toString());
+-            if (partitionComparison) preparePartitionTopics(kafka);
++            if (partitionComparison) preparePartitionTopics();
+             UUID campaignId;
+-            try (var batch = application(mysql, kafka, redis, "CAMPAIGN", false)) {
++            try (var batch = application("CAMPAIGN", false)) {
+                 var service = batch.getBean(CampaignService.class);
+                 var createdId = service.create(new CampaignRequest("delivery pilot", "CAMPAIGN", "synthetic body", targets, scheduledAt), UUID.randomUUID().toString())
+                         .campaign().campaignId();
+@@ -277,7 +252,7 @@
+                 report.put("preparedAtUtc", preparedAt.toString());
+                 assertThat(batch.getBean(JdbcTemplate.class).queryForObject("SELECT COUNT(*) FROM delivery_attempt", Long.class)).isZero();
+             }
+-            try (var connection = new Jedis("127.0.0.1", redis.getMappedPort(6379))) {
++            try (var connection = new Jedis(SharedCpuSystem.REDIS, 6379)) {
+                 assertThat(connection.eval(new ClassPathResource("redis/initialize-split-quota.lua")
+                         .getContentAsString(StandardCharsets.UTF_8), List.of(quotaKey), List.of(String.valueOf(totalRate), "100", String.valueOf(campaignRate), "20")))
+                         .isEqualTo("QUOTA_INITIALIZED_EMPTY");
+@@ -293,8 +268,8 @@
+                          "--mock.http.requests-per-window=10000", "--mock.http.window-ms=1000",
+                          "--logging.level.root=WARN", "--spring.main.banner-mode=off")) {
+                 mockUrl = "http://127.0.0.1:" + mock.getWebServer().getPort();
+-                try (var realtime = application(realtimeMysql == null ? mysql : realtimeMysql, kafka, redis, "REALTIME", true);
+-                     var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()))) {
++                try (var realtime = application("REALTIME", true);
++                     var admin = Admin.create(Map.of("bootstrap.servers", SharedCpuSystem.KAFKA))) {
+                     try {
+                         ready(realtime);
+                         if (consumerComparison || partitionComparison || compressionComparison || windowComparison) report.put("realtimeConsumerConfiguration", consumerConfiguration(realtime, 3));
+@@ -320,9 +295,9 @@
+                         report.put("campaignRequestPartitionProgress", partitionProgress);
+                         var samples = new ArrayList<Map<String, Object>>();
+                         report.put("samples", samples);
+-                        try (var campaign = application(mysql, kafka, redis, "CAMPAIGN", true);
++                        try (var campaign = application("CAMPAIGN", true);
+                              var relays = scaling ? CampaignRelayGroup.start(campaign, relayInstances) : null) {
+-                            try (var mysqlObserver = DriverManager.getConnection(mysql.getJdbcUrl(), "root", mysql.getPassword())) {
++                            try (var mysqlObserver = DriverManager.getConnection(SharedCpuSystem.JDBC_URL, "root", System.getenv("MYSQL_ROOT_PASSWORD"))) {
+                                 ready(campaign);
+                                 assertThat(campaign.getEnvironment().getActiveProfiles()).contains("campaign-flexible");
+                                 boolean configuredRoundRobin = campaign.getBean(
+@@ -344,10 +319,8 @@
+                                 assertThat(Instant.now()).isBefore(scheduledAt.minusSeconds(3));
+                                 var campaignJdbc = campaign.getBean(JdbcTemplate.class);
+                                 report.put("mysqlDurability", Map.of("realtime", durability(jdbc), "campaign", durability(campaignJdbc)));
+-                                if (externalUrl != null || localSplit) {
+-                                    assertThat(jdbc.queryForObject("SELECT @@server_uuid", String.class))
+-                                            .isNotEqualTo(campaignJdbc.queryForObject("SELECT @@server_uuid", String.class));
+-                                }
++                                assertThat(jdbc.queryForObject("SELECT @@server_uuid", String.class))
++                                        .isEqualTo(campaignJdbc.queryForObject("SELECT @@server_uuid", String.class));
+                                 assertThat(audit.summary().get("uniqueCampaign")).isZero();
+                                 assertThat(offsets(admin, campaign)).allSatisfy(row -> assertThat(row.get("end")).isEqualTo(0L));
+                                 assertThat(Instant.now()).isBefore(scheduledAt.minusSeconds(1));
+@@ -366,7 +339,7 @@
+                                     probe(http, realtime, "MIXED");
+                                     if (System.nanoTime() >= nextSample) {
+                                         if (samples.size() >= bounds.maxResourceSamples()) throw new IllegalStateException("Resource sample bound exceeded");
+-                                        samples.add(sample(mysql, campaign, realtime, drainStart));
++                                        samples.add(sample(campaign, realtime, drainStart));
+                                         partitionProgress.add(partitionProgress(admin, campaign, drainStart));
+                                         nextSample = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+                                         System.out.printf("DELIVERY_PILOT targets=%d completed=%.0f realtimeProbes=%d elapsedSeconds=%.3f%n",
+@@ -379,7 +352,7 @@
+                                 report.put("campaignDrainSeconds", drainSeconds);
+                                 report.put("campaignPerSecond", targets / drainSeconds);
+                                 if (samples.size() >= bounds.maxResourceSamples()) throw new IllegalStateException("Resource sample bound exceeded");
+-                                samples.add(sample(mysql, campaign, realtime, drainStart));
++                                samples.add(sample(campaign, realtime, drainStart));
+                                 int mixed = probes.size() - BASELINE_PROBES;
+                                 assertThat(mixed).as("overlapping realtime observations").isGreaterThanOrEqualTo(10);
+                                 await().atMost(Duration.ofSeconds(30)).until(() -> accepted(jdbc, "REALTIME") == probes.size());
+@@ -414,7 +387,7 @@
+                                 report.put("mockAcceptanceElapsedMs", audit.milestones(scheduledAt));
+                                 var campaignTopic = campaign.getBean(TrafficRouting.class).topic();
+                                 report.put("campaignAcceptanceByPartition", audit.partitionMilestones(
+-                                        scheduledAt, campaignTargetPartitions(kafka.getBootstrapServers(), campaignTopic,
++                                        scheduledAt, campaignTargetPartitions(SharedCpuSystem.KAFKA, campaignTopic,
+                                                 campaignId, targets)));
+                                 report.put("verificationSeconds", seconds(verificationStart));
+                                 partitionProgress.add(partitionProgress(admin, campaign, drainStart));
+@@ -524,16 +497,6 @@
+         }
+     }
+ 
+-    @SuppressWarnings("unchecked")
+-    private MySQLContainer<?> mysql(int cpuLimit) {
+-        return new MySQLContainer<>("mysql:8.4.8")
+-                     .withDatabaseName("notification_lab").withUsername("notification_test").withPassword(UUID.randomUUID().toString())
+-                     .withCommand("--default-time-zone=+00:00", "--innodb-buffer-pool-size=536870912")
+-                     .withUrlParam("connectionTimeZone", "UTC").withUrlParam("forceConnectionTimeZoneToSession", "true")
+-                     .withUrlParam("connectTimeout", "3000").withUrlParam("socketTimeout", "60000")
+-                     .withCreateContainerCmdModifier(cmd -> limit(cmd, 2048, cpuLimit));
+-    }
+-
+     private void verifyTiming(DeliveryTiming timing, long expectedJobs, OffsetCommitPolicy.Mode mode) {
+         var phases = (Map<String, Map<String, Map<String, Object>>>) timing.snapshot().get("phases");
+         for (String phase : List.of("WORKER_INITIAL", "WORKER_ADMITTED", "WORKER_COMPLETE")) {
+@@ -589,12 +552,10 @@
+         return result;
+     }
+ 
+-    private ConfigurableApplicationContext application(MySQLContainer<?> mysql, KafkaContainer kafka,
+-                                                       GenericContainer<?> redis, String lane, boolean live) {
+-        String externalUrl = lane.equals("REALTIME") ? System.getenv("CAMPAIGN_TEST_REALTIME_DB_JDBC_URL") : null;
+-        String jdbcUrl = externalUrl == null ? mysql.getJdbcUrl() : externalUrl;
+-        String dbUser = externalUrl == null ? mysql.getUsername() : System.getenv("CAMPAIGN_TEST_REALTIME_DB_USER");
+-        String dbPassword = externalUrl == null ? mysql.getPassword() : System.getenv("CAMPAIGN_TEST_REALTIME_DB_PASSWORD");
++    private ConfigurableApplicationContext application(String lane, boolean live) {
++        String jdbcUrl = SharedCpuSystem.JDBC_URL;
++        String dbUser = "notification_test";
++        String dbPassword = SharedCpuSystem.PASSWORD;
+         var builder = new SpringApplicationBuilder(NotificationLabApplication.class)
+                 .web(live ? WebApplicationType.SERVLET : WebApplicationType.NONE);
+         ApiRequestTiming api = live && lane.equals("REALTIME") && Boolean.getBoolean("campaign.delivery.apiTiming")
+@@ -614,7 +575,7 @@
+             DeliveryTiming.ApiObserver observer = failure != null ? failure.window : api == null ? null : api.observer();
+             if (api != null && Boolean.getBoolean("campaign.delivery.dbObservation")) {
+                 try {
+-                    apiDbObservation = ApiDbObservation.connect(DriverManager.getConnection(mysql.getJdbcUrl(), "root", mysql.getPassword()),
++                    apiDbObservation = ApiDbObservation.connect(DriverManager.getConnection(SharedCpuSystem.JDBC_URL, "root", System.getenv("MYSQL_ROOT_PASSWORD")),
+                             api.observer(), api::currentWindow, Boolean.parseBoolean(System.getProperty("campaign.delivery.dbObserveEnabled", "true")),
+                             Long.getLong("campaign.delivery.dbMinCallMillis", 0));
+                     observer = apiDbObservation;
+@@ -642,10 +603,10 @@
+                         "--app.rate-limit.transient-recovery-enabled=" + Boolean.getBoolean("campaign.delivery.transientQuotaRecovery"),
+                         "--app.rate-limit.client-enabled=true", "--app.rate-limit.pause-enabled=true", "--app.rate-limit.max-connections=" + (lane.equals("CAMPAIGN") ? 4 : 3),
+                         "--app.rate-limit.rate-per-second=" + totalRate, "--app.rate-limit.burst=100",
+-                        "--app.rate-limit.port=" + redis.getMappedPort(6379), "--app.rate-limit.key=" + quotaKey,
++                        "--app.rate-limit.host=" + SharedCpuSystem.REDIS, "--app.rate-limit.port=6379", "--app.rate-limit.key=" + quotaKey,
+                         "--spring.datasource.url=" + jdbcUrl, "--spring.datasource.username=" + dbUser,
+                         "--spring.datasource.password=" + dbPassword, "--spring.datasource.hikari.maximum-pool-size=4",
+-                        "--spring.kafka.bootstrap-servers=" + kafka.getBootstrapServers(),
++                        "--spring.kafka.bootstrap-servers=" + SharedCpuSystem.KAFKA,
+                         "--logging.level.root=WARN", "--spring.main.banner-mode=off",
+                         "--notification.test.offset.mode=" + (lane.equals("CAMPAIGN") && Boolean.getBoolean("campaign.delivery.offsetComparison")
+                                 ? System.getProperty("campaign.delivery.offsetMode", "RECORD") : "RECORD")));
+@@ -749,7 +710,7 @@
+         }
+     }
+ 
+-    private Map<String, Object> sample(MySQLContainer<?> mysql, ConfigurableApplicationContext campaign,
++    private Map<String, Object> sample(ConfigurableApplicationContext campaign,
+                                        ConfigurableApplicationContext realtime, long start) throws Exception {
+         var result = new LinkedHashMap<String, Object>();
+         result.put("seconds", seconds(start)); result.put("campaignCompleted", completed(campaign));
+@@ -768,11 +729,11 @@
+             result.put(entry.getKey(), gauges);
+             result.put(entry.getKey() + "State", CampaignDeliveryDiagnostics.application(entry.getValue()));
+         }
+-        var memory = mysql.execInContainer("cat", "/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory.events", "/sys/fs/cgroup/cpu.stat");
+-        assertThat(memory.getExitCode()).isZero();
+-        String[] parts = memory.getStdout().strip().split("\\R", 2);
+-        result.put("mysqlCgroupMemoryBytes", Long.parseLong(parts[0]));
+-        result.put("mysqlCgroupCounters", CampaignDeliveryDiagnostics.cgroupCounters(parts[1]));
++        Path mysqlGroup = SharedCpuSystem.group("mysql");
++        result.put("mysqlCgroupMemoryBytes", Long.parseLong(Files.readString(mysqlGroup.resolve("memory.current")).strip()));
++        result.put("mysqlCgroupCounters", CampaignDeliveryDiagnostics.cgroupCounters(
++                Files.readString(mysqlGroup.resolve("memory.events")) + Files.readString(mysqlGroup.resolve("cpu.stat"))));
++        result.put("sharedCpu", SharedCpuSystem.sample(cpuMask));
+         var device = System.getProperty("campaign.delivery.ebsDevice");
+         if (device != null) result.put("hostLinux", CampaignCommitObservation.linux(device));
+         return result;
+@@ -968,8 +929,8 @@
+             return partitions != null && partitions.size() == expected;
+         });
+     }
+-    private void preparePartitionTopics(KafkaContainer kafka) throws Exception {
+-        try (var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers(),
++    private void preparePartitionTopics() throws Exception {
++        try (var admin = Admin.create(Map.of("bootstrap.servers", SharedCpuSystem.KAFKA,
+                 "default.api.timeout.ms", 10000, "request.timeout.ms", 5000))) {
+             var topics = new ArrayList<NewTopic>();
+             for (String lane : List.of("REALTIME", "CAMPAIGN")) {
+@@ -1105,10 +1066,6 @@
+         });
+     }
+     private static double seconds(long start) { return (System.nanoTime() - start) / 1_000_000_000.0; }
+-    private static void limit(CreateContainerCmd cmd, long mib, int cpus) {
+-        cmd.getHostConfig().withMemory(mib * 1024 * 1024).withNanoCPUs(cpus * 1_000_000_000L)
+-                .withPortBindings(Arrays.stream(cmd.getExposedPorts()).map(port -> new PortBinding(Ports.Binding.bindIpAndPort("127.0.0.1", 0), port)).toList());
+-    }
+     private record Probe(String id, double apiMillis) { }
+ 
+     static class Audit {
+--- /dev/null
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/SharedCpuSystem.java
+@@ -0,0 +1,97 @@
++package dev.jinhyeon.notificationlab.campaign.batch;
++
++import java.io.IOException;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.util.Arrays;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Locale;
++import java.util.Map;
++import java.util.TreeSet;
++import java.util.stream.IntStream;
++
++import static org.assertj.core.api.Assertions.assertThat;
++
++/** Reads the same guest kernel that schedules the four disposable workload containers. */
++final class SharedCpuSystem {
++    static final String JDBC_URL = "jdbc:mysql://mysql:3306/notification_lab?connectionTimeZone=UTC"
++            + "&forceConnectionTimeZoneToSession=true&connectTimeout=3000&socketTimeout=60000"
++            + "&allowPublicKeyRetrieval=true&useSSL=false";
++    static final String KAFKA = "kafka:9094";
++    static final String REDIS = "127.0.0.1";
++    static final String PASSWORD = System.getenv("MYSQL_PASSWORD");
++    private static final Path CGROUPS = Path.of("/sys/fs/cgroup");
++    private static final List<String> SERVICES = List.of("app", "mysql", "kafka", "redis");
++
++    static Path group(String name) throws IOException {
++        String line = name.equals("app") ? Files.readString(Path.of("/proc/self/cgroup"))
++                : System.getenv("LAB_CGROUP_" + name.toUpperCase(Locale.ROOT));
++        if (line == null || !line.strip().startsWith("0::/")) throw new IOException("Missing cgroup for " + name);
++        Path path = CGROUPS.resolve(line.strip().substring(4)).normalize();
++        if (path.equals(CGROUPS) || !path.startsWith(CGROUPS)) throw new IOException("Invalid cgroup for " + name);
++        return path;
++    }
++
++    static Map<String, Object> verify(String mask) throws IOException {
++        var cpus = cpuIds(mask);
++        assertThat(cpus.size()).isIn(2, 4);
++        assertThat(Runtime.getRuntime().availableProcessors()).as("fixed JVM processor count").isEqualTo(4);
++        var affinity = Files.readAllLines(Path.of("/proc/self/status")).stream()
++                .filter(line -> line.startsWith("Cpus_allowed_list:")).findFirst().orElseThrow().split(":")[1].strip();
++        assertThat(cpuIds(affinity)).as("actual JVM thread affinity").isEqualTo(cpus);
++        var config = new LinkedHashMap<String, Object>();
++        var quotas = Map.of("app", "max", "mysql", "200000", "kafka", "100000", "redis", "100000");
++        for (String name : SERVICES) {
++            Path group = group(name);
++            String actual = Files.readString(group.resolve("cpuset.cpus.effective")).strip();
++            assertThat(cpuIds(actual)).as(name + " effective CPU IDs").isEqualTo(cpus);
++            String quota = Files.readString(group.resolve("cpu.max")).strip();
++            assertThat(quota).as(name + " CPU quota and period").isEqualTo(quotas.get(name) + " 100000");
++            config.put(name, Map.of("effectiveCpuList", actual, "cpuMax", quota,
++                    "memoryMax", Files.readString(group.resolve("memory.max")).strip()));
++        }
++        config.put("processAffinity", affinity);
++        config.put("online", Files.readString(Path.of("/sys/devices/system/cpu/online")).strip());
++        var siblings = new LinkedHashMap<Integer, String>();
++        for (int cpu : cpus) siblings.put(cpu, Files.readString(Path.of("/sys/devices/system/cpu",
++                "cpu" + cpu, "topology", "thread_siblings_list")).strip());
++        config.put("threadSiblings", siblings);
++        return config;
++    }
++
++    static Map<String, Object> sample(String mask) throws IOException {
++        var totals = new long[8];
++        var selected = cpuIds(mask);
++        int matched = 0;
++        for (String line : Files.readAllLines(Path.of("/proc/stat"))) {
++            if (!line.matches("^cpu\\d+\\s+.*")) continue;
++            String[] fields = line.split("\\s+");
++            if (!selected.contains(Integer.parseInt(fields[0].substring(3)))) continue;
++            for (int i = 0; i < totals.length; i++) totals[i] += Long.parseLong(fields[i + 1]);
++            matched++;
++        }
++        assertThat(matched).isEqualTo(selected.size());
++        var pressures = new LinkedHashMap<String, Long>();
++        for (String name : SERVICES) pressures.put(name, some(group(name).resolve("cpu.pressure")));
++        return Map.of("selectedCpuTicks", totals, "cpuPressureSomeUs", pressures,
++                "guestCpuPressureSomeUs", some(Path.of("/proc/pressure/cpu")),
++                "guestIoPressureSomeUs", some(Path.of("/proc/pressure/io")));
++    }
++
++    private static long some(Path path) throws IOException {
++        String line = Files.readAllLines(path).stream().filter(s -> s.startsWith("some ")).findFirst().orElseThrow();
++        return Long.parseLong(line.substring(line.indexOf("total=") + 6).strip());
++    }
++
++    private static TreeSet<Integer> cpuIds(String list) {
++        var result = new TreeSet<Integer>();
++        for (String part : list.split(",")) {
++            int[] range = Arrays.stream(part.split("-")).mapToInt(Integer::parseInt).toArray();
++            if (range.length > 2 || range[0] < 0 || range[0] > range[range.length - 1])
++                throw new IllegalArgumentException("Invalid CPU list");
++            IntStream.rangeClosed(range[0], range[range.length - 1]).forEach(result::add);
++        }
++        return result;
++    }
++}

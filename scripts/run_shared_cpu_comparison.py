@@ -1,0 +1,197 @@
+"""Run the scheduled 10k campaign on private, CPU-pinned Linux containers.
+
+The runtime directory contains classes/ and lib/ from the scheduled benchmark
+with s9-scheduled-campaign-shared-cpuset.patch applied. The campaign-rate
+comparison additionally uses s9-scheduled-campaign-four-cpu-quota.patch.
+All images must be cached.
+"""
+import argparse
+import json
+import os
+import secrets
+import subprocess
+import time
+import uuid
+from contextlib import ExitStack
+from datetime import datetime, timezone
+from pathlib import Path
+
+IMAGES = {"mysql": "mysql:8.4.8", "kafka": "apache/kafka:4.0.2",
+          "redis": "redis:7.4.11-alpine", "app": "eclipse-temurin:21-jre"}
+FLAGS = [
+    "-Xms128m", "-Xmx768m", "-XX:ActiveProcessorCount=4",
+    "-Djunit.jupiter.execution.timeout.test.method.default=10m",
+    "-Dcampaign.delivery.load=false", "-Dcampaign.delivery.targets=10000",
+    "-Dcampaign.delivery.scheduleLeadSeconds=100", "-Dcampaign.delivery.partitionComparison=true",
+    "-Dcampaign.delivery.campaignPartitions=4", "-Dcampaign.delivery.consumerComparison=true",
+    "-Dcampaign.delivery.campaignConsumers=4", "-Dcampaign.delivery.resultCommitSize=5",
+    "-Dcampaign.delivery.balancedPartitionRouting=false",
+    "-Dcampaign.delivery.apiTiming=true", "-Dcampaign.delivery.campaignWorkerDbTiming=true",
+    "-Dcampaign.delivery.transientQuotaRecovery=true", "-Dapp.worker.campaign-claim-batch-enabled=true",
+    "-Dapp.worker.campaign-attempt-multirow-enabled=true", "-Dapp.worker.campaign-event-lookup-batch-enabled=false",
+    "-Dcampaign.delivery.mysqlCpuLimit=2",
+]
+KAFKA_ENV = {
+    "KAFKA_NODE_ID": "1", "KAFKA_PROCESS_ROLES": "broker,controller",
+    "KAFKA_LISTENERS": "BROKER://:9094,CONTROLLER://:9093", "KAFKA_ADVERTISED_LISTENERS": "BROKER://kafka:9094",
+    "KAFKA_LISTENER_SECURITY_PROTOCOL_MAP": "CONTROLLER:PLAINTEXT,BROKER:PLAINTEXT",
+    "KAFKA_INTER_BROKER_LISTENER_NAME": "BROKER", "KAFKA_CONTROLLER_LISTENER_NAMES": "CONTROLLER",
+    "KAFKA_CONTROLLER_QUORUM_VOTERS": "1@kafka:9093", "KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR": "1",
+    "KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS": "1", "KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR": "1",
+    "KAFKA_TRANSACTION_STATE_LOG_MIN_ISR": "1", "KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS": "0",
+    "KAFKA_LOG_FLUSH_INTERVAL_MESSAGES": "9223372036854775807", "KAFKA_HEAP_OPTS": "-Xms256m -Xmx512m",
+}
+
+def docker(*args, **kwargs):
+    return subprocess.run(["docker", *args], check=True, text=True, **kwargs)
+
+def output(*args, **kwargs):
+    return docker(*args, stdout=subprocess.PIPE, **kwargs).stdout.strip()
+
+def write_json(path, value):
+    path.write_text(json.dumps(value, indent=2) + "\n")
+
+def utc():
+    return datetime.now(timezone.utc).isoformat()
+
+def wait_ready(name, *command):
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        try:
+            docker("exec", name, *command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12)
+            return
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            if output("inspect", "--format", "{{.State.Running}}", name) != "true":
+                break
+            time.sleep(1)
+    raise RuntimeError(f"{name} did not become ready")
+
+def cpu_ids(value):
+    result = set()
+    for part in value.split(","):
+        ends = list(map(int, part.split("-")))
+        if len(ends) > 2 or ends[0] < 0 or ends[-1] < ends[0]:
+            raise ValueError(f"Invalid CPU list {value}")
+        result.update(range(ends[0], ends[-1] + 1))
+    return result
+
+def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=200, compare_rate=False):
+    label_suffix = f"-{campaign_rate}qps" if compare_rate else ""
+    case = root / f"{index:02}-{len(cpu_ids(mask))}cpu{label_suffix}"
+    flags = [*FLAGS, f"-Dcampaign.delivery.campaignRate={campaign_rate}"]
+    case.mkdir()
+    network = "notification-lab-cpu-" + uuid.uuid4().hex[:12]
+    names = {role: f"{network}-{role}" for role in IMAGES}
+    env = dict(os.environ, MYSQL_ROOT_PASSWORD=secrets.token_hex(24), MYSQL_PASSWORD=secrets.token_hex(24),
+               CAMPAIGN_EXPERIMENT_FIXED_ID=campaign_id)
+    label = f"notification-lab.experiment={network}"
+    started = utc()
+    print("START", case.name, mask, started, flush=True)
+    with ExitStack() as stack:
+        docker("network", "create", "--internal", "--label", label, network, stdout=subprocess.DEVNULL)
+        stack.callback(docker, "network", "rm", network, stdout=subprocess.DEVNULL)
+
+        def create(role, options, command=()):
+            name = names[role]
+            # The application's Redis simulator accepts only loopback. The app and Redis
+            # share a network namespace while retaining independent CPU and memory cgroups.
+            network_options = (["--network", "container:" + names["redis"]] if role == "app"
+                               else ["--network", network, "--network-alias", role])
+            docker("create", "--pull=never", "--name", name, "--label", label, *network_options,
+                   "--cgroupns=host", "--cpuset-cpus", mask,
+                   *options, images[role], *command, stdout=subprocess.DEVNULL, env=env)
+            stack.callback(docker, "rm", "--force", "--volumes", name, stdout=subprocess.DEVNULL)
+            return name
+
+        create("mysql", ["--cpus=2", "--memory=2g", "-e", "MYSQL_DATABASE=notification_lab",
+                         "-e", "MYSQL_USER=notification_test", "-e", "MYSQL_PASSWORD",
+                         "-e", "MYSQL_ROOT_HOST=%", "-e", "MYSQL_ROOT_PASSWORD"],
+               ["--default-time-zone=+00:00", "--innodb-buffer-pool-size=536870912"])
+        kafka_options = ["--cpus=1", "--memory=1g"]
+        for key, value in KAFKA_ENV.items():
+            kafka_options.extend(["-e", key + "=" + value])
+        create("kafka", kafka_options)
+        create("redis", ["--cpus=1", "--memory=256m"],
+               ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"])
+        for role in ("mysql", "kafka", "redis"):
+            docker("start", names[role], stdout=subprocess.DEVNULL)
+        wait_ready(names["mysql"], "sh", "-ec", 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u notification_test notification_lab -Nse "SELECT 1"')
+        wait_ready(names["kafka"], "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9094", "--list")
+        wait_ready(names["redis"], "redis-cli", "PING")
+        app_options = ["--memory=2g", "--workdir=/lab", "-e", "MYSQL_PASSWORD", "-e", "MYSQL_ROOT_PASSWORD",
+                       "-e", "CAMPAIGN_EXPERIMENT_FIXED_ID"]
+        for role in ("mysql", "kafka", "redis"):
+            app_options.extend(["-e", "LAB_CGROUP_" + role.upper() + "=" + output("exec", names[role], "cat", "/proc/1/cgroup")])
+        app = create("app", app_options, ["java", *flags, "-Dcampaign.delivery.sharedCpuSet=" + mask,
+                            "-cp", "/runtime/classes:/runtime/lib/*",
+                            "dev.jinhyeon.notificationlab.campaign.batch.ScheduledCampaignMain"])
+        docker("cp", str(runtime), app + ":/runtime")
+        write_json(case / "launch.json", dict(startedUtc=started, cpuSet=mask, campaignRate=campaign_rate, flags=flags,
+                   images=images, network="internal bridge, no published ports"))
+        with (case / "console.log").open("w") as log:
+            try:
+                docker("start", "--attach", app, stdout=log, stderr=subprocess.STDOUT, timeout=780)
+            except subprocess.CalledProcessError:
+                pass  # Inspect the test's status and collect its evidence even on failure.
+        state = json.loads(output("inspect", "--format", "{{json .State}}", app))
+        if state["Running"] or state["Status"] != "exited":
+            raise RuntimeError("Benchmark did not exit")
+        write_json(case / "finish.json", dict(finishedUtc=utc(), exitCode=state["ExitCode"], oomKilled=state["OOMKilled"]))
+        docker("cp", app + ":/lab/build/reports", str(case / "reports"))
+        files = list((case / "reports").rglob("result.json"))
+        if len(files) != 1:
+            raise RuntimeError("Expected exactly one final report")
+        report = json.loads(files[0].read_bytes())
+        if compare_rate and report.get("result") == "PASS":
+            if report.get("redisQuotaPolicy", {}).get("campaignRate") != campaign_rate or "quotaAfterSend" not in report:
+                raise RuntimeError("Campaign-rate comparison requires measured Redis settings and final counters")
+        print("END", case.name, report.get("result"), report.get("mockAcceptanceElapsedMs"),
+              "mixed p95", report.get("mixedApiLatencyMs", {}).get("p95"), flush=True)
+        if state["ExitCode"] != 0 or state["OOMKilled"] or report.get("result") != "PASS":
+            # A Redis budget assertion may fail after all deliveries reconcile.
+            # Keep that measurement and continue the predeclared order only for this known case.
+            complete = report.get("verifiedCampaignDbAccepted") == report.get("targets") == 10_000
+            budget = report.get("quotaDiagnostics", {}).get("campaign", {}).get("unavailableByReason", {})
+            if state["OOMKilled"] or not (complete and budget.get("TIMEOUT", 0) > 0
+                    and "[campaign permit count]" in (case / "console.log").read_text()):
+                raise RuntimeError(f"Inspect {case.name} before continuing")
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("runtime", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("synthetic_campaign_id_file", type=Path)
+    parser.add_argument("--two-cpus", default="0-1")
+    parser.add_argument("--four-cpus", default="0-3")
+    parser.add_argument("--compare", choices=["shared-cpus", "campaign-rate"], default="shared-cpus",
+                        help="vary the shared CPU set, or vary the campaign rate at four fixed CPUs")
+    parser.add_argument("--campaign-rates", type=int, nargs=2, choices=(200, 400, 1000),
+                        metavar=("FIRST", "SECOND"),
+                        help="campaign permits per second, tested in FIRST/SECOND/SECOND/FIRST order (default 200 400)")
+    args = parser.parse_args()
+    if args.campaign_rates and args.compare != "campaign-rate":
+        parser.error("--campaign-rates requires --compare campaign-rate")
+    if args.campaign_rates and args.campaign_rates[0] == args.campaign_rates[1]:
+        parser.error("Choose two distinct campaign rates")
+    runtime = args.runtime.resolve()
+    if not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/SharedCpuSystem.class").is_file():
+        parser.error("Patched scheduled-campaign runtime required")
+    campaign_id = str(uuid.UUID(args.synthetic_campaign_id_file.read_text().strip()))
+    small, large = cpu_ids(args.two_cpus), cpu_ids(args.four_cpus)
+    if len(small) != 2 or len(large) != 4 or not small < large:
+        parser.error("Use nested CPU lists with 2 and 4 CPUs")
+    images = {role: output("image", "inspect", "--format", "{{.Id}}", image) for role, image in IMAGES.items()}
+    args.output.mkdir(parents=True, exist_ok=False)
+    write_json(args.output / "environment.json", dict(images=IMAGES, imageIds=images,
+               docker=json.loads(output("info", "--format", '{"vcpus":{{.NCPU}},"memoryBytes":{{.MemTotal}},"cgroup":"{{.CgroupVersion}}","architecture":"{{.Architecture}}"}'))))
+    if args.compare == "campaign-rate":
+        first, second = args.campaign_rates or (200, 400)
+        cases = [(args.four_cpus, rate) for rate in (first, second, second, first)]
+    else:
+        cases = [(mask, 200) for mask in (args.two_cpus, args.four_cpus, args.four_cpus, args.two_cpus)]
+    for index, (mask, rate) in enumerate(cases, start=1):
+        run_case(args.output, runtime, campaign_id, index, mask, images,
+                 campaign_rate=rate, compare_rate=args.compare == "campaign-rate")
+
+if __name__ == "__main__":
+    main()
