@@ -1,0 +1,440 @@
+{
+  "environment": {
+    "images": {
+      "mysql": "mysql:8.4.8",
+      "kafka": "apache/kafka:4.0.2",
+      "redis": "redis:7.4.11-alpine",
+      "app": "eclipse-temurin:21-jre"
+    },
+    "imageIds": {
+      "mysql": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+      "kafka": "sha256:d6d91fc218402c6de180183ec7bab31599ecf316810a6e232ac880db00812900",
+      "redis": "sha256:ec4f171e9ff071bb2a1c936057d3be00206069b028b6c0d61df2477e1dd02c42",
+      "app": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0"
+    },
+    "docker": {
+      "vcpus": 10,
+      "memoryBytes": 8319438848,
+      "cgroup": "2",
+      "architecture": "aarch64"
+    }
+  },
+  "runtime": {
+    "lib": {
+      "files": 121,
+      "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+    },
+    "classes": {
+      "files": 354,
+      "sha256": "8e82b948555a10e77fc8421e98c278b0049569f9ceee1f2b3998f9ac16a42b78"
+    }
+  },
+  "setup": {
+    "flags": [
+      "-Xms128m",
+      "-Xmx768m",
+      "-XX:ActiveProcessorCount=4",
+      "-Djunit.jupiter.execution.timeout.test.method.default=10m",
+      "-Dcampaign.delivery.load=false",
+      "-Dcampaign.delivery.targets=10000",
+      "-Dcampaign.delivery.partitionComparison=true",
+      "-Dcampaign.delivery.consumerComparison=true",
+      "-Dcampaign.delivery.resultCommitSize=5",
+      "-Dcampaign.delivery.balancedPartitionRouting=false",
+      "-Dcampaign.delivery.apiTiming=true",
+      "-Dcampaign.delivery.campaignWorkerDbTiming=true",
+      "-Dcampaign.delivery.transientQuotaRecovery=true",
+      "-Dapp.worker.campaign-claim-batch-enabled=true",
+      "-Dapp.worker.campaign-attempt-multirow-enabled=true",
+      "-Dapp.worker.campaign-event-lookup-batch-enabled=false",
+      "-Dcampaign.delivery.mysqlCpuLimit=2",
+      "-Dcampaign.delivery.campaignRate=1000",
+      "-Dcampaign.delivery.warmHttpTiming=true",
+      "-Dcampaign.delivery.campaignConsumers=2",
+      "-Dcampaign.delivery.campaignPartitions=6",
+      "-Dcampaign.delivery.scheduleLeadSeconds=140",
+      "-Dcampaign.delivery.twoWorkerProcesses=true"
+    ],
+    "cpuSet": "0-3",
+    "images": {
+      "mysql": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+      "kafka": "sha256:d6d91fc218402c6de180183ec7bab31599ecf316810a6e232ac880db00812900",
+      "redis": "sha256:ec4f171e9ff071bb2a1c936057d3be00206069b028b6c0d61df2477e1dd02c42",
+      "app": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0"
+    },
+    "quotas": {
+      "totalRate": 1800,
+      "realtimeRate": 800,
+      "campaignRate": 1000,
+      "realtimeBurst": 80,
+      "campaignBurst": 20,
+      "totalBurst": 100
+    },
+    "mysqlDurability": {
+      "campaign": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      },
+      "realtime": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      }
+    },
+    "targetsByPartition": {
+      "0": 1500,
+      "1": 1900,
+      "2": 1900,
+      "3": 2100,
+      "4": 1200,
+      "5": 1400
+    }
+  },
+  "trials": [
+    {
+      "name": "01-4cpu-2x2-warm-http",
+      "warmByConsumer": {
+        "campaign-a-0": 1000,
+        "campaign-a-1": 900,
+        "campaign-b-0": 100,
+        "campaign-b-1": 400
+      },
+      "workers": {
+        "campaign-a": {
+          "warm": 1900,
+          "measured": 7400,
+          "measuredByConsumer": {
+            "campaign-a-0": 3400,
+            "campaign-a-1": 4000
+          },
+          "lastAcceptanceSeconds": 21.551363471000002
+        },
+        "campaign-b": {
+          "warm": 500,
+          "measured": 2600,
+          "measuredByConsumer": {
+            "campaign-b-0": 1200,
+            "campaign-b-1": 1400
+          },
+          "lastAcceptanceSeconds": 10.385082340999999
+        }
+      },
+      "warmCompletedUtc": "2026-12-03T07:50:08.159459507Z",
+      "baselineCompletedUtc": "2026-12-03T07:50:18.983587054Z",
+      "scheduledUtc": "2026-12-03T07:51:59Z",
+      "secondsAfterBaselineToSchedule": 100.016413,
+      "secondsToAcceptance": {
+        "first": 0.181653877,
+        "p95": 19.594651387000003,
+        "last": 21.551363471000002
+      },
+      "perSecond": 464.0077651447076,
+      "baselineCount": 50,
+      "mixedCount": 103,
+      "baselineApiP95Ms": 28.160417,
+      "mixedApiP95Ms": 20.249834,
+      "httpTiming": {
+        "CLIENT_TOTAL": {
+          "maxMs": 87.160209,
+          "meanMs": 3.3170520426,
+          "p99Ms": 12.8015,
+          "p50Ms": 2.51825,
+          "count": 10000,
+          "p95Ms": 7.266792
+        },
+        "CLIENT_LEASE": {
+          "maxMs": 1.522125,
+          "meanMs": 0.0151407182,
+          "p99Ms": 0.089167,
+          "p50Ms": 0.010083,
+          "count": 10000,
+          "p95Ms": 0.040833
+        },
+        "CLIENT_TO_HEADERS": {
+          "maxMs": 84.603458,
+          "meanMs": 3.1938188309999997,
+          "p99Ms": 12.437541,
+          "p50Ms": 2.428292,
+          "count": 10000,
+          "p95Ms": 6.944833
+        },
+        "CLIENT_BODY_AND_CLOSE": {
+          "maxMs": 13.261292,
+          "meanMs": 0.088930018,
+          "p99Ms": 0.719417,
+          "p50Ms": 0.0485,
+          "count": 10000,
+          "p95Ms": 0.252833
+        },
+        "SERVER_SERVLET": {
+          "maxMs": 76.726625,
+          "meanMs": 2.8203855748,
+          "p99Ms": 10.522917,
+          "p50Ms": 2.213459,
+          "count": 10000,
+          "p95Ms": 5.802876
+        },
+        "SERVER_LOCK_WAIT": {
+          "maxMs": 54.753459,
+          "meanMs": 0.4221457862,
+          "p99Ms": 5.512417,
+          "p50Ms": 0.0005,
+          "count": 10000,
+          "p95Ms": 1.969708
+        },
+        "SERVER_LOCK_HELD": {
+          "maxMs": 65.858916,
+          "meanMs": 1.0355831734,
+          "p99Ms": 4.743125,
+          "p50Ms": 0.736167,
+          "count": 10000,
+          "p95Ms": 2.504958
+        },
+        "SERVER_LOOKUP": {
+          "maxMs": 5.038292,
+          "meanMs": 0.0291363291,
+          "p99Ms": 0.188916,
+          "p50Ms": 0.0165,
+          "count": 10000,
+          "p95Ms": 0.07625
+        },
+        "SERVER_INSERT": {
+          "maxMs": 62.372167,
+          "meanMs": 0.21432109719999998,
+          "p99Ms": 1.418042,
+          "p50Ms": 0.145916,
+          "count": 10000,
+          "p95Ms": 0.446416
+        },
+        "SERVER_CHECKPOINT": {
+          "maxMs": 16.183666,
+          "meanMs": 0.7851961954,
+          "p99Ms": 3.780458,
+          "p50Ms": 0.556833,
+          "count": 10000,
+          "p95Ms": 1.9015
+        },
+        "SERVER_DELAY": {
+          "maxMs": 15.064916,
+          "meanMs": 1.1633499691000002,
+          "p99Ms": 1.85075,
+          "p50Ms": 1.102375,
+          "count": 10000,
+          "p95Ms": 1.3935
+        }
+      },
+      "workerStageMsPerTarget": {
+        "worker.handler": 5.9476606781,
+        "worker.claim.initial": 0.5422497773000001,
+        "worker.claim.admitted": 0.9705058472999998,
+        "worker.provider": 3.3383491882,
+        "worker.complete": 0.9403465928000001
+      },
+      "cpuBusyPercent": 54.18021365536461,
+      "maxActiveMock": 4,
+      "verified": {
+        "campaign": 10000,
+        "warm": 2400,
+        "realtime": 153,
+        "missing": 0,
+        "duplicates": 0,
+        "idempotencyReplays": 0,
+        "totalUniqueReceipts": 12553,
+        "retryDlqRecords": 0,
+        "endOffsetsMatched": 21
+      },
+      "junit": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "rawReportSha256": "159add91840f141fb9316facefe9bd85812b40cdb11e6f3933c04be56b00a6fb"
+    },
+    {
+      "name": "02-4cpu-2x2-warm-http",
+      "warmByConsumer": {
+        "campaign-a-0": 1000,
+        "campaign-a-1": 900,
+        "campaign-b-0": 100,
+        "campaign-b-1": 400
+      },
+      "workers": {
+        "campaign-a": {
+          "warm": 1900,
+          "measured": 7400,
+          "measuredByConsumer": {
+            "campaign-a-0": 3400,
+            "campaign-a-1": 4000
+          },
+          "lastAcceptanceSeconds": 20.870260927
+        },
+        "campaign-b": {
+          "warm": 500,
+          "measured": 2600,
+          "measuredByConsumer": {
+            "campaign-b-0": 1200,
+            "campaign-b-1": 1400
+          },
+          "lastAcceptanceSeconds": 10.083282255
+        }
+      },
+      "warmCompletedUtc": "2026-12-03T07:53:04.739282880Z",
+      "baselineCompletedUtc": "2026-12-03T07:53:15.635168469Z",
+      "scheduledUtc": "2026-12-03T07:54:54Z",
+      "secondsAfterBaselineToSchedule": 98.364832,
+      "secondsToAcceptance": {
+        "first": 0.197959,
+        "p95": 18.985006092,
+        "last": 20.870260927
+      },
+      "perSecond": 479.1506936582154,
+      "baselineCount": 50,
+      "mixedCount": 100,
+      "baselineApiP95Ms": 18.248832999999998,
+      "mixedApiP95Ms": 19.160583,
+      "httpTiming": {
+        "CLIENT_TOTAL": {
+          "maxMs": 89.434959,
+          "meanMs": 3.2026419424,
+          "p99Ms": 12.616667,
+          "p50Ms": 2.435459,
+          "count": 10000,
+          "p95Ms": 7.088084
+        },
+        "CLIENT_LEASE": {
+          "maxMs": 4.66875,
+          "meanMs": 0.016309251,
+          "p99Ms": 0.088875,
+          "p50Ms": 0.009667,
+          "count": 10000,
+          "p95Ms": 0.041208
+        },
+        "CLIENT_TO_HEADERS": {
+          "maxMs": 88.138583,
+          "meanMs": 3.0898798647,
+          "p99Ms": 12.059459,
+          "p50Ms": 2.358083,
+          "count": 10000,
+          "p95Ms": 6.772958
+        },
+        "CLIENT_BODY_AND_CLOSE": {
+          "maxMs": 12.797625,
+          "meanMs": 0.0807204126,
+          "p99Ms": 0.57775,
+          "p50Ms": 0.043458,
+          "count": 10000,
+          "p95Ms": 0.234583
+        },
+        "SERVER_SERVLET": {
+          "maxMs": 74.36725,
+          "meanMs": 2.725001037,
+          "p99Ms": 9.85225,
+          "p50Ms": 2.144708,
+          "count": 10000,
+          "p95Ms": 5.72125
+        },
+        "SERVER_LOCK_WAIT": {
+          "maxMs": 49.852584,
+          "meanMs": 0.4105216884,
+          "p99Ms": 4.722292,
+          "p50Ms": 0.000459,
+          "count": 10000,
+          "p95Ms": 2.022709
+        },
+        "SERVER_LOCK_HELD": {
+          "maxMs": 16.466583,
+          "meanMs": 0.9850778443,
+          "p99Ms": 4.673917,
+          "p50Ms": 0.707625,
+          "count": 10000,
+          "p95Ms": 2.384833
+        },
+        "SERVER_LOOKUP": {
+          "maxMs": 4.359625,
+          "meanMs": 0.028289303,
+          "p99Ms": 0.163708,
+          "p50Ms": 0.016834,
+          "count": 10000,
+          "p95Ms": 0.0765
+        },
+        "SERVER_INSERT": {
+          "maxMs": 15.59325,
+          "meanMs": 0.2143869511,
+          "p99Ms": 1.269416,
+          "p50Ms": 0.148084,
+          "count": 10000,
+          "p95Ms": 0.442334
+        },
+        "SERVER_CHECKPOINT": {
+          "maxMs": 14.405167,
+          "meanMs": 0.7365168823,
+          "p99Ms": 3.610541,
+          "p50Ms": 0.5205,
+          "count": 10000,
+          "p95Ms": 1.80725
+        },
+        "SERVER_DELAY": {
+          "maxMs": 27.690542,
+          "meanMs": 1.1445837125,
+          "p99Ms": 1.873958,
+          "p50Ms": 1.092791,
+          "count": 10000,
+          "p95Ms": 1.281291
+        }
+      },
+      "workerStageMsPerTarget": {
+        "worker.handler": 5.7348461658,
+        "worker.claim.initial": 0.5176720262,
+        "worker.claim.admitted": 0.9410069764,
+        "worker.provider": 3.2208064695,
+        "worker.complete": 0.8945710815000001
+      },
+      "cpuBusyPercent": 54.51073985680191,
+      "maxActiveMock": 4,
+      "verified": {
+        "campaign": 10000,
+        "warm": 2400,
+        "realtime": 150,
+        "missing": 0,
+        "duplicates": 0,
+        "idempotencyReplays": 0,
+        "totalUniqueReceipts": 12550,
+        "retryDlqRecords": 0,
+        "endOffsetsMatched": 21
+      },
+      "junit": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "rawReportSha256": "73c122788159f62f7951456e3a73d555d17b9a7157ca24caff5ea11a00e1440a"
+    }
+  ],
+  "pooled": {
+    "measured": 20000,
+    "warm": 4800,
+    "realtime": 303,
+    "rate": 471.45766537273175,
+    "baselineApiP95Ms": 25.794166999999998,
+    "mixedApiP95Ms": 19.768625,
+    "mixedCount": 203,
+    "pass100AndApi50": 2,
+    "passMillion20Pace": 0,
+    "meanStageMs": {
+      "CLIENT_TOTAL": 3.2598469924999995,
+      "CLIENT_LEASE": 0.0157249846,
+      "CLIENT_TO_HEADERS": 3.14184934785,
+      "CLIENT_BODY_AND_CLOSE": 0.08482521529999999,
+      "SERVER_SERVLET": 2.7726933059000003,
+      "SERVER_LOCK_WAIT": 0.4163337373,
+      "SERVER_LOCK_HELD": 1.01033050885,
+      "SERVER_LOOKUP": 0.028712816050000003,
+      "SERVER_INSERT": 0.21435402415,
+      "SERVER_CHECKPOINT": 0.7608565388499999,
+      "SERVER_DELAY": 1.1539668408000001
+    }
+  }
+}

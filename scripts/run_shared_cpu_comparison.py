@@ -4,7 +4,9 @@ The runtime directory contains classes/ and lib/ from the scheduled benchmark
 with s9-scheduled-campaign-shared-cpuset.patch applied. The campaign-rate
 comparison additionally uses s9-scheduled-campaign-four-cpu-quota.patch.
 The campaign-processes comparison uses s9-scheduled-campaign-two-processes.patch
-and scripts/experiments/CampaignWorkerProcesses.java. All images must be cached.
+and scripts/experiments/CampaignWorkerProcesses.java. The warm-http diagnostic also
+uses s9-scheduled-campaign-warm-http.patch, WarmHttpTimings.java and TimedLeaseManager.java.
+All images must be cached.
 """
 import argparse
 import json
@@ -76,13 +78,17 @@ def cpu_ids(value):
         result.update(range(ends[0], ends[-1] + 1))
     return result
 
-def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=200, compare_rate=False, consumers_per_process=None):
+def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=200, compare_rate=False, consumers_per_process=None, warm_http=False):
     label_suffix = f"-{campaign_rate}qps" if compare_rate else ""
     flags = [*FLAGS, f"-Dcampaign.delivery.campaignRate={campaign_rate}"]
     if consumers_per_process is not None:
         label_suffix = f"-2x{consumers_per_process}"
         replacements = {"campaign.delivery.campaignConsumers": consumers_per_process,
                         "campaign.delivery.campaignPartitions": 6, "campaign.delivery.scheduleLeadSeconds": 120}
+        if warm_http:
+            label_suffix += "-warm-http"
+            replacements["campaign.delivery.scheduleLeadSeconds"] = 140
+            flags.append("-Dcampaign.delivery.warmHttpTiming=true")
         flags = [flag for flag in flags if flag.partition("=")[0].removeprefix("-D") not in replacements]
         flags.extend(f"-D{key}={value}" for key, value in replacements.items())
         flags.append("-Dcampaign.delivery.twoWorkerProcesses=true")
@@ -156,6 +162,9 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
                 or report.get("totalCampaignConsumers") != 2 * consumers_per_process
                 or report.get("workerProcessesExitedCleanly") is not True):
             raise RuntimeError(f"Two-process verification failed for {case.name}; inspect its saved reports")
+        if warm_http and (report.get("warmVerifiedMappings") != 2400 or
+                          report.get("campaignHttpTiming", {}).get("CLIENT_LEASE", {}).get("count") != 10_000):
+            raise RuntimeError(f"Missing warm-up or HTTP timing evidence in {case.name}")
         if compare_rate and report.get("result") == "PASS":
             if report.get("redisQuotaPolicy", {}).get("campaignRate") != campaign_rate or "quotaAfterSend" not in report:
                 raise RuntimeError("Campaign-rate comparison requires measured Redis settings and final counters")
@@ -177,8 +186,8 @@ def main():
     parser.add_argument("synthetic_campaign_id_file", type=Path)
     parser.add_argument("--two-cpus", default="0-1")
     parser.add_argument("--four-cpus", default="0-3")
-    parser.add_argument("--compare", choices=["shared-cpus", "campaign-rate", "campaign-processes"], default="shared-cpus",
-                        help="vary the shared CPUs, the campaign rate, or the consumers in two campaign worker JVMs")
+    parser.add_argument("--compare", choices=["shared-cpus", "campaign-rate", "campaign-processes", "warm-http"], default="shared-cpus",
+                        help="vary shared CPUs, campaign permits or consumers, or diagnose the warmed HTTP path twice")
     parser.add_argument("--campaign-rates", type=int, nargs=2, choices=(200, 400, 1000),
                         metavar=("FIRST", "SECOND"),
                         help="campaign permits per second, tested in FIRST/SECOND/SECOND/FIRST order (default 200 400)")
@@ -193,6 +202,9 @@ def main():
     if args.compare == "campaign-processes" and not (
             runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignWorkerProcesses.class").is_file():
         parser.error("Two-process scheduled-campaign runtime required")
+    if args.compare == "warm-http" and not (
+            runtime / "classes/dev/jinhyeon/notificationlab/experiments/TimedLeaseManager.class").is_file():
+        parser.error("The warm HTTP diagnostic overlay is required")
     campaign_id = str(uuid.UUID(args.synthetic_campaign_id_file.read_text().strip()))
     small, large = cpu_ids(args.two_cpus), cpu_ids(args.four_cpus)
     if len(small) != 2 or len(large) != 4 or not small < large:
@@ -201,6 +213,11 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     write_json(args.output / "environment.json", dict(images=IMAGES, imageIds=images,
                docker=json.loads(output("info", "--format", '{"vcpus":{{.NCPU}},"memoryBytes":{{.MemTotal}},"cgroup":"{{.CgroupVersion}}","architecture":"{{.Architecture}}"}'))))
+    if args.compare == "warm-http":
+        for index in (1, 2):
+            run_case(args.output, runtime, campaign_id, index, args.four_cpus, images,
+                     campaign_rate=1000, consumers_per_process=2, warm_http=True)
+        return
     if args.compare == "campaign-processes":
         for index, consumers in enumerate((2, 3, 3, 2), start=1):
             run_case(args.output, runtime, campaign_id, index, args.four_cpus, images,

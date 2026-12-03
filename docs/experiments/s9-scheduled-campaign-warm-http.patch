@@ -1,0 +1,391 @@
+--- a/src/main/java/dev/jinhyeon/notificationlab/provider/HttpPushProvider.java
++++ b/src/main/java/dev/jinhyeon/notificationlab/provider/HttpPushProvider.java
+@@ -1,5 +1,8 @@
+ package dev.jinhyeon.notificationlab.provider;
+
++import dev.jinhyeon.notificationlab.experiments.WarmHttpTimings;
++import static dev.jinhyeon.notificationlab.experiments.WarmHttpTimings.Stage.*;
++import dev.jinhyeon.notificationlab.experiments.TimedLeaseManager;
+ import com.fasterxml.jackson.databind.DeserializationFeature;
+ import com.fasterxml.jackson.databind.ObjectMapper;
+ import dev.jinhyeon.notificationlab.config.ProviderProperties;
+@@ -49,7 +52,7 @@
+                 .setDefaultConnectionConfig(ConnectionConfig.custom()
+                         .setConnectTimeout(Timeout.ofMilliseconds(settings.connectTimeoutMs()))
+                         .setSocketTimeout(Timeout.ofMilliseconds(settings.responseTimeoutMs())).build()).build();
+-        this.client = HttpClients.custom().setConnectionManager(pool)
++        this.client = HttpClients.custom().setConnectionManager(new TimedLeaseManager(pool))
+                 .setDefaultRequestConfig(RequestConfig.custom()
+                         .setConnectionRequestTimeout(Timeout.ofMilliseconds(settings.acquireTimeoutMs()))
+                         .setResponseTimeout(Timeout.ofMilliseconds(settings.responseTimeoutMs())).build())
+@@ -72,6 +75,9 @@
+         var expired = new AtomicBoolean();
+         java.util.concurrent.ScheduledFuture<?> deadline = null;
+         ClassicHttpResponse response = null;
++        long sendStart = System.nanoTime();
++        long headersAt = 0;
++        WarmHttpTimings.begin(request.title());
+         active.add(post);
+         try {
+             if (closed.get()) return retry("HTTP_CLIENT_CLOSED");
+@@ -82,7 +88,10 @@
+                 expired.set(true);
+                 post.cancel();
+             }, settings.deadlineMs(), TimeUnit.MILLISECONDS);
++            long openStart = System.nanoTime();
+             response = client.executeOpen(null, post, null);
++            WarmHttpTimings.elapsed(CLIENT_TO_HEADERS, openStart);
++            headersAt = System.nanoTime();
+             int status = response.getCode();
+             if (status != 202) {
+                 post.cancel(); // Never drain an arbitrary error/redirect body or follow a Location.
+@@ -121,6 +130,9 @@
+             if (deadline != null) deadline.cancel(false);
+             active.remove(post);
+             admission.release();
++            if (headersAt != 0) WarmHttpTimings.elapsed(CLIENT_BODY_AND_CLOSE, headersAt);
++            WarmHttpTimings.elapsed(CLIENT_TOTAL, sendStart);
++            WarmHttpTimings.finish(CLIENT_TOTAL, CLIENT_BODY_AND_CLOSE);
+         }
+     }
+
+--- a/src/mockServer/java/dev/jinhyeon/notificationmock/MockPushEndpoint.java
++++ b/src/mockServer/java/dev/jinhyeon/notificationmock/MockPushEndpoint.java
+@@ -1,5 +1,7 @@
+ package dev.jinhyeon.notificationmock;
+
++import dev.jinhyeon.notificationlab.experiments.WarmHttpTimings;
++import static dev.jinhyeon.notificationlab.experiments.WarmHttpTimings.Stage.*;
+ import com.fasterxml.jackson.databind.ObjectMapper;
+ import com.fasterxml.jackson.databind.DeserializationFeature;
+ import jakarta.servlet.http.HttpServletRequest;
+@@ -63,6 +65,7 @@
+             return error(400, "MOCK_INVALID_REQUEST");
+         }
+         if (payload == null || !validator.validate(payload).isEmpty()) return error(400, "MOCK_INVALID_REQUEST");
++        WarmHttpTimings.begin(payload.title());
+         var keys = request.getHeaders("Idempotency-Key");
+         UUID key = null;
+         byte[] fingerprint = null;
+@@ -77,7 +80,9 @@
+         Reply reply = begin(key, fingerprint);
+         if (!reply.acquiredSlot()) return reply.response();
+         try {
++            long sleepStart = System.nanoTime();
+             Thread.sleep(settings.responseDelayMs());
++            WarmHttpTimings.elapsed(SERVER_DELAY, sleepStart);
+             return reply.response();
+         } catch (InterruptedException interrupted) {
+             Thread.currentThread().interrupt();
+@@ -88,12 +93,24 @@
+         }
+     }
+
+-    private synchronized Reply begin(UUID key, byte[] fingerprint) {
++    private Reply begin(UUID key, byte[] fingerprint) {
++        long requested = System.nanoTime();
++        synchronized (this) {
++            WarmHttpTimings.elapsed(SERVER_LOCK_WAIT, requested);
++            long entered = System.nanoTime();
++            try { return beginLocked(key, fingerprint); }
++            finally { WarmHttpTimings.elapsed(SERVER_LOCK_HELD, entered); }
++        }
++    }
++
++    private Reply beginLocked(UUID key, byte[] fingerprint) {
+         if (key != null) {
+             if (storageFailed) return storageUnavailable();
+             MockAcceptanceStore.Acceptance first;
+             try {
++                long lookupStart = System.nanoTime();
+                 first = acceptances.find(key);
++                WarmHttpTimings.elapsed(SERVER_LOOKUP, lookupStart);
+             } catch (SQLException failure) {
+                 return storageUnavailable();
+             }
+--- a/src/mockServer/java/dev/jinhyeon/notificationmock/MockAcceptanceStore.java
++++ b/src/mockServer/java/dev/jinhyeon/notificationmock/MockAcceptanceStore.java
+@@ -1,5 +1,7 @@
+ package dev.jinhyeon.notificationmock;
+
++import dev.jinhyeon.notificationlab.experiments.WarmHttpTimings;
++import static dev.jinhyeon.notificationlab.experiments.WarmHttpTimings.Stage.*;
+ import jakarta.annotation.PreDestroy;
+ import java.io.IOException;
+ import java.nio.file.Files;
+@@ -63,16 +65,20 @@
+     }
+
+     void save(UUID key, byte[] fingerprint, UUID providerId) throws SQLException {
++        long insertStart = System.nanoTime();
+         try (var insert = connection.prepareStatement("INSERT INTO mock_acceptance VALUES (?, ?, ?)")) {
+             insert.setObject(1, key);
+             insert.setBytes(2, fingerprint);
+             insert.setObject(3, providerId);
+             insert.executeUpdate();
+         }
++        WarmHttpTimings.elapsed(SERVER_INSERT, insertStart);
+         if (persistent) {
++            long syncStart = System.nanoTime();
+             try (var sync = connection.createStatement()) {
+                 sync.execute("CHECKPOINT SYNC");
+             }
++            WarmHttpTimings.elapsed(SERVER_CHECKPOINT, syncStart);
+         }
+         count++;
+     }
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -3,6 +3,8 @@
+ import com.fasterxml.jackson.databind.ObjectMapper;
+ import dev.jinhyeon.notificationlab.NotificationLabApplication;
+ import dev.jinhyeon.notificationlab.campaign.CampaignChunk;
++import dev.jinhyeon.notificationlab.experiments.WarmHttpTimings;
++import static dev.jinhyeon.notificationlab.experiments.WarmHttpTimings.Stage.*;
+ import dev.jinhyeon.notificationlab.campaign.CampaignRequest;
+ import dev.jinhyeon.notificationlab.campaign.CampaignService;
+ import dev.jinhyeon.notificationlab.config.TrafficRouting;
+@@ -84,6 +86,8 @@
+     private final List<Probe> probes = new ArrayList<>();
+     private final Map<String, Object> report = new LinkedHashMap<>();
+     private final boolean twoProcesses = Boolean.getBoolean("campaign.delivery.twoWorkerProcesses");
++    private static final int WARM_TARGETS = 2400;
++    private static final UUID WARM_ID = UUID.nameUUIDFromBytes("notification-lab-http-warm-v1".getBytes(StandardCharsets.UTF_8));
+     private String workerSlot;
+     private String quotaKey = "test:delivery-pilot:" + UUID.randomUUID();
+     private String mockUrl;
+@@ -100,6 +104,7 @@
+
+     @Test
+     void reconcilesHttpDeliveryAndComparesRealtimeLatencyDuringCampaignDrain() throws Exception {
++        assertThat(twoProcesses && Boolean.getBoolean("campaign.delivery.warmHttpTiming")).isTrue();
+         boolean load = Boolean.getBoolean("campaign.delivery.load");
+         boolean scaling = Boolean.getBoolean("campaign.delivery.scaling");
+         boolean fineTiming = Boolean.getBoolean("campaign.delivery.fineTiming");
+@@ -290,15 +295,6 @@
+                         }
+                         if (windowComparison) report.put("realtimeRelayConfiguration", relayConfiguration(realtime, 1));
+                         var jdbc = realtime.getBean(JdbcTemplate.class);
+-                        long baselineStart = System.nanoTime();
+-                        for (int i = 0; i < BASELINE_PROBES; i++) {
+-                            probe(http, realtime, "BASELINE");
+-                            Thread.sleep(200); // Sequential offered load: no unbounded/catch-up submission queue.
+-                        }
+-                        await().atMost(Duration.ofSeconds(30)).until(() -> accepted(jdbc, "REALTIME") == BASELINE_PROBES);
+-                        awaitOffsets(admin, realtime, BASELINE_PROBES);
+-                        report.put("baselineSeconds", seconds(baselineStart));
+-                        report.put("baselineLatencyMs", latency(jdbc, "title='BASELINE' AND traffic_class='REALTIME'", BASELINE_PROBES));
+                         long drainStart = System.nanoTime() + Duration.between(Instant.now(), scheduledAt).toNanos();
+                         if (apiRequestTiming != null) apiRequestTiming.markDrainStart(drainStart);
+                         if (twoProcesses) {
+@@ -566,6 +562,7 @@
+                     stages.put(stage, Map.of("count", timer.count(), "totalMs", timer.totalTime(TimeUnit.MILLISECONDS)));
+                 }
+                 state.put("stages", stages);
++                state.put("httpSamples", WarmHttpTimings.samples());
+                 return state;
+             });
+         }
+@@ -575,7 +572,7 @@
+             Audit audit, MockPushEndpoint mock, UUID campaignId, int targets, Instant scheduledAt, long drainStart,
+             Path output, CampaignDeliveryBounds bounds) throws Exception {
+         int perProcess = campaignConsumers;
+-        assertThat(perProcess).isIn(2, 3);
++        assertThat(perProcess).isEqualTo(2);
+         assertThat(campaignPartitions).isEqualTo(6);
+         assertThat(campaignRate).isEqualTo(1000);
+         assertThat(targets).isEqualTo(10_000);
+@@ -606,19 +603,60 @@
+             report.put("mysqlDurability", Map.of("campaign", durability(campaignJdbc), "realtime", durability(jdbc)));
+             assertThat(offsets(admin, campaign)).hasSize(12).allSatisfy(row -> assertThat(row.get("end")).isEqualTo(0L));
+             assertThat(Instant.now()).isBefore(scheduledAt.minusSeconds(1));
++            // All measured JVMs are already in their final group. Run a separate campaign through the normal batch and relay.
++            try (var batch = application("CAMPAIGN", false)) {
++                var service = batch.getBean(CampaignService.class);
++                var draft = service.create(new CampaignRequest("worker warmup", "WARMUP", "synthetic body", WARM_TARGETS),
++                        "fixed-warmup").campaign().campaignId();
++                assertThat(jdbc.update("UPDATE campaign SET campaign_id=? WHERE campaign_id=? AND status='DRAFT'",
++                        WARM_ID.toString(), draft.toString())).isEqualTo(1);
++                service.start(WARM_ID);
++                assertThat(batch.getBean(CampaignBatchService.class).execute(WARM_ID).getStatus()).isEqualTo(BatchStatus.COMPLETED);
++            }
++            await().atMost(Duration.ofSeconds(60)).until(() -> workers.completed() == WARM_TARGETS);
++            awaitOffsets(admin, campaign, WARM_TARGETS / CampaignChunk.SIZE);
++            assertThat(CampaignWorkerProcesses.ownership(admin, routing, perProcess)).isEqualTo(owner);
++            assertThat(audit.warmCount()).isEqualTo(WARM_TARGETS);
++            assertThat(accepted(jdbc, "CAMPAIGN")).isEqualTo(WARM_TARGETS);
++            verifyTargetMappings(campaignJdbc, WARM_ID, WARM_TARGETS);
+             var before = workers.snapshot();
+             report.put("workerBefore", before);
+-            for (var state : before.values()) {
+-                assertThat(state.required("completed").asLong()).isZero();
+-                assertThat(state.at("/quota/allowed").asLong(-1)).isZero();
+-            }
++            var warmPartitions = campaignTargetPartitions(SharedCpuSystem.KAFKA, routing.topic(), WARM_ID, WARM_TARGETS);
++            var warmed = new java.util.TreeMap<String, Long>();
++            for (var member : owner.requests().entrySet()) {
++                long delivered = Arrays.stream(warmPartitions).skip(1).filter(member.getValue()::contains).count();
++                assertThat(delivered).as("warm targets on " + member.getKey()).isPositive();
++                warmed.put(member.getKey(), delivered);
++            }
++            for (var entry : before.entrySet()) {
++                long expected = warmed.entrySet().stream().filter(e -> e.getKey().startsWith(entry.getKey() + "-"))
++                        .mapToLong(Map.Entry::getValue).sum();
++                assertThat(entry.getValue().required("completed").asLong()).isEqualTo(expected);
++                assertThat(entry.getValue().at("/quota/allowed").asLong(-1)).isEqualTo(expected);
++                assertThat(entry.getValue().required("httpSamples").size()).isZero();
++            }
++            report.put("warmTargetsByAssignedConsumer", warmed);
++            report.put("warmVerifiedMappings", WARM_TARGETS);
++            report.put("warmOffsetsBeforeBaseline", offsets(admin, campaign));
++            report.put("warmCompletedUtc", Instant.now().toString());
++            long baselineStart = System.nanoTime();
++            for (int i = 0; i < BASELINE_PROBES; i++) {
++                probe(http, realtime, "BASELINE");
++                Thread.sleep(200); // Sequential offered load: no unbounded/catch-up submission queue.
++            }
++            await().atMost(Duration.ofSeconds(30)).until(() -> accepted(jdbc, "REALTIME") == BASELINE_PROBES);
++            awaitOffsets(admin, realtime, BASELINE_PROBES);
++            report.put("baselineSeconds", seconds(baselineStart));
++            report.put("baselineLatencyMs", latency(jdbc, "title='BASELINE' AND traffic_class='REALTIME'", BASELINE_PROBES));
++            report.put("baselineCompletedUtc", Instant.now().toString());
++
+             report.put("realtimeQuotaBefore", quotaCounters(realtime));
+             assertThat(audit.summary().get("uniqueCampaign")).isZero();
+             assertThat(Instant.now()).isBefore(scheduledAt);
+             while (Instant.now().isBefore(scheduledAt)) Thread.sleep(5);
+             long nextSample = 0;
+             long done;
+-            while ((done = workers.completed()) < targets) {
++            while ((done = workers.completed() - WARM_TARGETS) < targets) {
+                 if (seconds(drainStart) > bounds.drainLimitSeconds()) throw new IllegalStateException("Two-process drain timed out");
+                 checkRunning(realtime, "realtime");
+                 probe(http, realtime, "MIXED");
+@@ -635,12 +673,15 @@
+             assertThat(mixed).isGreaterThanOrEqualTo(10);
+             report.put("mixedProbes", mixed);
+             await().atMost(Duration.ofSeconds(30)).until(() -> accepted(jdbc, "REALTIME") == probes.size());
+-            awaitOffsets(admin, campaign, campaignRecords);
++            awaitOffsets(admin, campaign, campaignRecords + WARM_TARGETS / CampaignChunk.SIZE);
+             awaitOffsets(admin, realtime, probes.size());
+             var afterOwner = CampaignWorkerProcesses.ownership(admin, routing, perProcess);
+             assertThat(afterOwner).isEqualTo(owner);
+             report.put("ownershipAfter", afterOwner);
+             var after = workers.snapshot();
++            var durations = new java.util.TreeMap<String, com.fasterxml.jackson.databind.JsonNode>();
++            after.forEach((name, state) -> durations.put(name, ((com.fasterxml.jackson.databind.node.ObjectNode) state).remove("httpSamples")));
++            report.put("campaignHttpTiming", WarmHttpTimings.summarize(durations));
+             report.put("workerAfter", after);
+             var targetPartitions = campaignTargetPartitions(SharedCpuSystem.KAFKA, routing.topic(), campaignId, targets);
+             for (var entry : after.entrySet()) {
+@@ -649,9 +690,11 @@
+                 long expected = Arrays.stream(targetPartitions).skip(1).filter(assigned::contains).count();
+                 var state = entry.getValue();
+                 assertThat(state.required("pid")).isEqualTo(before.get(entry.getKey()).required("pid"));
+-                assertThat(state.required("completed").asLong()).isEqualTo(expected).isPositive();
+-                assertThat(state.at("/quota/allowed").asLong(-1)).as("campaign permit count " + entry.getKey()).isEqualTo(expected);
+-                assertThat(state.at("/stages/worker.provider/count").asLong(-1)).isEqualTo(expected);
++                long cumulative = expected + before.get(entry.getKey()).required("completed").asLong();
++                assertThat(state.required("completed").asLong()).isEqualTo(cumulative);
++                assertThat(state.at("/quota/allowed").asLong(-1)).as("campaign permits " + entry.getKey()).isEqualTo(cumulative);
++                assertThat(state.at("/stages/worker.provider/count").asLong(-1)).isEqualTo(cumulative);
++                for (var series : durations.get(entry.getKey())) assertThat(series.size()).isEqualTo((int) expected);
+             }
+             report.put("mockAcceptanceElapsedMs", audit.milestones(scheduledAt));
+             report.put("campaignAcceptanceByPartition", audit.partitionMilestones(scheduledAt, targetPartitions));
+@@ -858,10 +901,14 @@
+
+     private void reconcile(JdbcTemplate realtime, JdbcTemplate campaign, int targets, int campaignRecords,
+                            Audit audit, MockPushEndpoint mock) {
+-        int total = targets + probes.size();
+-        assertThat(accepted(campaign, "CAMPAIGN")).isEqualTo(targets);
++        int allCampaign = targets + WARM_TARGETS;
++        int total = allCampaign + probes.size();
++        assertThat(accepted(campaign, "CAMPAIGN")).isEqualTo(allCampaign);
++        assertThat(campaign.queryForObject("SELECT COUNT(*) FROM delivery_attempt", Long.class)).isEqualTo(total);
++        assertThat(mock.stats().storedAcceptances()).isEqualTo(total);
++        assertThat(mock.stats().idempotencyReplays()).isZero();
+         assertThat(accepted(realtime, "REALTIME")).isEqualTo(probes.size());
+-        assertThat(campaign.queryForObject("SELECT COUNT(*) FROM campaign_target", Long.class)).isEqualTo(targets);
++        assertThat(campaign.queryForObject("SELECT COUNT(*) FROM campaign_target", Long.class)).isEqualTo(allCampaign);
+         assertThat(realtime.queryForObject("SELECT COUNT(*) FROM notification WHERE traffic_class='REALTIME'", Long.class))
+                 .isEqualTo(probes.size());
+         assertThat(realtime.queryForObject("""
+@@ -870,7 +917,7 @@
+                 WHERE n.traffic_class='REALTIME' AND a.attempt_no=1 AND a.outcome='PROVIDER_ACCEPTED'
+                 """, Long.class)).isEqualTo(probes.size());
+         assertThat(campaign.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE traffic_class='CAMPAIGN' AND status='PUBLISHED'", Long.class))
+-                .isEqualTo(campaignRecords);
++                .isEqualTo(campaignRecords + WARM_TARGETS / CampaignChunk.SIZE);
+         report.put("verifiedCampaignDbAccepted", targets);
+         report.put("verifiedRealtimeDbAccepted", probes.size());
+         await().atMost(Duration.ofSeconds(5)).until(() -> audit.count() == total);
+@@ -1242,11 +1289,17 @@
+                 for (var record : reader.poll(Duration.ofMillis(300))) {
+                     var value = mapper.readTree(record.value());
+                     assertThat(value.path("eventType").asText()).isEqualTo(CampaignChunk.EVENT_TYPE);
+-                    assertThat(value.path("campaignId").asText()).isEqualTo(campaignId.toString());
++                    assertThat(record.offset()).isEqualTo(offsets[record.partition()]++);
++                    String actualCampaign = value.path("campaignId").asText();
++                    if (!actualCampaign.equals(campaignId.toString())) {
++                        // Both cohorts use the same topic. The warm records were validated before baseline.
++                        assertThat(campaignId).isNotEqualTo(WARM_ID);
++                        assertThat(actualCampaign).isEqualTo(WARM_ID.toString());
++                        continue;
++                    }
+                     var chunk = new CampaignChunk(campaignId, value.path("firstOrdinal").asLong(),
+                             value.path("targetCount").asInt());
+                     assertThat(record.key()).isEqualTo(chunk.eventId().toString());
+-                    assertThat(record.offset()).isEqualTo(offsets[record.partition()]++);
+                     int start = Math.toIntExact(chunk.firstOrdinal());
+                     for (int ordinal = start; ordinal < start + chunk.targetCount(); ordinal++) {
+                         assertThat(ordinal).isLessThanOrEqualTo(targets);
+@@ -1278,6 +1331,8 @@
+         private final int targets;
+         private final int maxProbes;
+         private final BitSet campaignSeen;
++        private final BitSet warmSeen = new BitSet(WARM_TARGETS + 1);
++        synchronized int warmCount() { return warmSeen.cardinality(); }
+         private final BitSet realtimeSeen;
+         private final String[] realtimeIds;
+         private int invalid;
+@@ -1323,9 +1378,9 @@
+             realtimeIds = new String[maxProbes + 1];
+             campaignAcceptances = new Instant[targets + 1];
+         }
+-        synchronized int count() { return campaignSeen.cardinality() + realtimeSeen.cardinality() + duplicates + invalid; }
++        synchronized int count() { return warmCount() + campaignSeen.cardinality() + realtimeSeen.cardinality() + duplicates + invalid; }
+         synchronized Map<String, Integer> summary() {
+-            return Map.of("uniqueCampaign", campaignSeen.cardinality(), "uniqueRealtime", realtimeSeen.cardinality(),
++            return Map.of("uniqueWarm", warmCount(), "uniqueCampaign", campaignSeen.cardinality(), "uniqueRealtime", realtimeSeen.cardinality(),
+                     "duplicates", duplicates, "invalid", invalid);
+         }
+         synchronized void observe(byte[] body, int status) {
+@@ -1338,6 +1393,12 @@
+                 int ordinal = Integer.parseInt(recipient.substring(prefix.length()));
+                 if (ordinal < 1 || ordinal > (campaign ? targets : maxProbes)) { invalid++; return; }
+                 String id = value.path("notificationId").asText();
++                if (campaign && value.path("title").asText().equals("WARMUP")) {
++                    if (ordinal > WARM_TARGETS || !id.equals(CampaignTargetIds.of(WARM_ID, ordinal).notificationId().toString())) invalid++;
++                    else if (warmSeen.get(ordinal)) duplicates++;
++                    else warmSeen.set(ordinal);
++                    return;
++                }
+                 if (campaign && !id.equals(CampaignTargetIds.of(campaignId, ordinal).notificationId().toString())) { invalid++; return; }
+                 var seen = campaign ? campaignSeen : realtimeSeen;
+                 if (seen.get(ordinal)) duplicates++;
+@@ -1360,8 +1421,13 @@
+                 protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+                         throws ServletException, IOException {
+                     var cached = new ContentCachingRequestWrapper(request, 8192);
++                    long start = System.nanoTime();
+                     try { chain.doFilter(cached, response); }
+-                    finally { audit.observe(cached.getContentAsByteArray(), response.getStatus()); }
++                    finally {
++                        WarmHttpTimings.elapsed(SERVER_SERVLET, start);
++                        WarmHttpTimings.finish(SERVER_SERVLET, SERVER_DELAY);
++                        audit.observe(cached.getContentAsByteArray(), response.getStatus());
++                    }
+                 }
+             });
+             registration.addUrlPatterns("/pushes");
