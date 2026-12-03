@@ -1,0 +1,605 @@
+{
+  "order": [
+    "default-key-hash",
+    "ordinal-round-robin",
+    "ordinal-round-robin",
+    "default-key-hash"
+  ],
+  "setup": {
+    "cpuSet": "0-3",
+    "images": {
+      "mysql": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+      "kafka": "sha256:d6d91fc218402c6de180183ec7bab31599ecf316810a6e232ac880db00812900",
+      "redis": "sha256:ec4f171e9ff071bb2a1c936057d3be00206069b028b6c0d61df2477e1dd02c42",
+      "app": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0"
+    },
+    "quotas": {
+      "realtimeRate": 800,
+      "campaignRate": 1000,
+      "realtimeBurst": 80,
+      "campaignBurst": 20,
+      "totalBurst": 100,
+      "totalRate": 1800
+    },
+    "mysqlDurability": {
+      "realtime": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      },
+      "campaign": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      }
+    },
+    "commonFlags": [
+      "-Xms128m",
+      "-Xmx768m",
+      "-XX:ActiveProcessorCount=4",
+      "-Djunit.jupiter.execution.timeout.test.method.default=10m",
+      "-Dcampaign.delivery.load=false",
+      "-Dcampaign.delivery.targets=10000",
+      "-Dcampaign.delivery.partitionComparison=true",
+      "-Dcampaign.delivery.consumerComparison=true",
+      "-Dcampaign.delivery.resultCommitSize=5",
+      "-Dcampaign.delivery.apiTiming=true",
+      "-Dcampaign.delivery.campaignWorkerDbTiming=true",
+      "-Dcampaign.delivery.transientQuotaRecovery=true",
+      "-Dapp.worker.campaign-claim-batch-enabled=true",
+      "-Dapp.worker.campaign-attempt-multirow-enabled=true",
+      "-Dapp.worker.campaign-event-lookup-batch-enabled=false",
+      "-Dcampaign.delivery.mysqlCpuLimit=2",
+      "-Dcampaign.delivery.campaignRate=1000",
+      "-Dcampaign.delivery.warmHttpTiming=true",
+      "-Dcampaign.delivery.campaignConsumers=2",
+      "-Dcampaign.delivery.campaignPartitions=6",
+      "-Dcampaign.delivery.scheduleLeadSeconds=140",
+      "-Dcampaign.delivery.twoWorkerProcesses=true"
+    ]
+  },
+  "trials": [
+    {
+      "name": "01-4cpu-2x2-warm-http-default-key-hash",
+      "warmByConsumer": {
+        "campaign-a-0": 800,
+        "campaign-a-1": 800,
+        "campaign-b-0": 400,
+        "campaign-b-1": 400
+      },
+      "workers": {
+        "campaign-a": {
+          "warm": 1600,
+          "measured": 7400,
+          "measuredByConsumer": {
+            "campaign-a-0": 3400,
+            "campaign-a-1": 4000
+          },
+          "lastAcceptanceSeconds": 24.462730171
+        },
+        "campaign-b": {
+          "warm": 800,
+          "measured": 2600,
+          "measuredByConsumer": {
+            "campaign-b-0": 1200,
+            "campaign-b-1": 1400
+          },
+          "lastAcceptanceSeconds": 10.538555469999999
+        }
+      },
+      "warmCompletedUtc": "2026-12-03T08:11:40.475478720Z",
+      "baselineCompletedUtc": "2026-12-03T08:11:52.514139836Z",
+      "scheduledUtc": "2026-12-03T08:13:30Z",
+      "secondsAfterBaselineToSchedule": 97.485861,
+      "secondsToAcceptance": {
+        "first": 0.250478923,
+        "p95": 22.153769545,
+        "last": 24.462730171
+      },
+      "perSecond": 408.7851163830752,
+      "baselineCount": 50,
+      "mixedCount": 114,
+      "baselineApiP95Ms": 28.391708,
+      "mixedApiP95Ms": 25.268459,
+      "workerStageMsPerTarget": {
+        "worker.handler": 6.4958029738,
+        "worker.claim.initial": 0.6119195027,
+        "worker.claim.admitted": 1.08570474,
+        "worker.provider": 3.5821935279,
+        "worker.complete": 1.0420003762
+      },
+      "cpuBusyPercent": 55.797697368421055,
+      "maxActiveMock": 4,
+      "verified": {
+        "campaign": 10000,
+        "warm": 2400,
+        "realtime": 164,
+        "missing": 0,
+        "duplicates": 0,
+        "idempotencyReplays": 0,
+        "totalUniqueReceipts": 12564,
+        "retryDlqRecords": 0,
+        "endOffsetsMatched": 21,
+        "measuredChunkRoutes": 100,
+        "warmChunkRoutes": 24,
+        "warmTargetsByPartition": [
+          400,
+          400,
+          400,
+          400,
+          400,
+          400
+        ]
+      },
+      "junit": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "rawReportSha256": "e78b85de9dd0795d4975ed4c69c1d2cc30bbbbab66413221ab183dc94c244f0a",
+      "routing": "default-key-hash",
+      "actualRoundRobinEnabled": false,
+      "requestPartitionsByConsumer": {
+        "campaign-a-0": [
+          0,
+          1
+        ],
+        "campaign-a-1": [
+          2,
+          3
+        ],
+        "campaign-b-0": [
+          4
+        ],
+        "campaign-b-1": [
+          5
+        ]
+      },
+      "targetsByPartition": [
+        1500,
+        1900,
+        1900,
+        2100,
+        1200,
+        1400
+      ],
+      "lastWorkerGapSeconds": 13.924174701000002,
+      "startedUtc": "2026-12-03T08:10:58.582549+00:00",
+      "finishedUtc": "2026-12-03T08:13:58.027657+00:00",
+      "campaignHttpCallP95Ms": 7.778125
+    },
+    {
+      "name": "02-4cpu-2x2-warm-http-ordinal-round-robin",
+      "warmByConsumer": {
+        "campaign-a-0": 800,
+        "campaign-a-1": 800,
+        "campaign-b-0": 400,
+        "campaign-b-1": 400
+      },
+      "workers": {
+        "campaign-a": {
+          "warm": 1600,
+          "measured": 6800,
+          "measuredByConsumer": {
+            "campaign-a-0": 3400,
+            "campaign-a-1": 3400
+          },
+          "lastAcceptanceSeconds": 21.27045121
+        },
+        "campaign-b": {
+          "warm": 800,
+          "measured": 3200,
+          "measuredByConsumer": {
+            "campaign-b-0": 1600,
+            "campaign-b-1": 1600
+          },
+          "lastAcceptanceSeconds": 11.869605637000001
+        }
+      },
+      "warmCompletedUtc": "2026-12-03T08:14:40.004836720Z",
+      "baselineCompletedUtc": "2026-12-03T08:14:51.125324377Z",
+      "scheduledUtc": "2026-12-03T08:16:29Z",
+      "secondsAfterBaselineToSchedule": 97.874676,
+      "secondsToAcceptance": {
+        "first": 0.221690798,
+        "p95": 20.06211296,
+        "last": 21.27045121
+      },
+      "perSecond": 470.1357719811154,
+      "baselineCount": 50,
+      "mixedCount": 100,
+      "baselineApiP95Ms": 34.603209,
+      "mixedApiP95Ms": 20.071542,
+      "workerStageMsPerTarget": {
+        "worker.handler": 6.4917221942,
+        "worker.claim.initial": 0.5744155585,
+        "worker.claim.admitted": 1.0668389562,
+        "worker.provider": 3.6372655329000003,
+        "worker.complete": 1.0410067113
+      },
+      "cpuBusyPercent": 59.24114067533707,
+      "maxActiveMock": 4,
+      "verified": {
+        "campaign": 10000,
+        "warm": 2400,
+        "realtime": 150,
+        "missing": 0,
+        "duplicates": 0,
+        "idempotencyReplays": 0,
+        "totalUniqueReceipts": 12550,
+        "retryDlqRecords": 0,
+        "endOffsetsMatched": 21,
+        "measuredChunkRoutes": 100,
+        "warmChunkRoutes": 24,
+        "warmTargetsByPartition": [
+          400,
+          400,
+          400,
+          400,
+          400,
+          400
+        ]
+      },
+      "junit": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "rawReportSha256": "4c2948391dac5e71a374d41656c52aed3b968e6a03752143422182c4349324dc",
+      "routing": "ordinal-round-robin",
+      "actualRoundRobinEnabled": true,
+      "requestPartitionsByConsumer": {
+        "campaign-a-0": [
+          0,
+          1
+        ],
+        "campaign-a-1": [
+          2,
+          3
+        ],
+        "campaign-b-0": [
+          4
+        ],
+        "campaign-b-1": [
+          5
+        ]
+      },
+      "targetsByPartition": [
+        1700,
+        1700,
+        1700,
+        1700,
+        1600,
+        1600
+      ],
+      "lastWorkerGapSeconds": 9.400845573,
+      "startedUtc": "2026-12-03T08:13:59.022617+00:00",
+      "finishedUtc": "2026-12-03T08:16:53.391900+00:00",
+      "campaignHttpCallP95Ms": 7.699792
+    },
+    {
+      "name": "03-4cpu-2x2-warm-http-ordinal-round-robin",
+      "warmByConsumer": {
+        "campaign-a-0": 800,
+        "campaign-a-1": 800,
+        "campaign-b-0": 400,
+        "campaign-b-1": 400
+      },
+      "workers": {
+        "campaign-a": {
+          "warm": 1600,
+          "measured": 6800,
+          "measuredByConsumer": {
+            "campaign-a-0": 3400,
+            "campaign-a-1": 3400
+          },
+          "lastAcceptanceSeconds": 20.116078388000002
+        },
+        "campaign-b": {
+          "warm": 800,
+          "measured": 3200,
+          "measuredByConsumer": {
+            "campaign-b-0": 1600,
+            "campaign-b-1": 1600
+          },
+          "lastAcceptanceSeconds": 11.583732301
+        }
+      },
+      "warmCompletedUtc": "2026-12-03T08:17:33.773735258Z",
+      "baselineCompletedUtc": "2026-12-03T08:17:44.667923597Z",
+      "scheduledUtc": "2026-12-03T08:19:24Z",
+      "secondsAfterBaselineToSchedule": 99.332077,
+      "secondsToAcceptance": {
+        "first": 0.216958712,
+        "p95": 18.959610471,
+        "last": 20.116078388000002
+      },
+      "perSecond": 497.1147858503761,
+      "baselineCount": 50,
+      "mixedCount": 95,
+      "baselineApiP95Ms": 41.972125,
+      "mixedApiP95Ms": 27.901417000000002,
+      "workerStageMsPerTarget": {
+        "worker.handler": 6.2159002109,
+        "worker.claim.initial": 0.5641283208,
+        "worker.claim.admitted": 1.0138295151999999,
+        "worker.provider": 3.4866777915,
+        "worker.complete": 0.9739133361
+      },
+      "cpuBusyPercent": 60.45551245150795,
+      "maxActiveMock": 4,
+      "verified": {
+        "campaign": 10000,
+        "warm": 2400,
+        "realtime": 145,
+        "missing": 0,
+        "duplicates": 0,
+        "idempotencyReplays": 0,
+        "totalUniqueReceipts": 12545,
+        "retryDlqRecords": 0,
+        "endOffsetsMatched": 21,
+        "measuredChunkRoutes": 100,
+        "warmChunkRoutes": 24,
+        "warmTargetsByPartition": [
+          400,
+          400,
+          400,
+          400,
+          400,
+          400
+        ]
+      },
+      "junit": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "rawReportSha256": "2626ea208a34ab7134619ecc83fedd70ee405223178af5b016ff9ee9cfe4fc39",
+      "routing": "ordinal-round-robin",
+      "actualRoundRobinEnabled": true,
+      "requestPartitionsByConsumer": {
+        "campaign-a-0": [
+          0,
+          1
+        ],
+        "campaign-a-1": [
+          2,
+          3
+        ],
+        "campaign-b-0": [
+          4
+        ],
+        "campaign-b-1": [
+          5
+        ]
+      },
+      "targetsByPartition": [
+        1700,
+        1700,
+        1700,
+        1700,
+        1600,
+        1600
+      ],
+      "lastWorkerGapSeconds": 8.532346087000002,
+      "startedUtc": "2026-12-03T08:16:54.328890+00:00",
+      "finishedUtc": "2026-12-03T08:19:48.123099+00:00",
+      "campaignHttpCallP95Ms": 7.817916
+    },
+    {
+      "name": "04-4cpu-2x2-warm-http-default-key-hash",
+      "warmByConsumer": {
+        "campaign-a-0": 800,
+        "campaign-a-1": 800,
+        "campaign-b-0": 400,
+        "campaign-b-1": 400
+      },
+      "workers": {
+        "campaign-a": {
+          "warm": 1600,
+          "measured": 7400,
+          "measuredByConsumer": {
+            "campaign-a-0": 3400,
+            "campaign-a-1": 4000
+          },
+          "lastAcceptanceSeconds": 23.079595346999998
+        },
+        "campaign-b": {
+          "warm": 800,
+          "measured": 2600,
+          "measuredByConsumer": {
+            "campaign-b-0": 1200,
+            "campaign-b-1": 1400
+          },
+          "lastAcceptanceSeconds": 10.723050049
+        }
+      },
+      "warmCompletedUtc": "2026-12-03T08:20:30.451007257Z",
+      "baselineCompletedUtc": "2026-12-03T08:20:41.334646970Z",
+      "scheduledUtc": "2026-12-03T08:22:21Z",
+      "secondsAfterBaselineToSchedule": 99.665354,
+      "secondsToAcceptance": {
+        "first": 0.173751419,
+        "p95": 20.890689137000003,
+        "last": 23.079595346999998
+      },
+      "perSecond": 433.28315984967435,
+      "baselineCount": 50,
+      "mixedCount": 110,
+      "baselineApiP95Ms": 22.648667,
+      "mixedApiP95Ms": 18.011416999999998,
+      "workerStageMsPerTarget": {
+        "worker.handler": 6.219789403,
+        "worker.claim.initial": 0.5610594037,
+        "worker.claim.admitted": 1.0366431254,
+        "worker.provider": 3.4566807053999997,
+        "worker.complete": 0.9993005654
+      },
+      "cpuBusyPercent": 54.73295701259227,
+      "maxActiveMock": 4,
+      "verified": {
+        "campaign": 10000,
+        "warm": 2400,
+        "realtime": 160,
+        "missing": 0,
+        "duplicates": 0,
+        "idempotencyReplays": 0,
+        "totalUniqueReceipts": 12560,
+        "retryDlqRecords": 0,
+        "endOffsetsMatched": 21,
+        "measuredChunkRoutes": 100,
+        "warmChunkRoutes": 24,
+        "warmTargetsByPartition": [
+          400,
+          400,
+          400,
+          400,
+          400,
+          400
+        ]
+      },
+      "junit": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "rawReportSha256": "8b9f8daf4ca2d4da333f8aee3b43af4ed30a458215f4af1eacf22efd0ca0f2c9",
+      "routing": "default-key-hash",
+      "actualRoundRobinEnabled": false,
+      "requestPartitionsByConsumer": {
+        "campaign-a-0": [
+          0,
+          1
+        ],
+        "campaign-a-1": [
+          2,
+          3
+        ],
+        "campaign-b-0": [
+          4
+        ],
+        "campaign-b-1": [
+          5
+        ]
+      },
+      "targetsByPartition": [
+        1500,
+        1900,
+        1900,
+        2100,
+        1200,
+        1400
+      ],
+      "lastWorkerGapSeconds": 12.356545297999999,
+      "startedUtc": "2026-12-03T08:19:49.105322+00:00",
+      "finishedUtc": "2026-12-03T08:22:47.744016+00:00",
+      "campaignHttpCallP95Ms": 7.704084
+    }
+  ],
+  "pooled": {
+    "default-key-hash": {
+      "measured": 20000,
+      "warm": 4800,
+      "realtime": 324,
+      "rate": 420.67778094758535,
+      "baselineApiP95Ms": 24.904415999999998,
+      "mixedApiP95Ms": 22.416959,
+      "mixedCount": 224,
+      "pass100AndApi50": 2,
+      "passMillion20Pace": 0,
+      "meanStageMs": {
+        "CLIENT_TOTAL": 3.4941414883000004,
+        "CLIENT_LEASE": 0.0199956413,
+        "CLIENT_TO_HEADERS": 3.3552363347,
+        "CLIENT_BODY_AND_CLOSE": 0.1020631858,
+        "SERVER_SERVLET": 2.9313623813,
+        "SERVER_LOCK_WAIT": 0.42073502850000005,
+        "SERVER_LOCK_HELD": 1.1077576264,
+        "SERVER_LOOKUP": 0.037073992699999996,
+        "SERVER_INSERT": 0.2189369552,
+        "SERVER_CHECKPOINT": 0.84371473565,
+        "SERVER_DELAY": 1.1637208319
+      },
+      "meanLastWorkerGapSeconds": 13.1403599995,
+      "meanLastAcceptanceSeconds": 23.771162759
+    },
+    "ordinal-round-robin": {
+      "measured": 20000,
+      "warm": 4800,
+      "realtime": 295,
+      "rate": 483.2490231547826,
+      "baselineApiP95Ms": 34.603209,
+      "mixedApiP95Ms": 25.822542000000002,
+      "mixedCount": 195,
+      "pass100AndApi50": 2,
+      "passMillion20Pace": 0,
+      "meanStageMs": {
+        "CLIENT_TOTAL": 3.5395556043000003,
+        "CLIENT_LEASE": 0.0204243416,
+        "CLIENT_TO_HEADERS": 3.39885713195,
+        "CLIENT_BODY_AND_CLOSE": 0.10186369149999999,
+        "SERVER_SERVLET": 2.99654216715,
+        "SERVER_LOCK_WAIT": 0.498047147,
+        "SERVER_LOCK_HELD": 1.1028508161500001,
+        "SERVER_LOOKUP": 0.035319949399999995,
+        "SERVER_INSERT": 0.21475269584999995,
+        "SERVER_CHECKPOINT": 0.8449679508,
+        "SERVER_DELAY": 1.16882858155
+      },
+      "meanLastWorkerGapSeconds": 8.966595830000001,
+      "meanLastAcceptanceSeconds": 20.693264799
+    }
+  },
+  "ownershipIdenticalAcrossTrials": true,
+  "pooledDifference": {
+    "rateChangePercent": 14.873911825400965,
+    "meanWorkerGapSecondsChange": -4.173764169499998,
+    "mixedApiP95MsChange": 3.4055830000000036
+  },
+  "pairedDifferencesBalancedMinusDefault": {
+    "forward": {
+      "rateChangePercent": 15.008045337088083,
+      "lastSecondsChange": -3.1922789609999995,
+      "workerGapSecondsChange": -4.523329128000002,
+      "mixedApiP95MsChange": -5.196916999999999
+    },
+    "reverse": {
+      "rateChangePercent": 14.732080984372399,
+      "lastSecondsChange": -2.963516958999996,
+      "workerGapSecondsChange": -3.8241992109999963,
+      "mixedApiP95MsChange": 9.890000000000004
+    }
+  },
+  "environment": {
+    "images": {
+      "mysql": "mysql:8.4.8",
+      "kafka": "apache/kafka:4.0.2",
+      "redis": "redis:7.4.11-alpine",
+      "app": "eclipse-temurin:21-jre"
+    },
+    "imageIds": {
+      "mysql": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+      "kafka": "sha256:d6d91fc218402c6de180183ec7bab31599ecf316810a6e232ac880db00812900",
+      "redis": "sha256:ec4f171e9ff071bb2a1c936057d3be00206069b028b6c0d61df2477e1dd02c42",
+      "app": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0"
+    },
+    "docker": {
+      "vcpus": 10,
+      "memoryBytes": 8319438848,
+      "cgroup": "2",
+      "architecture": "aarch64"
+    }
+  },
+  "runtime": {
+    "lib": {
+      "files": 121,
+      "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+    },
+    "classes": {
+      "files": 354,
+      "sha256": "fe2aa19bcc21c6b90453673e8952113531355f10641d83ca6c91b74d90c23510"
+    }
+  }
+}

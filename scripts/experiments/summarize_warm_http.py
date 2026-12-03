@@ -22,7 +22,7 @@ def verify_offsets(rows, expected_records, partitions):
     assert sum(r["end"] for r in rows) == expected_records
 
 
-def audit(folder):
+def audit(folder, *, routing=None):
     raw, = folder.rglob("result.json")
     data = read(raw)
     launch, finish = read(folder / "launch.json"), read(folder / "finish.json")
@@ -35,7 +35,7 @@ def audit(folder):
     assert warm_at < baseline_at < due
     assert data["workerProcessesExitedCleanly"] and data["workerProcesses"] == 2
     assert data["consumersPerWorkerProcess"] == 2 and data["totalCampaignConsumers"] == 4
-    assert data["campaignPartitionRouting"] == "default-key-hash" and data["campaignProfile"] == "campaign-flexible"
+    assert data["campaignPartitionRouting"] == (routing or "default-key-hash") and data["campaignProfile"] == "campaign-flexible"
     assert data["requestedMaxCampaignSuccessesPerCommit"] == 5 and data["campaignRelayInstances"] == 1
     assert data["redisQuotaPolicy"]["campaignRate"] == 1000 and data["redisQuotaPolicy"]["realtimeRate"] == 800
     assert data["sharedCpuConfiguration"]["processAffinity"] == launch["cpuSet"] == "0-3"
@@ -117,7 +117,34 @@ def audit(folder):
                   junit=dict(passed=1, failed=0, skipped=0), rawReportSha256=hashlib.sha256(raw.read_bytes()).hexdigest())
     fixed = dict(flags=launch["flags"], cpuSet=launch["cpuSet"], images=launch["images"], quotas=data["redisQuotaPolicy"],
                  mysqlDurability=data["mysqlDurability"], targetsByPartition=targets_by_partition)
+    if routing is not None:
+        balanced = routing == "ordinal-round-robin"
+        assert data["campaignRoundRobinEnabled"] is balanced
+        assert data["verifiedMeasuredChunkRoutes"] == TARGETS // 100 and data["verifiedWarmChunkRoutes"] == WARM // 100
+        assert data["warmTargetsByPartition"] == [400] * 6
+        assert warm == {member: 400 * len(parts) for member, parts in owner.items()}
+        assert sorted(targets_by_partition) == list(range(6))
+        counts = [targets_by_partition[i] for i in range(6)]
+        if balanced:
+            assert counts == [1700, 1700, 1700, 1700, 1600, 1600]
+        last_by_worker = [worker["lastAcceptanceSeconds"] for worker in verified_workers.values()]
+        assert max(last_by_worker) == times["last"] and min(last_by_worker) >= times["first"]
+        result.update(routing=routing, actualRoundRobinEnabled=balanced, requestPartitionsByConsumer=owner,
+                      targetsByPartition=counts, lastWorkerGapSeconds=max(last_by_worker) - min(last_by_worker),
+                      startedUtc=launch["startedUtc"], finishedUtc=finish["finishedUtc"])
+        result["verified"].update(measuredChunkRoutes=data["verifiedMeasuredChunkRoutes"],
+                                  warmChunkRoutes=data["verifiedWarmChunkRoutes"], warmTargetsByPartition=data["warmTargetsByPartition"])
     return result, mixed, baseline, fixed
+
+
+def pool(trials, mixed, baseline):
+    count = len(trials) * TARGETS
+    rate = count / sum(row["secondsToAcceptance"]["last"] for row in trials)
+    return dict(measured=count, warm=WARM*len(trials), realtime=len(mixed)+len(baseline), rate=rate,
+                  baselineApiP95Ms=p95(baseline), mixedApiP95Ms=p95(mixed), mixedCount=len(mixed),
+                  pass100AndApi50=sum(r["perSecond"] > 100 and r["mixedApiP95Ms"] <= 50 for r in trials),
+                  passMillion20Pace=sum(r["secondsToAcceptance"]["last"] <= 12 for r in trials),
+                  meanStageMs={s:sum(r["httpTiming"][s]["count"] * r["httpTiming"][s]["meanMs"] for r in trials)/count for s in STAGES})
 
 
 def main():
@@ -138,13 +165,7 @@ def main():
         trials.append(trial)
         mixed.extend(latency)
         baseline.extend(idle_latency)
-    count = len(trials) * TARGETS
-    rate = count / sum(row["secondsToAcceptance"]["last"] for row in trials)
-    pooled = dict(measured=count, warm=WARM*len(trials), realtime=len(mixed)+len(baseline), rate=rate,
-                  baselineApiP95Ms=p95(baseline), mixedApiP95Ms=p95(mixed), mixedCount=len(mixed),
-                  pass100AndApi50=sum(r["perSecond"] > 100 and r["mixedApiP95Ms"] <= 50 for r in trials),
-                  passMillion20Pace=sum(r["secondsToAcceptance"]["last"] <= 12 for r in trials),
-                  meanStageMs={s:sum(r["httpTiming"][s]["count"] * r["httpTiming"][s]["meanMs"] for r in trials)/count for s in STAGES})
+    pooled = pool(trials, mixed, baseline)
     evidence = dict(environment=read(args.runs/"environment.json"), runtime=binary_manifest(args.runtime),
                     setup=fixed, trials=trials, pooled=pooled)
     args.output.write_text(json.dumps(evidence, indent=2, allow_nan=False) + "\n")

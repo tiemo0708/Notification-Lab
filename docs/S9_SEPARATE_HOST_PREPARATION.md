@@ -454,7 +454,7 @@ python3 scripts/experiments/summarize_campaign_processes.py "$REPORT_DIR" "$SUMM
 
 Apache HttpClient 5.5.2에서 `lease()`를 호출해 `LeaseRequest.get()`이 엔드포인트를 반환할 때까지를 풀 획득으로 측정했다. TCP 연결과 요청·응답 처리는 이후에 진행될 수 있다. 서버에서는 `MockPushEndpoint.begin`의 모니터 진입 대기와 보유 시간을 나누고, 보유 중 수행하는 기존 키 조회·INSERT·`CHECKPOINT SYNC`를 따로 쟀다. 파일 H2 2.3.232의 `WRITE_DELAY=0`과 건별 동기화를 유지했다. 설정된 1ms 응답 지연은 잠금 해제 후 적용된다. [Apache HttpClient 5.5.2의 연결 관리자](https://hc.apache.org/components/httpcomponents-client-5.5.x/5.5.2/httpclient5/apidocs/org/apache/hc/client5/http/io/HttpClientConnectionManager.html) · [H2의 CHECKPOINT SYNC](https://h2database.com/html/commands.html#checkpoint_sync)
 
-풀 획득은 HTTP 호출 전체 평균의 0.48%였다. Mock 잠금을 보유한 평균 1.010ms 중 파일 동기화가 0.761ms였고, 잠금 밖의 응답 지연은 평균 1.154ms였다. 두 회차 모두 워커 A가 7,400건, B가 2,600건을 처리했다. B의 마지막 수락 이후 A에서만 수락이 이어진 시간은 11.17초와 10.79초였다. 6개 요청 파티션을 네 컨슈머가 각각 2·2·1·1개씩 맡은 결과와 일치한다. 균등 옵션은 묶음을 파티션 사이에 분산하므로 컨슈머별 작업량과 마지막 수락 시각을 함께 확인해야 한다. 발송 표본 구간의 공유 4 vCPU 사용률은 54.2% / 54.5%였다. 계측을 끈 대조군과 동시 비교하지 않아 계측 오버헤드나 예열 자체의 속도 개선 폭은 추정하지 않았다. 다음 실험은 같은 예열·6파티션·4컨슈머에서 기본 키 배정과 기존 캠페인 묶음 균등 배정 옵션만 바꿔, 워커 간 마지막 수락 시각 차이와 실시간 API p95를 비교한다.
+풀 획득은 HTTP 호출 전체 평균의 0.48%였다. Mock 잠금을 보유한 평균 1.010ms 중 파일 동기화가 0.761ms였고, 잠금 밖의 응답 지연은 평균 1.154ms였다. 두 회차 모두 워커 A가 7,400건, B가 2,600건을 처리했다. B의 마지막 수락 이후 A에서만 수락이 이어진 시간은 11.17초와 10.79초였다. 6개 요청 파티션을 네 컨슈머가 각각 2·2·1·1개씩 맡은 결과와 일치한다. 균등 옵션은 묶음을 파티션 사이에 분산하므로 컨슈머별 작업량과 마지막 수락 시각을 함께 확인해야 한다. 발송 표본 구간의 공유 4 vCPU 사용률은 54.2% / 54.5%였다. 계측을 끈 대조군과 동시 비교하지 않아 계측 오버헤드나 예열 자체의 속도 개선 폭은 추정하지 않았다. 후속 실험에서 같은 예열 조건으로 두 배정 방식의 워커별 마지막 수락과 실시간 API를 비교했다. [실험 결과](#예열-후-6개-파티션에서-캠페인-묶음-배정-비교)
 
 ### 정합성과 재현
 
@@ -470,6 +470,42 @@ javac --release 21 -proc:none -cp "$RUNTIME/classes:$RUNTIME/lib/*" -d "$RUNTIME
   scripts/experiments/WarmHttpTimings.java scripts/experiments/TimedLeaseManager.java
 python3 scripts/run_shared_cpu_comparison.py "$RUNTIME" "$REPORT_DIR" "$SYNTHETIC_ID_FILE" --compare warm-http
 python3 scripts/experiments/summarize_warm_http.py "$REPORT_DIR" "$RUNTIME" "$SUMMARY_JSON"
+```
+
+## 예열 후 6개 파티션에서 캠페인 묶음 배정 비교
+
+2026-12-03 로컬 Linux에서 기본 키 해시와 기존 `app.async.relay.campaign-chunk-round-robin` 옵션을 기본 → 균등 → 균등 → 기본 순서로 비교했다. 회차당 미리 준비한 합성 알림 10,000건을 100건씩 묶어 발행했다. 앱·MySQL·Kafka·Redis가 CPU 0–3을 공유했고 MySQL 상한은 2 vCPU였다. 캠페인 요청 파티션 6개, 워커 JVM 2개, JVM당 컨슈머 2개, 캠페인 허가 1,000건/초, `campaign-flexible`, 선점·성공 결과 커밋 최대 5건을 고정했다. 실시간 API·실시간 워커·캠페인 Relay·HTTP Mock은 같은 조정 JVM에서 실행했다.
+
+각 회차는 비어 있는 DB·토픽·Mock 파일로 시작했다. 두 배정 방식에서 예열용 묶음이 파티션마다 정확히 4개씩 들어가는 합성 캠페인을 미리 골랐다. 본 실험은 직전 실험과 같은 별도 캠페인 키를 썼다. 워커가 예열 2,400건 처리를 완료한 뒤 실시간 API 기준 요청 50건을 보냈다. 실제 Kafka 레코드를 읽어 네 컨슈머의 예열 건수가 매회 800·800·400·400건인지 대조했다. 본 실험 도중에는 약 200ms 간격으로 실시간 API를 호출했다.
+
+| 회차 | 배정 | 첫 수락(초) | 95% 수락(초) | 마지막 수락(초) | 건/초 | 두 워커의 마지막 수락 차이(초) | 기준 API p95(ms) | 발송 중 API p95(ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 기본 키 해시 | 0.250 | 22.154 | 24.463 | 408.79 | 13.924 | 28.39 | 25.27 (114건) |
+| 2 | 균등 배정 | 0.222 | 20.062 | 21.270 | 470.14 | 9.401 | 34.60 | 20.07 (100건) |
+| 3 | 균등 배정 | 0.217 | 18.960 | 20.116 | 497.11 | 8.532 | 41.97 | 27.90 (95건) |
+| 4 | 기본 키 해시 | 0.174 | 20.891 | 23.080 | 433.28 | 12.357 | 22.65 | 18.01 (110건) |
+
+수락 시간은 예약 시각부터 고유 HTTP Mock 202 응답 처리까지다. 워커 간 차이는 각 JVM이 맡은 파티션에서 관측한 마지막 수락 시각의 차이다. 처리량은 조건별 20,000건을 두 회차의 마지막 수락 시간 합으로 나눴고, 실시간 API p95는 조건별 개별 요청을 모아 계산했다.
+
+| 배정 | 대상 수, 파티션 0–5 | 대상 수, 컨슈머 A0·A1·B0·B1 | 대상 수, 워커 A·B |
+| --- | --- | --- | --- |
+| 기본 키 해시 | 1,500 / 1,900 / 1,900 / 2,100 / 1,200 / 1,400 | 3,400 / 4,000 / 1,200 / 1,400 | 7,400 / 2,600 |
+| 균등 배정 | 1,700 / 1,700 / 1,700 / 1,700 / 1,600 / 1,600 | 3,400 / 3,400 / 1,600 / 1,600 | 6,800 / 3,200 |
+
+배정은 네 회차 모두 A0가 파티션 0·1, A1이 2·3, B0가 4, B1이 5를 맡았다. 기본 모드는 이벤트 키 해시로 파티션을 고른다. 균등 옵션에서는 Relay가 0부터 센 묶음 순번을 요청 파티션 수로 나눈 나머지를 명시한다. 두 방식 모두 이벤트 키를 유지한다. 실제 Relay의 설정값을 확인하고 Kafka에 저장된 본 실험 묶음 100개와 예열 묶음 24개의 키·파티션을 회차마다 검증했다. [OutboxRelay](../src/main/java/dev/jinhyeon/notificationlab/outbox/OutboxRelay.java) · [Apache Kafka 3.9 프로듀서의 키 기반 파티션 선택](https://kafka.apache.org/39/configuration/producer-configs/#producerconfigs_partitioner.class)
+
+균등 배정에서 합산 처리량은 420.68→483.25건/초(+14.87%), 마지막 수락까지 걸린 평균 시간은 23.771→20.693초, 워커 간 시간 차이는 13.140→8.967초였다. 실시간 API p95는 발송 중 22.42ms(224건)와 25.82ms(195건), 기준 구간은 24.90ms와 34.60ms였다. 초당 100건 초과와 발송 중 API p95 50ms 이하를 함께 충족한 회차는 기본 2/2회, 균등 2/2회였다.
+
+균등 배정의 처리량 증가는 앞의 두 회차(1→2)에서 +15.01%, 뒤의 두 회차(4와 3을 비교)에서 +14.73%였다. 요청 컨슈머 네 개가 파티션을 2·2·1·1개씩 맡으므로 파티션별 묶음 수를 맞춘 뒤에도 두 워커의 처리 건수는 6,800건과 3,200건으로 갈렸다. 두 실행 순서에서 마지막 수락이 모두 빨라졌다. 발송 중 API p95의 균등−기본 차이는 앞 비교에서 −5.20ms, 뒤 비교에서 +9.89ms였다. 조건당 두 회차의 자료로는 실시간 지연 변화의 방향을 확정하기 어렵다. 평균 833.33건/초가 필요한 100만 건·20분의 속도에 해당하는 1만 건·12초를 충족한 회차는 0/4회였다. 다음은 균등 배정·컨슈머 4개를 고정하고 새 로컬 요청 토픽의 파티션을 6개와 4개로 비교한다. 컨슈머가 하나씩 맡을 때의 마지막 수락 시간과 실시간 API p95를 검증한다.
+
+본 캠페인 40,000건·예열 9,600건·실시간 619건의 대상 또는 요청 ID를 DB 성공·첫 시도·고유 Mock 수락과 대조했다. 누락, 중복 수락, 멱등 재응답, 재시도·DLQ 레코드는 각각 0건이었다. 매회 21개 파티션의 최종 lag가 0이었고 전체 시도 행 수가 기대 건수와 일치했다. 새 부하 파일럿 4회 모두 통과했고 실패·건너뜀은 0회였다. 기본 Gradle 테스트는 `UP-TO-DATE`였고 기존 XML 기준 461개 통과, 실패·오류·건너뜀 0개였다.
+
+[이전 예열 실험](#예열한-두-워커에서-http-연결과-mock-수락-시간)의 소스·런타임 사본에 [배정 검증 패치](experiments/s9-scheduled-campaign-warm-routing.patch)를 적용해 파일럿만 컴파일했다. 두 조건의 앱·의존성·계측 바이너리가 같다. [배정별 수치와 런타임·원 보고서 체크섬](experiments/s9-local-warm-campaign-routing-10k-2026-12-03.json)
+
+```sh
+javac --release 21 -proc:none -cp "$RUNTIME/classes:$RUNTIME/lib/*" -d "$RUNTIME/classes" "$PILOT_SOURCE"
+python3 scripts/run_shared_cpu_comparison.py "$RUNTIME" "$REPORT_DIR" "$SYNTHETIC_ID_FILE" --compare warm-routing
+python3 scripts/experiments/summarize_warm_routing.py "$REPORT_DIR" "$RUNTIME" "$SUMMARY_JSON"
 ```
 
 ## AWS가 필요한가

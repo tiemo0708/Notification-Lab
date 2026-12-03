@@ -1,0 +1,54 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -87,7 +87,7 @@
+     private final Map<String, Object> report = new LinkedHashMap<>();
+     private final boolean twoProcesses = Boolean.getBoolean("campaign.delivery.twoWorkerProcesses");
+     private static final int WARM_TARGETS = 2400;
+-    private static final UUID WARM_ID = UUID.nameUUIDFromBytes("notification-lab-http-warm-v1".getBytes(StandardCharsets.UTF_8));
++    private static final UUID WARM_ID = UUID.nameUUIDFromBytes("notification-lab-routing-warm-v1-35".getBytes(StandardCharsets.UTF_8));
+     private String workerSlot;
+     private String quotaKey = "test:delivery-pilot:" + UUID.randomUUID();
+     private String mockUrl;
+@@ -595,6 +595,9 @@
+             var listener = campaign.getBean(KafkaListenerEndpointRegistry.class).getListenerContainer("notification-worker");
+             assertThat(listener.isRunning()).isFalse();
+             assertThat(campaign.getBeansOfType(dev.jinhyeon.notificationlab.outbox.OutboxRelay.class)).hasSize(1);
++            boolean roundRobin = campaign.getBean(dev.jinhyeon.notificationlab.config.RelayProperties.class).campaignChunkRoundRobin();
++            assertThat(roundRobin).isEqualTo(Boolean.getBoolean("campaign.delivery.balancedPartitionRouting"));
++            report.put("campaignRoundRobinEnabled", roundRobin);
+             var owner = CampaignWorkerProcesses.awaitOwnership(admin, routing, perProcess);
+             report.put("ownershipBefore", owner);
+             var campaignJdbc = campaign.getBean(JdbcTemplate.class);
+@@ -622,6 +625,11 @@
+             var before = workers.snapshot();
+             report.put("workerBefore", before);
+             var warmPartitions = campaignTargetPartitions(SharedCpuSystem.KAFKA, routing.topic(), WARM_ID, WARM_TARGETS);
++            // The fixed warm fixture puts four chunks on each partition under both routing policies.
++            var warmCounts = IntStream.range(0, campaignPartitions)
++                    .mapToLong(p -> Arrays.stream(warmPartitions).skip(1).filter(actual -> actual == p).count()).boxed().toList();
++            assertThat(warmCounts).hasSize(6).containsOnly(400L);
++            report.put("warmTargetsByPartition", warmCounts);
+             var warmed = new java.util.TreeMap<String, Long>();
+             for (var member : owner.requests().entrySet()) {
+                 long delivered = Arrays.stream(warmPartitions).skip(1).filter(member.getValue()::contains).count();
+@@ -1300,6 +1308,12 @@
+                     var chunk = new CampaignChunk(campaignId, value.path("firstOrdinal").asLong(),
+                             value.path("targetCount").asInt());
+                     assertThat(record.key()).isEqualTo(chunk.eventId().toString());
++                    int index = Math.toIntExact((chunk.firstOrdinal() - 1) / CampaignChunk.SIZE);
++                    byte[] key = record.key().getBytes(StandardCharsets.UTF_8);
++                    int expected = Boolean.getBoolean("campaign.delivery.balancedPartitionRouting")
++                            ? index % campaignPartitions
++                            : org.apache.kafka.common.utils.Utils.toPositive(org.apache.kafka.common.utils.Utils.murmur2(key)) % campaignPartitions;
++                    assertThat(record.partition()).as("partition of chunk %s", index).isEqualTo(expected);
+                     int start = Math.toIntExact(chunk.firstOrdinal());
+                     for (int ordinal = start; ordinal < start + chunk.targetCount(); ordinal++) {
+                         assertThat(ordinal).isLessThanOrEqualTo(targets);
+@@ -1311,6 +1325,7 @@
+             }
+         }
+         assertThat(seenRecords).isEqualTo(expectedRecords);
++        report.put(campaignId.equals(WARM_ID) ? "verifiedWarmChunkRoutes" : "verifiedMeasuredChunkRoutes", seenRecords);
+         assertThat(Arrays.stream(targetPartitions).skip(1).allMatch(partition -> partition >= 0)).isTrue();
+         return targetPartitions;
+     }
