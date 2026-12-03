@@ -8,7 +8,7 @@ from .summarize_campaign_processes import binary_manifest, read
 from .verify_campaign_response_retry import topic_counts
 
 
-def reconcile(evidence, measured, warm, realtime):
+def reconcile(evidence, measured, warm, realtime, *, request_partitions=6):
     cohorts = dict(measured=measured, warm=warm, realtime=realtime)
     total = sum(cohorts.values())
     db, events, mock = (evidence[k] for k in ("deliveries", "events", "mockStats"))
@@ -32,7 +32,7 @@ def reconcile(evidence, measured, warm, realtime):
         retry_keys.update((*key, generation) for generation in range(1, target["generation"] + 1))
     assert db["attempts"] == attempts
 
-    campaign = topic_counts(evidence["campaignOffsets"], "campaign", 6)
+    campaign = topic_counts(evidence["campaignOffsets"], "campaign", request_partitions)
     live = topic_counts(evidence["realtimeOffsets"], "realtime", 3)
     expected_topics = {"partition-pilot." + kind + suffix: count for suffix, counts in ((".campaign", campaign), ("", live))
                        for kind, count in counts.items()}
@@ -86,7 +86,12 @@ def summarize(case, runtime):
     assert report["delayedResponseAdviceCount"] == 0 and evidence["mockConfiguration"] == dict(mode="SUCCESS", delayMs=1, delayedResponses=0)
     assert "-Dcampaign.delivery.observeUnforced=true" in launch["flags"]
     assert all("campaign.delivery.delayOneReply" not in flag for flag in launch["flags"])
-    assert report["partitionTopicPreparation"]["allInitialEndOffsetsZero"] and report["campaignRequestPartitions"] == 6
+    request_partitions = report["campaignRequestPartitions"]
+    assert request_partitions in (4, 6)
+    prefix = "-Dcampaign.delivery.campaignPartitions="
+    assert [flag for flag in launch["flags"] if flag.startswith(prefix)] == [f"{prefix}{request_partitions}"]
+    preparation = report["partitionTopicPreparation"]
+    assert preparation["allInitialEndOffsetsZero"] and preparation["totalTopicPartitions"] == request_partitions + 5 * 3
     assert report["campaignRoundRobinEnabled"] and report["campaignPartitionRouting"] == "ordinal-round-robin"
     assert report["campaignProfile"] == "campaign-flexible" and launch["campaignRate"] == report["redisQuotaPolicy"]["campaignRate"] == 1000
     assert report["requestedMaxCampaignSuccessesPerCommit"] == 5 and report["workerProcesses"] == report["consumersPerWorkerProcess"] == 2
@@ -98,7 +103,7 @@ def summarize(case, runtime):
     assert all(cpu[role]["effectiveCpuList"] == cpu["processAffinity"] for role in ("app", "mysql", "kafka", "redis"))
     measured, warm, realtime = report["verifiedTargetMappings"], report["warmVerifiedMappings"], report["verifiedRealtimeMappings"]
     assert measured == report["targets"] == 10000 and warm == 2400 and realtime == report["mixedProbes"] + 50
-    campaign, live = reconcile(evidence, measured, warm, realtime)
+    campaign, live = reconcile(evidence, measured, warm, realtime, request_partitions=request_partitions)
     workers = evidence["workers"]
     assert set(workers) == {"campaign-a", "campaign-b"} and sum(row["completed"] for row in workers.values()) == measured + warm
     work_by_process = {}
@@ -111,9 +116,9 @@ def summarize(case, runtime):
         work_by_process[name] = dict(requestPartitions=partitions,
                                      completed=row["completed"] - prior["completed"],
                                      providerCalls=row["stages"]["worker.provider"]["count"] - prior["stages"]["worker.provider"]["count"])
-    assert sorted(p for row in work_by_process.values() for p in row["requestPartitions"]) == list(range(6))
+    assert sorted(p for row in work_by_process.values() for p in row["requestPartitions"]) == list(range(request_partitions))
     assert sum(row["completed"] for row in work_by_process.values()) == measured
-    before = topic_counts(report["warmOffsetsBeforeBaseline"], "campaign", 6)
+    before = topic_counts(report["warmOffsetsBeforeBaseline"], "campaign", request_partitions)
     assert before["requested"] >= 24 and all(before[k] <= campaign[k] for k in before)
     ms = evidence["acceptanceMillis"]
     assert ms["p95Target"] == 9500 and 0 < ms["first"] <= ms["p95"] <= ms["last"]
@@ -128,7 +133,7 @@ def summarize(case, runtime):
     return dict(scope="Local Linux scheduled campaign without an injected timeout, one trial",
                 startedUtc=launch["startedUtc"], finishedUtc=finish["finishedUtc"], images=read(case.parent / "environment.json")["images"],
                 runtime=binary_manifest(runtime), cpuSet=launch["cpuSet"], mysqlCpuMax=cpu["mysql"]["cpuMax"],
-                workerProcesses=2, consumers=4, campaignRequestPartitions=6, routing=report["campaignPartitionRouting"],
+                workerProcesses=2, consumers=4, campaignRequestPartitions=request_partitions, routing=report["campaignPartitionRouting"],
                 measuredWorkByProcess=work_by_process, campaignRate=launch["campaignRate"], profile=report["campaignProfile"], mockConfiguration=evidence["mockConfiguration"],
                 measured=measured, warm=warm, realtime=realtime, warmCampaignOffsets=before,
                 campaignOffsets=campaign, realtimeOffsets=live, partitionOffsets=evidence["campaignOffsets"] + evidence["realtimeOffsets"],

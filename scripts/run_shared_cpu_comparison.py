@@ -233,10 +233,14 @@ def main():
     parser.add_argument("--four-cpus", default="0-3")
     parser.add_argument("--compare", choices=["shared-cpus", "campaign-rate", "campaign-processes", "warm-http", "warm-routing", "warm-partitions", "response-retry", "unforced-retry"], default="shared-cpus",
                         help="compare CPUs, permits, consumers, routing or partitions, time warm HTTP, or reconcile deliveries with or without a delayed response")
+    parser.add_argument("--request-partitions", type=int, choices=(4, 6),
+                        help="campaign request partitions for unforced-retry (default: 6)")
     parser.add_argument("--campaign-rates", type=int, nargs=2, choices=(200, 400, 1000),
                         metavar=("FIRST", "SECOND"),
                         help="campaign permits per second, tested in FIRST/SECOND/SECOND/FIRST order (default 200 400)")
     args = parser.parse_args()
+    if args.request_partitions is not None and args.compare != "unforced-retry":
+        parser.error("--request-partitions requires --compare unforced-retry")
     if args.campaign_rates and args.compare != "campaign-rate":
         parser.error("--campaign-rates requires --compare campaign-rate")
     if args.campaign_rates and args.campaign_rates[0] == args.campaign_rates[1]:
@@ -269,7 +273,8 @@ def main():
                docker=json.loads(output("info", "--format", '{"vcpus":{{.NCPU}},"memoryBytes":{{.MemTotal}},"cgroup":"{{.CgroupVersion}}","architecture":"{{.Architecture}}"}'))))
     if args.compare in ("response-retry", "unforced-retry"):
         run_case(args.output, runtime, campaign_id, 1, args.four_cpus, images, campaign_rate=1000,
-                 consumers_per_process=2, warm_http=True, routing="ordinal-round-robin", request_partitions=6,
+                 consumers_per_process=2, warm_http=True, routing="ordinal-round-robin",
+                 request_partitions=args.request_partitions or 6,
                  delayed_response=args.compare == "response-retry", observe_unforced=args.compare == "unforced-retry")
         return
     if args.compare == "warm-partitions":
