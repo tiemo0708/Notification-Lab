@@ -14,6 +14,7 @@ CampaignRetryEvidence.java and DelayedCampaignResponse.java. For unforced-retry,
 s9-scheduled-campaign-unforced-retry.patch and compile UnforcedCampaignEvidence.java.
 For --guarded-result-update, use the result-SQL tracing runtime and apply
 s9-scheduled-campaign-guarded-result-update.patch to its WorkerStore and DeliveryTiming sources.
+For --http-cpu-window, add CampaignCpuWindow.java and s9-scheduled-campaign-http-cpu-window.patch.
 All images must be cached.
 """
 import argparse
@@ -92,11 +93,13 @@ class FailedPartitionTrial(RuntimeError):
 
 def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=200, compare_rate=False,
              consumers_per_process=None, warm_http=False, routing=None, request_partitions=None,
-             delayed_response=False, observe_unforced=False, guarded_result_update=None):
+             delayed_response=False, observe_unforced=False, guarded_result_update=None, http_cpu_window=False):
     label_suffix = f"-{campaign_rate}qps" if compare_rate else ""
     flags = [*FLAGS, f"-Dcampaign.delivery.campaignRate={campaign_rate}"]
     if guarded_result_update is not None:
         flags.append(f"-Dapp.worker.campaign-guarded-result-update-enabled={guarded_result_update}")
+    if http_cpu_window:
+        flags.append("-Dcampaign.delivery.httpCpuWindow=true")
     if consumers_per_process is not None:
         label_suffix = f"-2x{consumers_per_process}"
         replacements = {"campaign.delivery.campaignConsumers": consumers_per_process,
@@ -245,7 +248,11 @@ def main():
                         help="campaign permits per second, tested in FIRST/SECOND/SECOND/FIRST order (default 200 400)")
     parser.add_argument("--guarded-result-update", choices=("false", "true"),
                         help="Campaign success ownership check in the unforced result-SQL experiment")
+    parser.add_argument("--http-cpu-window", action="store_true",
+                        help="Save campaign HTTP durations and app/MySQL CPU counters during unforced-retry")
     args = parser.parse_args()
+    if args.http_cpu_window and args.compare != "unforced-retry":
+        parser.error("--http-cpu-window requires --compare unforced-retry")
     if args.guarded_result_update is not None and args.compare != "unforced-retry":
         parser.error("--guarded-result-update is supported with --compare unforced-retry")
     if args.request_partitions is not None and args.compare != "unforced-retry":
@@ -273,6 +280,8 @@ def main():
             runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/UnforcedCampaignEvidence.class").is_file():
         parser.error("The unforced campaign observation overlay is required")
     campaign_id = str(uuid.UUID(args.synthetic_campaign_id_file.read_text().strip()))
+    if args.http_cpu_window and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignCpuWindow.class").is_file():
+        parser.error("The HTTP and CPU timing overlay is required")
     small, large = cpu_ids(args.two_cpus), cpu_ids(args.four_cpus)
     if len(small) != 2 or len(large) != 4 or not small < large:
         parser.error("Use nested CPU lists with 2 and 4 CPUs")
@@ -285,7 +294,7 @@ def main():
                  consumers_per_process=2, warm_http=True, routing="ordinal-round-robin",
                  request_partitions=args.request_partitions or 6,
                  delayed_response=args.compare == "response-retry", observe_unforced=args.compare == "unforced-retry",
-                 guarded_result_update=args.guarded_result_update)
+                 guarded_result_update=args.guarded_result_update, http_cpu_window=args.http_cpu_window)
         return
     if args.compare == "warm-partitions":
         failures = []

@@ -1,0 +1,1181 @@
+{
+  "conditions": {
+    "flags": [
+      "-Xms128m",
+      "-Xmx768m",
+      "-XX:ActiveProcessorCount=4",
+      "-Djunit.jupiter.execution.timeout.test.method.default=10m",
+      "-Dcampaign.delivery.load=false",
+      "-Dcampaign.delivery.targets=10000",
+      "-Dcampaign.delivery.partitionComparison=true",
+      "-Dcampaign.delivery.consumerComparison=true",
+      "-Dcampaign.delivery.resultCommitSize=5",
+      "-Dcampaign.delivery.apiTiming=true",
+      "-Dcampaign.delivery.campaignWorkerDbTiming=true",
+      "-Dcampaign.delivery.transientQuotaRecovery=true",
+      "-Dapp.worker.campaign-claim-batch-enabled=true",
+      "-Dapp.worker.campaign-attempt-multirow-enabled=true",
+      "-Dapp.worker.campaign-event-lookup-batch-enabled=false",
+      "-Dcampaign.delivery.mysqlCpuLimit=2",
+      "-Dcampaign.delivery.campaignRate=1000",
+      "-Dapp.worker.campaign-guarded-result-update-enabled=false",
+      "-Dcampaign.delivery.httpCpuWindow=true",
+      "-Dcampaign.delivery.warmHttpTiming=true",
+      "-Dcampaign.delivery.campaignConsumers=2",
+      "-Dcampaign.delivery.campaignPartitions=4",
+      "-Dcampaign.delivery.scheduleLeadSeconds=140",
+      "-Dcampaign.delivery.balancedPartitionRouting=true",
+      "-Dcampaign.delivery.twoWorkerProcesses=true",
+      "-Dcampaign.delivery.observeUnforced=true"
+    ],
+    "environment": {
+      "images": {
+        "mysql": "mysql:8.4.8",
+        "kafka": "apache/kafka:4.0.2",
+        "redis": "redis:7.4.11-alpine",
+        "app": "eclipse-temurin:21-jre"
+      },
+      "imageIds": {
+        "mysql": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+        "kafka": "sha256:d6d91fc218402c6de180183ec7bab31599ecf316810a6e232ac880db00812900",
+        "redis": "sha256:ec4f171e9ff071bb2a1c936057d3be00206069b028b6c0d61df2477e1dd02c42",
+        "app": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0"
+      },
+      "docker": {
+        "vcpus": 10,
+        "memoryBytes": 8319438848,
+        "cgroup": "2",
+        "architecture": "aarch64"
+      }
+    },
+    "runtime": {
+      "lib": {
+        "files": 121,
+        "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+      },
+      "classes": {
+        "files": 369,
+        "sha256": "d5f22cc16d82db820b280640c225ec7c93b5a3df3b9b0e2ce3f90f00bfcbff8e"
+      }
+    },
+    "sharedCpu": {
+      "app": {
+        "memoryMax": "2147483648",
+        "cpuMax": "max 100000",
+        "effectiveCpuList": "0-3"
+      },
+      "mysql": {
+        "memoryMax": "2147483648",
+        "cpuMax": "200000 100000",
+        "effectiveCpuList": "0-3"
+      },
+      "kafka": {
+        "memoryMax": "1073741824",
+        "cpuMax": "100000 100000",
+        "effectiveCpuList": "0-3"
+      },
+      "redis": {
+        "memoryMax": "268435456",
+        "cpuMax": "100000 100000",
+        "effectiveCpuList": "0-3"
+      },
+      "processAffinity": "0-3",
+      "online": "0-9",
+      "threadSiblings": {
+        "0": "0",
+        "1": "1",
+        "2": "2",
+        "3": "3"
+      }
+    },
+    "mysqlDurability": {
+      "campaign": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      },
+      "realtime": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      }
+    },
+    "databaseLayout": "SHARED_INSTANCE",
+    "profile": "campaign-flexible",
+    "routing": "ordinal-round-robin",
+    "mock": {
+      "delayedResponses": 0,
+      "mode": "SUCCESS",
+      "delayMs": 1
+    }
+  },
+  "trials": [
+    {
+      "run": "01",
+      "startedUtc": "2026-12-04T08:21:50.552158+00:00",
+      "acceptanceMs": {
+        "first": 203.470877,
+        "p95": 35238.297213,
+        "last": 35955.50188
+      },
+      "acceptedPerSecond": 278.12155239480694,
+      "mixedRealtimeApi": {
+        "p99": 1016.183584,
+        "p50": 13.19925,
+        "count": 128,
+        "p95": 259.571625,
+        "max": 1496.2050840000002
+      },
+      "http": {
+        "CLIENT_BODY_AND_CLOSE": {
+          "count": 10000,
+          "meanMs": 0.3418085615,
+          "p50Ms": 0.093458,
+          "p95Ms": 0.584042,
+          "p99Ms": 2.54325,
+          "maxMs": 516.269375
+        },
+        "CLIENT_LEASE": {
+          "count": 10000,
+          "meanMs": 0.1131735215,
+          "p50Ms": 0.018291,
+          "p95Ms": 0.071792,
+          "p99Ms": 0.251916,
+          "maxMs": 732.247292
+        },
+        "CLIENT_TOTAL": {
+          "count": 10000,
+          "meanMs": 6.8927638212,
+          "p50Ms": 3.743,
+          "p95Ms": 14.198709,
+          "p99Ms": 48.235125,
+          "maxMs": 1432.994168
+        },
+        "CLIENT_TO_HEADERS": {
+          "count": 10000,
+          "meanMs": 6.418223923499999,
+          "p50Ms": 3.529667,
+          "p95Ms": 13.518625,
+          "p99Ms": 47.200708,
+          "maxMs": 1388.5865
+        },
+        "SERVER_CHECKPOINT": {
+          "count": 10000,
+          "meanMs": 1.5795800244,
+          "p50Ms": 0.867792,
+          "p95Ms": 3.927542,
+          "p99Ms": 10.576,
+          "maxMs": 210.162375
+        },
+        "SERVER_DELAY": {
+          "count": 10000,
+          "meanMs": 1.2056523296000001,
+          "p50Ms": 1.092666,
+          "p95Ms": 1.460292,
+          "p99Ms": 3.112,
+          "maxMs": 45.924166
+        },
+        "SERVER_INSERT": {
+          "count": 10000,
+          "meanMs": 0.583557533,
+          "p50Ms": 0.162166,
+          "p95Ms": 0.963375,
+          "p99Ms": 4.235333,
+          "maxMs": 947.365084
+        },
+        "SERVER_LOCK_HELD": {
+          "count": 10000,
+          "meanMs": 2.3717540422,
+          "p50Ms": 1.109916,
+          "p95Ms": 5.096333,
+          "p99Ms": 17.170667,
+          "maxMs": 994.443126
+        },
+        "SERVER_LOCK_WAIT": {
+          "count": 10000,
+          "meanMs": 1.2769362335,
+          "p50Ms": 0.166584,
+          "p95Ms": 4.285583,
+          "p99Ms": 13.413792,
+          "maxMs": 379.961416
+        },
+        "SERVER_LOOKUP": {
+          "count": 10000,
+          "meanMs": 0.18839243960000002,
+          "p50Ms": 0.030084,
+          "p95Ms": 0.173542,
+          "p99Ms": 0.725292,
+          "maxMs": 631.956667
+        },
+        "SERVER_SERVLET": {
+          "count": 10000,
+          "meanMs": 5.644369831000001,
+          "p50Ms": 3.032667,
+          "p95Ms": 11.114958,
+          "p99Ms": 38.939708,
+          "maxMs": 1430.62625
+        }
+      },
+      "coverage": {
+        "allClientCalls": {
+          "count": 10002,
+          "meanMs": 7.175400320535893,
+          "p50Ms": 3.743375,
+          "p95Ms": 14.278,
+          "p99Ms": 48.627416,
+          "maxMs": 1560.085793
+        },
+        "clientCallsWithoutCompleteStages": {
+          "count": 2,
+          "meanMs": 1420.357897,
+          "p50Ms": 1280.630001,
+          "p95Ms": 1560.085793,
+          "p99Ms": 1560.085793,
+          "maxMs": 1560.085793
+        },
+        "clientDiscardedAt": {
+          "campaign-a": {
+            "CLIENT_TO_HEADERS": 1
+          },
+          "campaign-b": {
+            "CLIENT_TO_HEADERS": 1
+          }
+        },
+        "mockDiscardedAt": {
+          "SERVER_SERVLET": 2
+        },
+        "clientCallsWithoutObservedMockTiming": 0
+      },
+      "completeClientMinusServletMeanMs": 1.2483939901999994,
+      "cpu": {
+        "elapsedMs": 35947.606307999995,
+        "startReadMsAfterSchedule": 4.45696,
+        "endReadMsAfterLastAcceptance": 0.11625,
+        "readBracketsMs": [
+          7.253667,
+          0.352667
+        ],
+        "groups": {
+          "mysql": {
+            "counterDeltas": {
+              "usage_usec": 28501923,
+              "user_usec": 20401146,
+              "system_usec": 8100777,
+              "nr_periods": 360,
+              "nr_throttled": 0,
+              "throttled_usec": 0,
+              "cpu_some_usec": 6637972,
+              "cpu_full_usec": 4818664,
+              "io_some_usec": 2665328,
+              "io_full_usec": 1879677
+            },
+            "averageCores": 0.7928740165838806,
+            "cpuSomePercent": 18.465685706930493,
+            "cpuFullPercent": 13.404686695168422,
+            "ioSomePercent": 7.414479776938142
+          },
+          "app": {
+            "counterDeltas": {
+              "usage_usec": 76450313,
+              "user_usec": 67123319,
+              "system_usec": 9326995,
+              "nr_periods": 0,
+              "nr_throttled": 0,
+              "throttled_usec": 0,
+              "cpu_some_usec": 14420181,
+              "cpu_full_usec": 6629147,
+              "io_some_usec": 596513,
+              "io_full_usec": 340532
+            },
+            "averageCores": 2.126714984718921,
+            "cpuSomePercent": 40.11444010053834,
+            "cpuFullPercent": 18.44113608901049,
+            "ioSomePercent": 1.6593956072876217
+          }
+        }
+      },
+      "workerDbTransactions": {
+        "INITIAL": {
+          "calls": 10002,
+          "msPerTarget": 1.6848288597999999
+        },
+        "ADMITTED": {
+          "calls": 2002,
+          "msPerTarget": 2.1871881883
+        },
+        "RESULT": {
+          "calls": 2059,
+          "msPerTarget": 3.4560408473
+        }
+      },
+      "workers": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 4999,
+          "providerCalls": 5000
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 5001,
+          "providerCalls": 5002
+        }
+      },
+      "verified": {
+        "dbByCohort": {
+          "measured": 10000,
+          "realtime": 178,
+          "warm": 2400
+        },
+        "matchedReceipts": 12578,
+        "attempts": 12580,
+        "priorAttemptErrors": {
+          "HTTP_UNKNOWN_TIMEOUT": 2
+        },
+        "mockRequests": 12580,
+        "nonAccepted": 0,
+        "duplicateRequests": 2,
+        "idempotencyReplays": 2,
+        "outboxEvents": 304,
+        "matchedEvents": 304,
+        "repeatedEvents": 0,
+        "unmatchedRecords": 0,
+        "campaignOffsets": {
+          "requested": 124,
+          "retry": 2,
+          "dlq": 0
+        },
+        "realtimeOffsets": {
+          "requested": 178,
+          "retry": 0,
+          "dlq": 0
+        },
+        "lag": 0,
+        "partitions": 19,
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "checksums": {
+        "report": "cdcbb77fa1156edbc076238d81ee0a52dabfc937404e7bc6a1ebb35513a61781",
+        "checkpoint": "34d0ac974ef16d7ea3d719099753db9cf44b1180c68091aa9dcbe59f0a9d73fe",
+        "httpDurations": "db70ce0081a7e5f32b3ea182be49c8675a29d93a385949b465b9a3ee37a367a2",
+        "workerTraces": {
+          "campaign-a": "dbac08adc18fe7c90b9ebfa04ef8216e72185397fd571926bb4405a01b77403c",
+          "campaign-b": "f295dd22594b32012e3250d8a47e064abf52eec2fe5d84293311dca628b9e192"
+        }
+      }
+    },
+    {
+      "run": "02",
+      "startedUtc": "2026-12-04T08:25:09.328778+00:00",
+      "acceptanceMs": {
+        "first": 194.327135,
+        "p95": 18446.263879,
+        "last": 19161.63713
+      },
+      "acceptedPerSecond": 521.876076253616,
+      "mixedRealtimeApi": {
+        "count": 89,
+        "p50": 9.227542,
+        "p99": 55.131417,
+        "max": 55.131417,
+        "p95": 27.154457999999998
+      },
+      "http": {
+        "CLIENT_BODY_AND_CLOSE": {
+          "count": 10000,
+          "meanMs": 0.1252803326,
+          "p50Ms": 0.069042,
+          "p95Ms": 0.331417,
+          "p99Ms": 1.047125,
+          "maxMs": 29.669916
+        },
+        "CLIENT_LEASE": {
+          "count": 10000,
+          "meanMs": 0.0223529915,
+          "p50Ms": 0.01475,
+          "p95Ms": 0.046708,
+          "p99Ms": 0.109792,
+          "maxMs": 4.55525
+        },
+        "CLIENT_TOTAL": {
+          "count": 10000,
+          "meanMs": 4.1404253815,
+          "p50Ms": 3.205333,
+          "p95Ms": 8.999334,
+          "p99Ms": 17.353709,
+          "maxMs": 69.903416
+        },
+        "CLIENT_TO_HEADERS": {
+          "count": 10000,
+          "meanMs": 3.9621280541,
+          "p50Ms": 3.069042,
+          "p95Ms": 8.604625,
+          "p99Ms": 16.879209,
+          "maxMs": 60.039708
+        },
+        "SERVER_CHECKPOINT": {
+          "count": 10000,
+          "meanMs": 0.9607949976,
+          "p50Ms": 0.693667,
+          "p95Ms": 2.240917,
+          "p99Ms": 4.340375,
+          "maxMs": 24.774416
+        },
+        "SERVER_DELAY": {
+          "count": 10000,
+          "meanMs": 1.1447863714000002,
+          "p50Ms": 1.084667,
+          "p95Ms": 1.27425,
+          "p99Ms": 2.057291,
+          "maxMs": 26.342083
+        },
+        "SERVER_INSERT": {
+          "count": 10000,
+          "meanMs": 0.2795980247,
+          "p50Ms": 0.175875,
+          "p95Ms": 0.6365,
+          "p99Ms": 2.002083,
+          "maxMs": 33.809625
+        },
+        "SERVER_LOCK_HELD": {
+          "count": 10000,
+          "meanMs": 1.2854236128,
+          "p50Ms": 0.923042,
+          "p95Ms": 3.052042,
+          "p99Ms": 5.825166,
+          "maxMs": 40.348792
+        },
+        "SERVER_LOCK_WAIT": {
+          "count": 10000,
+          "meanMs": 0.7549817818,
+          "p50Ms": 0.235292,
+          "p95Ms": 3.152125,
+          "p99Ms": 7.0665,
+          "maxMs": 38.943166
+        },
+        "SERVER_LOOKUP": {
+          "count": 10000,
+          "meanMs": 0.0359506035,
+          "p50Ms": 0.020125,
+          "p95Ms": 0.09825,
+          "p99Ms": 0.221583,
+          "maxMs": 3.827625
+        },
+        "SERVER_SERVLET": {
+          "count": 10000,
+          "meanMs": 3.4493335858,
+          "p50Ms": 2.711208,
+          "p95Ms": 7.314459,
+          "p99Ms": 13.2965,
+          "maxMs": 48.443
+        }
+      },
+      "coverage": {
+        "allClientCalls": {
+          "count": 10000,
+          "meanMs": 4.1404253815,
+          "p50Ms": 3.205333,
+          "p95Ms": 8.999334,
+          "p99Ms": 17.353709,
+          "maxMs": 69.903416
+        },
+        "clientCallsWithoutCompleteStages": {
+          "count": 0
+        },
+        "clientDiscardedAt": {
+          "campaign-a": {},
+          "campaign-b": {}
+        },
+        "mockDiscardedAt": {},
+        "clientCallsWithoutObservedMockTiming": 0
+      },
+      "completeClientMinusServletMeanMs": 0.6910917957000002,
+      "cpu": {
+        "elapsedMs": 19155.5780925,
+        "startReadMsAfterSchedule": 3.089551,
+        "endReadMsAfterLastAcceptance": 0.071291,
+        "readBracketsMs": [
+          8.686084,
+          0.584583
+        ],
+        "groups": {
+          "mysql": {
+            "counterDeltas": {
+              "usage_usec": 13589510,
+              "user_usec": 9922956,
+              "system_usec": 3666554,
+              "nr_periods": 191,
+              "nr_throttled": 0,
+              "throttled_usec": 0,
+              "cpu_some_usec": 1784265,
+              "cpu_full_usec": 1384183,
+              "io_some_usec": 1068148,
+              "io_full_usec": 836826
+            },
+            "averageCores": 0.7094283416756142,
+            "cpuSomePercent": 9.31459750984281,
+            "cpuFullPercent": 7.226004839509126,
+            "ioSomePercent": 5.576172093799731
+          },
+          "app": {
+            "counterDeltas": {
+              "usage_usec": 37357640,
+              "user_usec": 32460736,
+              "system_usec": 4896905,
+              "nr_periods": 0,
+              "nr_throttled": 0,
+              "throttled_usec": 0,
+              "cpu_some_usec": 4196298,
+              "cpu_full_usec": 1698890,
+              "io_some_usec": 348306,
+              "io_full_usec": 239815
+            },
+            "averageCores": 1.950222531505153,
+            "cpuSomePercent": 21.90640230086807,
+            "cpuFullPercent": 8.868904878757837,
+            "ioSomePercent": 1.8183006449508956
+          }
+        }
+      },
+      "workerDbTransactions": {
+        "INITIAL": {
+          "calls": 10000,
+          "msPerTarget": 0.7016960471
+        },
+        "ADMITTED": {
+          "calls": 2000,
+          "msPerTarget": 1.1999514229000001
+        },
+        "RESULT": {
+          "calls": 2002,
+          "msPerTarget": 1.2258125632999999
+        }
+      },
+      "workers": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 5000,
+          "providerCalls": 5000
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 5000,
+          "providerCalls": 5000
+        }
+      },
+      "verified": {
+        "dbByCohort": {
+          "measured": 10000,
+          "realtime": 139,
+          "warm": 2400
+        },
+        "matchedReceipts": 12539,
+        "attempts": 12539,
+        "priorAttemptErrors": {},
+        "mockRequests": 12539,
+        "nonAccepted": 0,
+        "duplicateRequests": 0,
+        "idempotencyReplays": 0,
+        "outboxEvents": 263,
+        "matchedEvents": 263,
+        "repeatedEvents": 0,
+        "unmatchedRecords": 0,
+        "campaignOffsets": {
+          "requested": 124,
+          "retry": 0,
+          "dlq": 0
+        },
+        "realtimeOffsets": {
+          "requested": 139,
+          "retry": 0,
+          "dlq": 0
+        },
+        "lag": 0,
+        "partitions": 19,
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "checksums": {
+        "report": "b24cb7379adab2ed027074f2cabc97acab4858af608c5110ed5dce6836cc53e9",
+        "checkpoint": "350f9d5fef7b96b2e9e5d16b33de19fd2a5f6281bf576fd5cd641badfd35cbf2",
+        "httpDurations": "f21f4d3cfd0cfbe5893a5b6e1f47f823eadb16eddde30fb578519315ef616c47",
+        "workerTraces": {
+          "campaign-a": "0a03f0a480705d3620409eb039f12f8807b617ba46dbd7c36adb0ac897487518",
+          "campaign-b": "ccb37f7e43e33c957c7c743aa4e3e0a189b56867403936f06939352ecb27d67a"
+        }
+      }
+    },
+    {
+      "run": "03",
+      "startedUtc": "2026-12-04T08:28:08.812146+00:00",
+      "acceptanceMs": {
+        "first": 213.403092,
+        "p95": 23619.736631,
+        "last": 24252.004089
+      },
+      "acceptedPerSecond": 412.3370573129545,
+      "mixedRealtimeApi": {
+        "max": 278.063583,
+        "p99": 117.039875,
+        "p50": 11.898959000000001,
+        "count": 105,
+        "p95": 54.277333
+      },
+      "http": {
+        "CLIENT_BODY_AND_CLOSE": {
+          "count": 10000,
+          "meanMs": 0.1761104927,
+          "p50Ms": 0.070375,
+          "p95Ms": 0.472875,
+          "p99Ms": 1.703333,
+          "maxMs": 231.0305
+        },
+        "CLIENT_LEASE": {
+          "count": 10000,
+          "meanMs": 0.0273282685,
+          "p50Ms": 0.0145,
+          "p95Ms": 0.063834,
+          "p99Ms": 0.169333,
+          "maxMs": 4.786375
+        },
+        "CLIENT_TOTAL": {
+          "count": 10000,
+          "meanMs": 4.9337391897,
+          "p50Ms": 3.3365,
+          "p95Ms": 12.103875,
+          "p99Ms": 27.903917,
+          "maxMs": 242.08875
+        },
+        "CLIENT_TO_HEADERS": {
+          "count": 10000,
+          "meanMs": 4.6912487303,
+          "p50Ms": 3.185417,
+          "p95Ms": 11.499042,
+          "p99Ms": 27.060042,
+          "maxMs": 212.377917
+        },
+        "SERVER_CHECKPOINT": {
+          "count": 10000,
+          "meanMs": 1.1882026699000001,
+          "p50Ms": 0.770417,
+          "p95Ms": 3.100542,
+          "p99Ms": 6.341292,
+          "maxMs": 173.722958
+        },
+        "SERVER_DELAY": {
+          "count": 10000,
+          "meanMs": 1.1681517675000002,
+          "p50Ms": 1.087584,
+          "p95Ms": 1.3855,
+          "p99Ms": 2.470584,
+          "maxMs": 47.251542
+        },
+        "SERVER_INSERT": {
+          "count": 10000,
+          "meanMs": 0.3561003882,
+          "p50Ms": 0.180333,
+          "p95Ms": 0.868667,
+          "p99Ms": 3.047417,
+          "maxMs": 95.348875
+        },
+        "SERVER_LOCK_HELD": {
+          "count": 10000,
+          "meanMs": 1.6109527062,
+          "p50Ms": 1.005334,
+          "p95Ms": 4.304208,
+          "p99Ms": 8.940916,
+          "maxMs": 175.31175
+        },
+        "SERVER_LOCK_WAIT": {
+          "count": 10000,
+          "meanMs": 0.8917952963000001,
+          "p50Ms": 0.181292,
+          "p95Ms": 3.641875,
+          "p99Ms": 9.432,
+          "maxMs": 127.662
+        },
+        "SERVER_LOOKUP": {
+          "count": 10000,
+          "meanMs": 0.0536376875,
+          "p50Ms": 0.022292,
+          "p95Ms": 0.132959,
+          "p99Ms": 0.37725,
+          "maxMs": 27.584333
+        },
+        "SERVER_SERVLET": {
+          "count": 10000,
+          "meanMs": 4.0283810698,
+          "p50Ms": 2.833,
+          "p95Ms": 9.497417,
+          "p99Ms": 20.186541,
+          "maxMs": 203.176792
+        }
+      },
+      "coverage": {
+        "allClientCalls": {
+          "count": 10000,
+          "meanMs": 4.9337391897,
+          "p50Ms": 3.3365,
+          "p95Ms": 12.103875,
+          "p99Ms": 27.903917,
+          "maxMs": 242.08875
+        },
+        "clientCallsWithoutCompleteStages": {
+          "count": 0
+        },
+        "clientDiscardedAt": {
+          "campaign-a": {},
+          "campaign-b": {}
+        },
+        "mockDiscardedAt": {},
+        "clientCallsWithoutObservedMockTiming": 0
+      },
+      "completeClientMinusServletMeanMs": 0.9053581198999998,
+      "cpu": {
+        "elapsedMs": 24241.517927499997,
+        "startReadMsAfterSchedule": 6.483134,
+        "endReadMsAfterLastAcceptance": 0.032667,
+        "readBracketsMs": [
+          8.173959,
+          0.247542
+        ],
+        "groups": {
+          "mysql": {
+            "counterDeltas": {
+              "usage_usec": 17808826,
+              "user_usec": 12762455,
+              "system_usec": 5046371,
+              "nr_periods": 242,
+              "nr_throttled": 0,
+              "throttled_usec": 0,
+              "cpu_some_usec": 2727725,
+              "cpu_full_usec": 2050465,
+              "io_some_usec": 1506113,
+              "io_full_usec": 1149578
+            },
+            "averageCores": 0.7346415374343105,
+            "cpuSomePercent": 11.252286297243876,
+            "cpuFullPercent": 8.458484349587353,
+            "ioSomePercent": 6.212948399124129
+          },
+          "app": {
+            "counterDeltas": {
+              "usage_usec": 49821425,
+              "user_usec": 43626580,
+              "system_usec": 6194846,
+              "nr_periods": 0,
+              "nr_throttled": 0,
+              "throttled_usec": 0,
+              "cpu_some_usec": 6826267,
+              "cpu_full_usec": 2882525,
+              "io_some_usec": 482550,
+              "io_full_usec": 301111
+            },
+            "averageCores": 2.0552106163072286,
+            "cpuSomePercent": 28.15940412813904,
+            "cpuFullPercent": 11.890860170641433,
+            "ioSomePercent": 1.9905931693022694
+          }
+        }
+      },
+      "workerDbTransactions": {
+        "INITIAL": {
+          "calls": 10003,
+          "msPerTarget": 1.0223663377999999
+        },
+        "ADMITTED": {
+          "calls": 2002,
+          "msPerTarget": 1.5038671608
+        },
+        "RESULT": {
+          "calls": 2017,
+          "msPerTarget": 1.7043894306999998
+        }
+      },
+      "workers": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 5000,
+          "providerCalls": 5000
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 5000,
+          "providerCalls": 5000
+        }
+      },
+      "verified": {
+        "dbByCohort": {
+          "measured": 10000,
+          "realtime": 155,
+          "warm": 2400
+        },
+        "matchedReceipts": 12555,
+        "attempts": 12555,
+        "priorAttemptErrors": {},
+        "mockRequests": 12555,
+        "nonAccepted": 0,
+        "duplicateRequests": 0,
+        "idempotencyReplays": 0,
+        "outboxEvents": 279,
+        "matchedEvents": 279,
+        "repeatedEvents": 0,
+        "unmatchedRecords": 0,
+        "campaignOffsets": {
+          "requested": 124,
+          "retry": 0,
+          "dlq": 0
+        },
+        "realtimeOffsets": {
+          "requested": 155,
+          "retry": 0,
+          "dlq": 0
+        },
+        "lag": 0,
+        "partitions": 19,
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "checksums": {
+        "report": "7e7cc5099a5ab9f93ede35328d19ec77c9393731d700195326e0f807c4a3860c",
+        "checkpoint": "bd0e91a7656ed5f41fdf9bbf27521b5cbb0de7205fd8bdf3870fdd43f494d4a9",
+        "httpDurations": "af330facb438562b4c2af37640319df0d0ee38abb7ef031a5ca9049dd3aa6fef",
+        "workerTraces": {
+          "campaign-a": "045b4a4919174d4afbc8611b881b97e941c5e1b66d584fae12cd76124d1b8273",
+          "campaign-b": "6e2079364cab099d2ec955f1a1b63323424d37a53b837a487b7f3ac924b5c92e"
+        }
+      }
+    },
+    {
+      "run": "04",
+      "startedUtc": "2026-12-04T08:31:09.454779+00:00",
+      "acceptanceMs": {
+        "first": 96.818592,
+        "p95": 11018.719889,
+        "last": 11765.555666
+      },
+      "acceptedPerSecond": 849.9386075659744,
+      "mixedRealtimeApi": {
+        "p99": 19.8335,
+        "p50": 4.087916,
+        "count": 57,
+        "p95": 10.358542,
+        "max": 19.8335
+      },
+      "http": {
+        "CLIENT_BODY_AND_CLOSE": {
+          "count": 10000,
+          "meanMs": 0.0367888965,
+          "p50Ms": 0.022833,
+          "p95Ms": 0.091666,
+          "p99Ms": 0.202208,
+          "maxMs": 4.985459
+        },
+        "CLIENT_LEASE": {
+          "count": 10000,
+          "meanMs": 0.0070503958,
+          "p50Ms": 0.004709,
+          "p95Ms": 0.016084,
+          "p99Ms": 0.030167,
+          "maxMs": 2.772833
+        },
+        "CLIENT_TOTAL": {
+          "count": 10000,
+          "meanMs": 2.4414210830000003,
+          "p50Ms": 2.103375,
+          "p95Ms": 4.46,
+          "p99Ms": 7.312667,
+          "maxMs": 24.462125
+        },
+        "CLIENT_TO_HEADERS": {
+          "count": 10000,
+          "meanMs": 2.3880119024,
+          "p50Ms": 2.06025,
+          "p95Ms": 4.325375,
+          "p99Ms": 7.127125,
+          "maxMs": 23.31975
+        },
+        "SERVER_CHECKPOINT": {
+          "count": 10000,
+          "meanMs": 0.5734700524999999,
+          "p50Ms": 0.478875,
+          "p95Ms": 1.07325,
+          "p99Ms": 2.189875,
+          "maxMs": 15.156375
+        },
+        "SERVER_DELAY": {
+          "count": 10000,
+          "meanMs": 1.0993902731,
+          "p50Ms": 1.071459,
+          "p95Ms": 1.168458,
+          "p99Ms": 1.437958,
+          "maxMs": 10.059834
+        },
+        "SERVER_INSERT": {
+          "count": 10000,
+          "meanMs": 0.14309831099999998,
+          "p50Ms": 0.12075,
+          "p95Ms": 0.20925,
+          "p99Ms": 0.518667,
+          "maxMs": 17.089625
+        },
+        "SERVER_LOCK_HELD": {
+          "count": 10000,
+          "meanMs": 0.7322276659,
+          "p50Ms": 0.617417,
+          "p95Ms": 1.346375,
+          "p99Ms": 2.717625,
+          "maxMs": 18.947
+        },
+        "SERVER_LOCK_WAIT": {
+          "count": 10000,
+          "meanMs": 0.2934483431,
+          "p50Ms": 0.034,
+          "p95Ms": 1.301916,
+          "p99Ms": 3.2135,
+          "maxMs": 12.099209
+        },
+        "SERVER_LOOKUP": {
+          "count": 10000,
+          "meanMs": 0.0127077493,
+          "p50Ms": 0.008208,
+          "p95Ms": 0.0315,
+          "p99Ms": 0.05825,
+          "maxMs": 1.3415
+        },
+        "SERVER_SERVLET": {
+          "count": 10000,
+          "meanMs": 2.2089006474,
+          "p50Ms": 1.943,
+          "p95Ms": 3.756791,
+          "p99Ms": 6.358625,
+          "maxMs": 20.764875
+        }
+      },
+      "coverage": {
+        "allClientCalls": {
+          "count": 10000,
+          "meanMs": 2.4414210830000003,
+          "p50Ms": 2.103375,
+          "p95Ms": 4.46,
+          "p99Ms": 7.312667,
+          "maxMs": 24.462125
+        },
+        "clientCallsWithoutCompleteStages": {
+          "count": 0
+        },
+        "clientDiscardedAt": {
+          "campaign-a": {},
+          "campaign-b": {}
+        },
+        "mockDiscardedAt": {},
+        "clientCallsWithoutObservedMockTiming": 0
+      },
+      "completeClientMinusServletMeanMs": 0.23252043560000013,
+      "cpu": {
+        "elapsedMs": 11760.6170045,
+        "startReadMsAfterSchedule": 0.924383,
+        "endReadMsAfterLastAcceptance": 0.026084,
+        "readBracketsMs": [
+          6.475459,
+          0.236792
+        ],
+        "groups": {
+          "mysql": {
+            "counterDeltas": {
+              "usage_usec": 7041943,
+              "user_usec": 4960348,
+              "system_usec": 2081595,
+              "nr_periods": 118,
+              "nr_throttled": 0,
+              "throttled_usec": 0,
+              "cpu_some_usec": 680602,
+              "cpu_full_usec": 583605,
+              "io_some_usec": 499067,
+              "io_full_usec": 421938
+            },
+            "averageCores": 0.5987732614118392,
+            "cpuSomePercent": 5.787128343177737,
+            "cpuFullPercent": 4.962367193631877,
+            "ioSomePercent": 4.243544363438079
+          },
+          "app": {
+            "counterDeltas": {
+              "usage_usec": 18907174,
+              "user_usec": 16204554,
+              "system_usec": 2702621,
+              "nr_periods": 0,
+              "nr_throttled": 0,
+              "throttled_usec": 0,
+              "cpu_some_usec": 1542333,
+              "cpu_full_usec": 634990,
+              "io_some_usec": 238711,
+              "io_full_usec": 184934
+            },
+            "averageCores": 1.607668542625399,
+            "cpuSomePercent": 13.11438846626714,
+            "cpuFullPercent": 5.399291548708983,
+            "ioSomePercent": 2.0297489486194586
+          }
+        }
+      },
+      "workerDbTransactions": {
+        "INITIAL": {
+          "calls": 10023,
+          "msPerTarget": 0.3510604757
+        },
+        "ADMITTED": {
+          "calls": 2020,
+          "msPerTarget": 0.6857859417
+        },
+        "RESULT": {
+          "calls": 2020,
+          "msPerTarget": 0.6672942745
+        }
+      },
+      "workers": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 5000,
+          "providerCalls": 5000
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 5000,
+          "providerCalls": 5000
+        }
+      },
+      "verified": {
+        "dbByCohort": {
+          "measured": 10000,
+          "realtime": 107,
+          "warm": 2400
+        },
+        "matchedReceipts": 12507,
+        "attempts": 12507,
+        "priorAttemptErrors": {},
+        "mockRequests": 12507,
+        "nonAccepted": 0,
+        "duplicateRequests": 0,
+        "idempotencyReplays": 0,
+        "outboxEvents": 231,
+        "matchedEvents": 231,
+        "repeatedEvents": 0,
+        "unmatchedRecords": 0,
+        "campaignOffsets": {
+          "requested": 124,
+          "retry": 0,
+          "dlq": 0
+        },
+        "realtimeOffsets": {
+          "requested": 107,
+          "retry": 0,
+          "dlq": 0
+        },
+        "lag": 0,
+        "partitions": 19,
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "checksums": {
+        "report": "4ed863477688a4e6c113fb3cc9eea5f9501a627f03c1bde11215e08cf30ccb2a",
+        "checkpoint": "b45934776c2ee28c0375583fafb646a34873ad9531ddf53c5523fe41a58bb0d2",
+        "httpDurations": "dfddc4fe88d8c1b70a58ef509f34203c813fb825cd7fe2512ebbfc348e6660e3",
+        "workerTraces": {
+          "campaign-a": "41fcc349f61d263d1c10480fc3e2a27e4daf39812fbeadb07af9dca3cb7a20e7",
+          "campaign-b": "e353b4a42dbeaa6d9b1e5b8b9de20fcfbdcab0d7d65056e5931a835aea00eddb"
+        }
+      }
+    }
+  ],
+  "tenThousandCriteria": {
+    "lastAcceptanceLimitMs": 12000,
+    "mixedRealtimeP95LimitMs": 50,
+    "runsMeetingBoth": [
+      "04"
+    ]
+  },
+  "pooled": {
+    "measured": 40000,
+    "acceptedPerSecond": 438.9107611267145,
+    "mixedCount": 379,
+    "mixedP95Ms": 61.637709,
+    "matchedReceipts": 50179
+  },
+  "previousPeriodicSamples": [
+    {
+      "run": "01-existing",
+      "workerHttpMeanMs": 2.9969023239,
+      "firstSampleSeconds": 0.078928942,
+      "lastSampleSeconds": 13.69064174,
+      "appCpuSomePercent": 16.418543596720397,
+      "mysqlCpuSomePercent": 7.112528851932951,
+      "mysqlThrottledPeriods": 0
+    },
+    {
+      "run": "02-guarded",
+      "workerHttpMeanMs": 3.4417851414,
+      "firstSampleSeconds": 0.047205479,
+      "lastSampleSeconds": 16.687460486,
+      "appCpuSomePercent": 18.99212481221322,
+      "mysqlCpuSomePercent": 8.86746627007385,
+      "mysqlThrottledPeriods": 0
+    },
+    {
+      "run": "03-guarded",
+      "workerHttpMeanMs": 3.7882988312,
+      "firstSampleSeconds": 0.07315257,
+      "lastSampleSeconds": 17.57374862,
+      "appCpuSomePercent": 20.854386842441293,
+      "mysqlCpuSomePercent": 8.980848398017852,
+      "mysqlThrottledPeriods": 0
+    },
+    {
+      "run": "04-existing",
+      "workerHttpMeanMs": 4.0933092108,
+      "firstSampleSeconds": 0.057016276,
+      "lastSampleSeconds": 19.33379566,
+      "appCpuSomePercent": 23.619267043015924,
+      "mysqlCpuSomePercent": 9.667890900628674,
+      "mysqlThrottledPeriods": 0
+    }
+  ]
+}

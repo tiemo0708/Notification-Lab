@@ -1,0 +1,84 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -91,6 +91,7 @@
+     private static final UUID WARM_ID = UUID.nameUUIDFromBytes("notification-lab-routing-warm-v1-35".getBytes(StandardCharsets.UTF_8));
+     private List<Integer> warmChunkPartitions;
+     private DelayedCampaignResponse delayedReply;
++    private final boolean httpCpuWindow = Boolean.getBoolean("campaign.delivery.httpCpuWindow");
+     private final boolean observeUnforced = Boolean.getBoolean("campaign.delivery.observeUnforced");
+     private String workerSlot;
+     private String quotaKey = "test:delivery-pilot:" + UUID.randomUUID();
+@@ -694,7 +695,9 @@
+             report.put("realtimeQuotaBefore", quotaCounters(realtime));
+             assertThat(audit.summary().get("uniqueCampaign")).isZero();
+             assertThat(Instant.now()).isBefore(scheduledAt);
++            var window = httpCpuWindow ? new CampaignCpuWindow() : null;
+             while (Instant.now().isBefore(scheduledAt)) Thread.sleep(5);
++            if (window != null) audit.startCpuWindow(window);
+             long nextSample = 0;
+             long done;
+             long previousDone = -1;
+@@ -740,6 +743,7 @@
+                         && (!observeUnforced || campaignJdbc.queryForObject(
+                                 "SELECT COUNT(*) FROM outbox_event WHERE status <> 'PUBLISHED'", Long.class) == 0));
+                 saveRetryEvidence(output, admin, realtime, campaign, workers, audit, mock, campaignId, scheduledAt);
++                if (httpCpuWindow) report.put("campaignCpuWindow", audit.cpuObservations());
+                 var afterOwner = CampaignWorkerProcesses.ownership(admin, routing, perProcess, campaignPartitions);
+                 report.put("ownershipAfter", afterOwner);
+                 assertThat(afterOwner).isEqualTo(owner);
+@@ -819,13 +823,22 @@
+         evidence.capture("httpAudit", audit::summary);
+         evidence.capture("campaignOffsets", () -> offsets(admin, campaign));
+         evidence.capture("realtimeOffsets", () -> offsets(admin, realtime));
++        var durations = new java.util.TreeMap<String, com.fasterxml.jackson.databind.JsonNode>();
+         evidence.capture("workers", () -> {
+             var states = workers.snapshot();
+-            states.values().forEach(state -> ((com.fasterxml.jackson.databind.node.ObjectNode) state).remove("httpSamples"));
++            states.forEach((name, state) -> {
++                var samples = ((com.fasterxml.jackson.databind.node.ObjectNode) state).remove("httpSamples");
++                if (httpCpuWindow) durations.put(name, samples);
++            });
+             return states;
+         });
+         evidence.capture("discardedMockHttpSamples", WarmHttpTimings::discardedAt);
+         report.put("retryEvidence", evidence.save(mapper, output));
++        if (httpCpuWindow) {
++            mapper.writeValue(output.resolve("http-durations.json").toFile(),
++                    Map.of("workers", durations, "mock", WarmHttpTimings.samples()));
++            report.put("campaignHttpTiming", WarmHttpTimings.summarize(durations));
++        }
+     }
+
+     private Map<String, Object> twoProcessSample(ConfigurableApplicationContext campaign,
+@@ -1471,6 +1484,18 @@
+         private int invalid;
+         private int duplicates;
+         private final Instant[] campaignAcceptances;
++        private CampaignCpuWindow cpuWindow;
++        private int measuredAcceptances;
++
++        synchronized void startCpuWindow(CampaignCpuWindow window) throws IOException {
++            if (!campaignSeen.isEmpty()) throw new IllegalStateException("CPU capture started after the first acceptance");
++            window.start();
++            cpuWindow = window;
++        }
++
++        synchronized Map<String, CampaignCpuWindow.Sample> cpuObservations() throws IOException {
++            return cpuWindow.observations();
++        }
+
+         synchronized Map<String, Object> milestones(Instant scheduledAt) {
+             var accepted = Arrays.stream(campaignAcceptances).skip(1).sorted().toList();
+@@ -1537,8 +1562,10 @@
+                 if (seen.get(ordinal)) duplicates++;
+                 else {
+                     seen.set(ordinal);
+-                    if (campaign) campaignAcceptances[ordinal] = Instant.now();
+-                    else realtimeIds[ordinal] = id;
++                    if (campaign) {
++                        campaignAcceptances[ordinal] = Instant.now();
++                        if (cpuWindow != null && ++measuredAcceptances == targets) cpuWindow.finish();
++                    } else realtimeIds[ordinal] = id;
+                 }
+             } catch (Exception failure) { invalid++; }
+         }
