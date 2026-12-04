@@ -1,0 +1,128 @@
+{
+  "scope": "Local Docker Linux, scheduled synthetic campaign, first distinct Mock HTTP 202 per measured target",
+  "cutoff": "Coordinator UTC when its realtime POST raises HttpTimeoutException, inclusive, same Linux host clock",
+  "images": {
+    "mysql": "mysql:8.4.8",
+    "kafka": "apache/kafka:4.0.2",
+    "redis": "redis:7.4.11-alpine",
+    "app": "eclipse-temurin:21-jre"
+  },
+  "docker": {
+    "vcpus": 10,
+    "memoryBytes": 8319438848,
+    "cgroup": "2",
+    "architecture": "aarch64"
+  },
+  "cpuSet": "0-3",
+  "kafkaRequestPartitions": 4,
+  "workerProcesses": 2,
+  "consumersPerWorker": 2,
+  "campaignPrecheckBatchEnabled": false,
+  "campaignProfile": "campaign-flexible",
+  "campaignBudgetPerSecond": 1000,
+  "runtime": {
+    "lib": {
+      "files": 121,
+      "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+    },
+    "classes": {
+      "files": 380,
+      "sha256": "a41c6da7d5d13edcbc695f933c2099c66ecac1a15378ab3341b75e44bd4a0a4c"
+    }
+  },
+  "trials": [
+    {
+      "phase": "MIXED",
+      "scheduledAtUtc": "2026-12-04T17:51:21Z",
+      "failureType": "HttpTimeoutException",
+      "probeFailure": {
+        "responseObserved": false,
+        "ordinal": 51,
+        "serverOutcome": "UNKNOWN",
+        "timeoutMillis": 5000,
+        "acceptedResponses": 50,
+        "phase": "MIXED"
+      },
+      "experimentExitCode": 1,
+      "partialMockAcceptance": {
+        "cutoffUtc": "2026-12-04T17:51:26.043601921Z",
+        "targets": 100000,
+        "uniqueCampaignAccepted": 2138,
+        "lastAcceptedAtUtc": "2026-12-04T17:51:26.041578462Z"
+      },
+      "verification": {
+        "matchedReceiptsAtOrBeforeCutoff": 2138,
+        "observedAfterCutoff": 2,
+        "witnessSha256": "45e7b7510f27ff359689727af610fadcc5d41b458daf13ed3e63e6f2269ede0d"
+      },
+      "lastAcceptanceMs": null,
+      "fullRunMixedApiP95Ms": null,
+      "meetsBoth": null,
+      "rawReportSha256": "2828edb23b93b9ce6da712ba1595a2e2987403686329e7cb23b46b1eb8d45e94"
+    },
+    {
+      "phase": "BASELINE",
+      "scheduledAtUtc": "2026-12-04T17:54:31Z",
+      "failureType": "HttpTimeoutException",
+      "probeFailure": {
+        "responseObserved": false,
+        "phase": "BASELINE",
+        "acceptedResponses": 0,
+        "timeoutMillis": 5000,
+        "serverOutcome": "UNKNOWN",
+        "ordinal": 1
+      },
+      "experimentExitCode": 1,
+      "partialMockAcceptance": {
+        "cutoffUtc": "2026-12-04T17:53:32.259793632Z",
+        "targets": 100000,
+        "uniqueCampaignAccepted": 0,
+        "lastAcceptedAtUtc": null
+      },
+      "verification": {
+        "matchedReceiptsAtOrBeforeCutoff": 0,
+        "observedAfterCutoff": 0,
+        "witnessSha256": "91b2b3e2fb7d5a0802ced3cfa8713ff4a23a5ee9c57c187f69e5317912ab1628"
+      },
+      "lastAcceptanceMs": null,
+      "fullRunMixedApiP95Ms": null,
+      "meetsBoth": null,
+      "rawReportSha256": "697e544efb2e9165d2ab7e2b4cc3c1e89445cf04afb858e00bfacf0a4a82e3f2"
+    }
+  ],
+  "healthyControl": {
+    "targets": 10000,
+    "warm": 2400,
+    "realtime": 146,
+    "matchedReceipts": 12546,
+    "lastAcceptanceMs": 21019.46459,
+    "lag": 0,
+    "junit": {
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0
+    },
+    "exitCode": 0,
+    "partialCheckpointPresent": false,
+    "rawReportSha256": "dbc115c54a6658f82b61593bc181edfb5e70e553835ce35e2e3fccedc5e930ce"
+  },
+  "earlierInterruptedRun": {
+    "evidence": "s9-local-campaign-precheck-reverse-100k-2026-12-05.json",
+    "rawReportSha256": "50198206a988e60b325d4f2d953199f49fc917fd546904d01052a32fa49d82d4",
+    "partialMockAcceptance": null,
+    "lastWorkerSample": {
+      "seconds": 147.937118998,
+      "campaignCompleted": 73804
+    }
+  },
+  "checks": {
+    "pythonTestsPassed": 35,
+    "gradleTest": "UP-TO-DATE",
+    "rebuiltOverlayClassesMatched": 11,
+    "remainingExperimentResources": {
+      "containers": 0,
+      "networks": 0,
+      "volumes": 0
+    }
+  }
+}

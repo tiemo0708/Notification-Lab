@@ -43,11 +43,18 @@ final class IsolatedCampaignMock {
     }
 
     static <T> T receive(String name, Class<T> type, Duration timeout) throws IOException, InterruptedException {
+        return JSON.readValue(awaitControl(name, timeout, false).toFile(), type);
+    }
+
+    private static Path awaitControl(String name, Duration timeout, boolean allowTimeoutCutoff) throws IOException, InterruptedException {
         var file = CONTROL.resolve(name);
+        var cutoff = CONTROL.resolve("timeout-cutoff");
         long deadline = System.nanoTime() + timeout.toNanos();
         try (var events = file.getFileSystem().newWatchService()) {
             CONTROL.register(events, StandardWatchEventKinds.ENTRY_CREATE);
-            while (!Files.exists(file)) {
+            while (true) {
+                if (allowTimeoutCutoff && Files.exists(cutoff)) return cutoff;
+                if (Files.exists(file)) return file;
                 if (Files.exists(CONTROL.resolve("mock-failed"))) throw new IOException("Mock failed before " + name);
                 long left = deadline - System.nanoTime();
                 var key = left > 0 ? events.poll(left, TimeUnit.NANOSECONDS) : null;
@@ -56,7 +63,20 @@ final class IsolatedCampaignMock {
                 if (!key.reset()) throw new IOException("Control directory closed");
             }
         }
-        return JSON.readValue(file.toFile(), type);
+    }
+
+    private static boolean receivedControl(String name, Duration timeout, CampaignDeliveryPilotTest.Audit audit,
+                                           MockPushEndpoint endpoint, UUID campaignId) throws Exception {
+        var file = awaitControl(name, timeout, true);
+        if (file.equals(CONTROL.resolve(name))) return true;
+        var cutoff = Instant.parse(JSON.readValue(file.toFile(), String.class));
+        var observations = audit.campaignAcceptanceTimes();
+        post("timeout-acceptance", CampaignAcceptanceCheckpoint.at(cutoff, observations));
+        if (System.getProperty(CampaignTimeoutRehearsal.PROPERTY) != null) {
+            CampaignTimeoutRehearsal.writeWitness(CONTROL, endpoint, campaignId, observations);
+            post("timeout-witness-ready", true);
+        }
+        return false;
     }
 
     static String cgroupOf(long pid) throws IOException {
@@ -85,8 +105,9 @@ final class IsolatedCampaignMock {
 
     private static void runMock() throws Exception {
         int targets = Integer.getInteger("campaign.delivery.targets");
-        var audit = new CampaignDeliveryPilotTest.Audit(UUID.fromString(System.getenv("CAMPAIGN_EXPERIMENT_FIXED_ID")),
-                targets, CampaignDeliveryBounds.forRun(Boolean.getBoolean("campaign.delivery.load"), targets).maxRealtimeProbes());
+        var campaignId = UUID.fromString(System.getenv("CAMPAIGN_EXPERIMENT_FIXED_ID"));
+        var audit = new CampaignDeliveryPilotTest.Audit(campaignId, targets,
+                CampaignDeliveryBounds.forRun(Boolean.getBoolean("campaign.delivery.load"), targets).maxRealtimeProbes());
         var spring = new SpringApplication(MockServerApplication.class, CampaignDeliveryPilotTest.AuditConfiguration.class);
         spring.setDefaultProperties(Map.of("spring.config.name", "mock-server"));
         spring.addInitializers(ctx -> ctx.getBeanFactory().registerSingleton("pilotAudit", audit));
@@ -100,7 +121,8 @@ final class IsolatedCampaignMock {
                     ctx.getBeansOfType(DelayedCampaignResponse.class).size()));
             receive("warm-check", Boolean.class, Duration.ofMinutes(4));
             post("warm-count", audit.warmCount());
-            var arm = receive("arm", Arm.class, Duration.ofMinutes(3));
+            if (!receivedControl("arm", Duration.ofMinutes(3), audit, endpoint, campaignId)) return;
+            var arm = JSON.readValue(CONTROL.resolve("arm").toFile(), Arm.class);
             var pids = Map.of("app", arm.coordinator(), "mock", ProcessHandle.current().pid(),
                     "campaign-a", arm.workerA(), "campaign-b", arm.workerB());
             var groups = new LinkedHashMap<String, Path>();
@@ -128,7 +150,7 @@ final class IsolatedCampaignMock {
             post("armed", topology);
             while (Instant.now().isBefore(scheduled)) Thread.sleep(5);
             audit.startCpuWindow(window);
-            receive("checkpoint", Boolean.class, Duration.ofMinutes(8));
+            if (!receivedControl("checkpoint", Duration.ofMinutes(8), audit, endpoint, campaignId)) return;
             var receipts = Map.<String, String>of();
             if (Boolean.getBoolean("campaign.delivery.precheck100k")) {
                 UnforcedCampaignEvidence.exportReceipts(endpoint, CONTROL.resolve("receipts.tsv"));

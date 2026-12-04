@@ -11,6 +11,7 @@ from .summarize_campaign_processes import p95, read
 from .summarize_campaign_role_cpu import ROLES, pool, validate_topology
 from .summarize_mock_memory import check_peer_flags, profile_evidence
 from .summarize_worker_window import distribution, read_monotonic_trace
+from .verify_campaign_timeout import partial_acceptance
 from .verify_unforced_campaign import summarize
 
 FLAG = "-Dapp.worker.campaign-precheck-batch-enabled="
@@ -287,10 +288,12 @@ def interrupted_single_100k(directory, completed_directory):
     samples = report.get("samples", [])
     rows = report.get("apiRequestTiming", {}).get("rows", [])
     last_sample = {k: samples[-1][k] for k in ("seconds", "campaignCompleted")} if samples else None
+    partial = partial_acceptance(report, raw.parent)
     return {
         "startedUtc": started, "finishedUtc": finish["finishedUtc"], "failureType": report["failureType"],
         "exitCode": finish["exitCode"], "oomKilled": finish["oomKilled"], "peers": read(case / "peer-exits.json"),
         "lastWorkerSample": last_sample, "completedMixedProbes": sum(row["window"] == "MIXED" for row in rows),
+        **({"partialMockAcceptance": partial} if partial is not None else {}),
         "lastAcceptanceMs": None, "fullRunMixedApiP95Ms": None, "meetsBoth": None,
         "rawReportSha256": hashlib.sha256(raw.read_bytes()).hexdigest(),
         "consoleSha256": hashlib.sha256((case / "console.log").read_bytes()).hexdigest(),

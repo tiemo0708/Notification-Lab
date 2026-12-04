@@ -1,0 +1,106 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -94,6 +94,8 @@
+     private final boolean httpCpuWindow = Boolean.getBoolean("campaign.delivery.httpCpuWindow");
+     private final boolean observeUnforced = Boolean.getBoolean("campaign.delivery.observeUnforced");
+     private final boolean isolated = IsolatedCampaignMock.enabled();
++    private Instant realtimeTimeoutAt;
++    private CampaignTimeoutRehearsal timeoutRehearsal;
+     private IsolatedCampaignMock.Ready peerReady;
+     private IsolatedCampaignMock.Snapshot peerSnapshot;
+     private String workerSlot;
+@@ -238,6 +240,11 @@
+             report.put("sharedCpuConfiguration", SharedCpuSystem.verify(cpuMask));
+             var mysqlMax = Files.readString(SharedCpuSystem.group("mysql").resolve("cpu.max")).strip().split("\\s+");
+             report.put("mysqlCpuMax", Map.of("quotaMicros", Long.parseLong(mysqlMax[0]), "periodMicros", Long.parseLong(mysqlMax[1])));
++            String timeoutPhase = System.getProperty(CampaignTimeoutRehearsal.PROPERTY);
++            if (timeoutPhase != null) {
++                if (!isolated || !observeUnforced) throw new IllegalArgumentException("Timeout rehearsal requires the isolated scheduled pilot");
++                timeoutRehearsal = new CampaignTimeoutRehearsal(timeoutPhase);
++            }
+             if (observation != null) failureSupport = ApiFailurePilotSupport.create(maxProbes, observation.mode());
+             var scheduledAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+                     .plusSeconds(Integer.getInteger("campaign.delivery.scheduleLeadSeconds", 75));
+@@ -623,7 +630,14 @@
+              var workers = CampaignWorkerProcesses.start(output, mockUrl, quotaKey, perProcess);
+              var memory = MockMemoryProfile.enabled() ? new MockMemoryProfile.Timeline(output) : null;
+              AutoCloseable failureEvidence = () -> {
+-                 if ((observeUnforced || delayedReply != null) && !report.containsKey("retryEvidence")) {
++                 if (realtimeTimeoutAt != null) {
++                     try {
++                         saveTimeoutAcceptance(output, audit);
++                     } catch (Exception checkpointFailure) {
++                         report.put("partialMockAcceptanceError", checkpointFailure.getClass().getSimpleName());
++                         throw checkpointFailure;
++                     }
++                 } else if ((observeUnforced || delayedReply != null) && !report.containsKey("retryEvidence")) {
+                      saveRetryEvidence(output, admin, realtime, campaign, workers, audit, mock, campaignId, scheduledAt);
+                  }
+              }) {
+@@ -820,6 +834,23 @@
+         report.put("result", "PASS");
+     }
+
++    private void saveTimeoutAcceptance(Path output, Audit audit) throws Exception {
++        CampaignAcceptanceCheckpoint partial;
++        if (isolated) {
++            IsolatedCampaignMock.post("timeout-cutoff", realtimeTimeoutAt.toString());
++            partial = IsolatedCampaignMock.receive("timeout-acceptance", CampaignAcceptanceCheckpoint.class, Duration.ofSeconds(15));
++        } else {
++            partial = CampaignAcceptanceCheckpoint.at(realtimeTimeoutAt, audit.campaignAcceptanceTimes());
++        }
++        report.put("partialMockAcceptance", partial);
++        partial.save(mapper, output);
++        if (timeoutRehearsal != null) {
++            IsolatedCampaignMock.receive("timeout-witness-ready", Boolean.class, Duration.ofSeconds(25));
++            Files.copy(IsolatedCampaignMock.CONTROL.resolve(CampaignTimeoutRehearsal.WITNESS),
++                    output.resolve(CampaignTimeoutRehearsal.WITNESS));
++        }
++    }
++
+     private void saveRetryEvidence(Path output, Admin admin, ConfigurableApplicationContext realtime,
+             ConfigurableApplicationContext campaign, CampaignWorkerProcesses workers, Audit audit, MockPushEndpoint mock,
+             UUID campaignId, Instant scheduledAt) throws Exception {
+@@ -956,6 +987,9 @@
+             apiRequestTiming = api;
+             builder.sources(ApiRequestTiming.Wiring.class)
+                     .initializers(context -> context.getBeanFactory().registerSingleton("apiRequestTiming", api));
++        }
++        if (live && lane.equals("REALTIME") && timeoutRehearsal != null) {
++            builder.initializers(ctx -> ctx.getBeanFactory().registerSingleton("timeoutRehearsalFilter", timeoutRehearsal.registration()));
+         }
+         var failure = live && lane.equals("REALTIME") ? failureSupport : null;
+         if (failure != null) {
+@@ -1036,6 +1070,7 @@
+                 .timeout(Duration.ofSeconds(5)).header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build();
+         var capture = apiRequestTiming == null ? null : apiRequestTiming.open(ApiRequestTiming.Window.valueOf(phase));
+         try {
++            if (timeoutRehearsal != null) timeoutRehearsal.beforeProbe(phase);
+             if (failureSupport != null) failureSupport.open(phase);
+             var response = CampaignDeliveryDiagnostics.sendProbe(http, request, report, phase, ordinal, probes.size());
+             double clientMillis = seconds(start) * 1000;
+@@ -1044,6 +1079,11 @@
+             if (capture != null) apiRequestTiming.complete(capture, clientMillis, response.statusCode());
+             probes.add(new Probe(mapper.readTree(response.body()).path("notificationId").asText(), clientMillis));
+         } catch (Exception | AssertionError failure) {
++            if (failure instanceof java.net.http.HttpTimeoutException) {
++                realtimeTimeoutAt = Instant.now();
++                report.put("realtimeTimeoutAtUtc", realtimeTimeoutAt.toString());
++                if (timeoutRehearsal != null) report.put("timeoutRehearsalGateReached", timeoutRehearsal.releaseAfterTimeout());
++            }
+             captureFailure(failure, ApiFailurePilotSupport.classify(failure), app); throw failure;
+         } finally {
+             if (capture != null) apiRequestTiming.abort(capture);
+@@ -1536,7 +1576,12 @@
+             return cpuWindow.observations();
+         }
+
++        synchronized Instant[] campaignAcceptanceTimes() {
++            return campaignAcceptances.clone();
++        }
++
+         synchronized Map<String, Object> milestones(Instant scheduledAt) {
++            assertThat(campaignSeen.cardinality()).as("all measured campaign targets accepted").isEqualTo(targets);
+             var accepted = Arrays.stream(campaignAcceptances).skip(1).sorted().toList();
+             assertThat(accepted).hasSize(targets);
+             assertThat(accepted.getFirst()).isAfterOrEqualTo(scheduledAt);

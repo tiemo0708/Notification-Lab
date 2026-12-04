@@ -19,6 +19,8 @@ For --isolated-roles, add IsolatedCampaignMock.java and s9-scheduled-campaign-is
 Both Mock memory modes use MockMemoryProfile.java and s9-scheduled-campaign-mock-memory.patch.
 For --campaign-precheck-batch, add CampaignPermitPrecheck.java and s9-scheduled-campaign-precheck-batch.patch.
 For --precheck-100k, also apply s9-scheduled-campaign-precheck-100k.patch and compile the updated evidence helpers.
+For realtime timeout checkpoints, apply s9-scheduled-campaign-timeout-checkpoint.patch and compile
+CampaignAcceptanceCheckpoint.java, CampaignTimeoutRehearsal.java and IsolatedCampaignMock.java with the pilot.
 All images must be cached.
 """
 import argparse
@@ -117,13 +119,16 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
              consumers_per_process=None, warm_http=False, routing=None, request_partitions=None,
              delayed_response=False, observe_unforced=False, guarded_result_update=None, http_cpu_window=False,
              isolated_roles=False, isolated_mock_memory_mib=256, mock_memory_profile=False,
-             mock_memory_boundaries_only=False, campaign_precheck_batch=None, precheck_100k=False):
+             mock_memory_boundaries_only=False, campaign_precheck_batch=None, precheck_100k=False,
+             reproduce_realtime_timeout=None):
     measure_mock_memory = mock_memory_profile or mock_memory_boundaries_only
     if measure_mock_memory and (not isolated_roles or (mock_memory_profile and mock_memory_boundaries_only)):
         raise ValueError("Select one Mock memory mode with isolated roles")
     label_suffix = f"-{campaign_rate}qps" if compare_rate else ""
     flags = [*FLAGS, f"-Dcampaign.delivery.campaignRate={campaign_rate}"]
     targets = 100_000 if precheck_100k else 10_000
+    if reproduce_realtime_timeout:
+        flags.append(f"-Dcampaign.delivery.reproduceRealtimeTimeout={reproduce_realtime_timeout}")
     if precheck_100k:
         flags = [flag for flag in flags if not flag.startswith(("-Dcampaign.delivery.load=", "-Dcampaign.delivery.targets="))]
         flags.extend(("-Dcampaign.delivery.load=true", f"-Dcampaign.delivery.targets={targets}", "-Dcampaign.delivery.precheck100k=true"))
@@ -353,7 +358,11 @@ def main():
                         help="Compare one-target and up-to-five-target checks before Redis admission")
     parser.add_argument("--precheck-100k", action="store_true",
                         help="Measure 100,000 prepared targets with aggregate precheck counts and per-acceptance timing")
+    parser.add_argument("--reproduce-realtime-timeout", choices=("baseline", "mixed"),
+                        help="Hold the first realtime POST in this phase until its five-second client deadline")
     args = parser.parse_args()
+    if args.reproduce_realtime_timeout and not (args.isolated_roles and args.compare == "unforced-retry"):
+        parser.error("The realtime timeout rehearsal requires the isolated scheduled campaign with unforced provider responses")
     if args.precheck_100k and not (args.isolated_roles and args.campaign_precheck_batch is not None):
         parser.error("--precheck-100k requires --isolated-roles and an explicit --campaign-precheck-batch value")
     if args.campaign_precheck_batch is not None and args.compare != "unforced-retry":
@@ -397,6 +406,10 @@ def main():
             runtime / "classes/dev/jinhyeon/notificationlab/worker/CampaignPermitPrecheck.class").is_file():
         parser.error("A scheduled runtime with the campaign permit precheck is required")
     campaign_id = str(uuid.UUID(args.synthetic_campaign_id_file.read_text().strip()))
+    if args.precheck_100k or args.reproduce_realtime_timeout:
+        pilot = runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch"
+        if not all((pilot / name).is_file() for name in ("CampaignAcceptanceCheckpoint.class", "CampaignTimeoutRehearsal.class")):
+            parser.error("Build the scheduled runtime with s9-scheduled-campaign-timeout-checkpoint.patch to retain timeout evidence")
     if args.http_cpu_window and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignCpuWindow.class").is_file():
         parser.error("The HTTP and CPU timing overlay is required")
     if measure_mock_memory and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/MockMemoryProfile.class").is_file():
@@ -418,7 +431,8 @@ def main():
                  guarded_result_update=args.guarded_result_update, http_cpu_window=args.http_cpu_window,
                  isolated_roles=args.isolated_roles, isolated_mock_memory_mib=args.isolated_mock_memory_mib or 256,
                  mock_memory_profile=args.mock_memory_profile, mock_memory_boundaries_only=args.mock_memory_boundaries_only,
-                 campaign_precheck_batch=args.campaign_precheck_batch, precheck_100k=args.precheck_100k)
+                 campaign_precheck_batch=args.campaign_precheck_batch, precheck_100k=args.precheck_100k,
+                 reproduce_realtime_timeout=args.reproduce_realtime_timeout)
         return
     if args.compare == "warm-partitions":
         failures = []

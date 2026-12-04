@@ -1240,7 +1240,7 @@ python3 -m scripts.experiments.compare_campaign_prechecks runs runtime compariso
 
 완주한 역순 두 회차의 캠페인 200,000건, 예열 4,800건, 실시간 1,800건에서 MySQL과 HTTP Mock의 수락 ID 206,600쌍이 일치했다. 발송 시도 206,611회, 기존 수락 ID 재응답 11회, 유실·중복 수락 0건이었다. Outbox 이벤트 3,859개를 Kafka와 대조했고 재발행은 0회, DLQ는 0건이었다. 두 회차 모두 19개 파티션의 최종 지연이 0이었다. 단건 재측정에서 캠페인 10건과 실시간 1건이 HTTP 응답 타임아웃 뒤 재시도됐다. 고유 수락은 대상당 1건이었고 Mock은 11회 모두 기존 수락 ID를 다시 응답했다. 두 워커의 캠페인 완료량은 묶음 50,000·50,000건, 단건 50,001·49,999건이었다. 요청 파티션에서 A가 맡은 대상 1건은 재시도 파티션의 B가 완료했고 B가 맡은 2건은 A가 완료했다. DB의 최종 재시도 세대와 Kafka 재시도 레코드의 파티션 소유자를 대조해 이 차이를 확인했다. 단건 재측정의 실시간 API p99는 423.63ms, 최댓값은 4.376초였다. 새 부하 JUnit은 세 번 실행해 묶음과 단건 재측정이 통과했고 첫 단건 시도는 타임아웃으로 실패했다. Python 검증 테스트 31개가 통과했고 기본 Gradle test는 UP-TO-DATE였다. 실험 컨테이너·네트워크·볼륨 잔여 수는 각각 0개였다.
 
-다음 작업은 실시간 API 타임아웃으로 회차가 중단될 때도 Mock의 마지막 관측 수락 시각과 수락 건수를 보존하도록 실험 보고서를 보완하는 것이다.
+후속 실험에서 실시간 API 타임아웃 시점의 Mock 수락 기록을 검증했다. [후속 검증](#실시간-api-타임아웃-시점의-캠페인-수락-기록)
 
 정순 두 회차는 보관한 원자료에서 다시 집계해 기존 JSON과 대조했다. 재현할 때는 정순 실행 명령의 반복 순서를 `grouped single`로 지정하고 출력은 새 역순 실험 폴더에 저장한다. 중단된 단건 회차의 원자료는 역순 실험 폴더의 `single-incomplete`에 보관했다. 검증기는 완주 회차의 수락·API 지연을 판정하고 중단 회차의 마지막 워커 관측값과 로그 체크섬도 기록한다. [정순 실행 명령](#허가-전-db-확인-방식별-예약-캠페인-10만-건) · [정순 측정 자료](experiments/s9-local-campaign-precheck-100k-2026-12-05.json) · [역순 측정 자료](experiments/s9-local-campaign-precheck-reverse-100k-2026-12-05.json)
 
@@ -1248,6 +1248,34 @@ python3 -m scripts.experiments.compare_campaign_prechecks runs runtime compariso
 python3 -m scripts.experiments.compare_campaign_prechecks reverse-runs runtime reverse.json \
   --reverse-100k-against docs/experiments/s9-local-campaign-precheck-100k-2026-12-05.json
 ```
+
+## 실시간 API 타임아웃 시점의 캠페인 수락 기록
+
+로컬 4파티션·4컨슈머에서 준비한 10만 건 중 실시간 API가 5초 뒤 타임아웃될 때까지 Mock이 수락한 캠페인 알림은 2,138건이었다. 마지막 수락은 `2026-12-04T17:51:26.041578462Z`였다. 실험은 실패로 종료했으며 이 수치를 개별 Mock 관측 기록과 H2 멱등성 영수증으로 대조했다. [측정 JSON](experiments/s9-local-campaign-timeout-checkpoint-2026-12-05.json)
+
+| 실시간 API를 지연시킨 시점 | 캠페인 대상 | 타임아웃 관측 시각 (UTC) | 그때까지 고유 수락 | 마지막 고유 수락 시각 (UTC) |
+| --- | ---: | --- | ---: | --- |
+| 캠페인 발송 중 첫 실시간 요청 | 100,000 | `2026-12-04T17:51:26.043601921Z` | 2,138 | `2026-12-04T17:51:26.041578462Z` |
+| 캠페인 예약 시각 전 첫 실시간 요청 | 100,000 | `2026-12-04T17:53:32.259793632Z` | 0 | `null` |
+
+발송 중 마지막 수락과 타임아웃 사이의 간격은 2.023ms였다. Mock이 체크포인트를 읽을 때까지 추가로 관측한 2건은 타임아웃 이후라 제외했다. 예열·실시간 알림과 동일 대상의 202 재응답도 집계에서 제외했다. 두 회차 모두 클라이언트가 타임아웃된 실시간 요청의 서버 처리 결과는 미확정이다. 완주 시간과 전체 발송 구간의 실시간 API p95 역시 미확정으로 유지한다.
+
+이전 실패에서는 종료 처리 중 미수락 대상의 빈 시각을 정렬하다 전체 스냅샷 생성이 실패했다. 새 경로는 타임아웃을 잡은 같은 호스트의 UTC 시각을 Mock에 보내고, 대상별 첫 202 관측이 그 시각 이하인 항목의 개수와 최댓값을 구한다. 미완료 CPU 측정이나 DB·Kafka 최종 대조를 기다리지 않고 `result.json`의 `partialMockAcceptance`와 별도 파일 `partial-mock-acceptance.json`에 남긴다. 별도 파일은 같은 디렉터리에서 원자적으로 교체한다. 이전 회차의 워커 표본 73,804건은 그대로 보존하며 그 회차의 Mock 수락 수와 시각은 소급할 수 없다.
+
+로컬 Docker Linux에서 워커 JVM 2개에 컨슈머 각 2개, 요청 4파티션, CPU 0–3, 허가 전 DB 확인 단건, 캠페인 예산 1,000건/초와 HTTP Mock 1ms를 사용했다. 장애 재현 옵션은 선택한 단계의 첫 `POST /notifications` 응답을 실제 클라이언트의 5초 제한까지 대기시킨다. 두 회차 모두 부하 JUnit 종료 코드 1과 `HttpTimeoutException`을 유지했고 부분 기록 검증은 통과했다. 지연을 끈 정상 대조 회차는 캠페인 10,000건을 완주했고, 예열·실시간을 포함한 수락 영수증 12,546건이 일치했다. Python 검증 테스트 35개가 통과했고 기본 Gradle test는 UP-TO-DATE였다. 세 회차 종료 후 실험용 컨테이너·네트워크·볼륨은 각각 0개였다.
+
+직전 10만 건 실험 런타임을 복사하고, 당시 시험 소스에 [타임아웃 기록 패치](experiments/s9-scheduled-campaign-timeout-checkpoint.patch)를 적용한다. 변경된 `CampaignDeliveryPilotTest.java`와 `scripts/experiments/`의 `IsolatedCampaignMock.java`, `CampaignAcceptanceCheckpoint.java`, `CampaignTimeoutRehearsal.java`를 Java 21로 함께 컴파일한다. 10만 건 실행기는 타임아웃 기록 기능을 포함한 런타임인지 시작 전에 확인한다. 각 회차는 새로운 출력 폴더를 사용한다. 아래 예에서 `runtime`은 갱신한 클래스와 JAR 디렉터리이고 `campaign-id.txt`는 기존 실험의 합성 캠페인 UUID 파일이다. [재현 실행기](../scripts/run_shared_cpu_comparison.py) · [영수증 및 시각 검증기](../scripts/experiments/verify_campaign_timeout.py)
+
+```sh
+python3 scripts/run_shared_cpu_comparison.py runtime mixed-run campaign-id.txt \
+  --compare unforced-retry --request-partitions 4 --guarded-result-update false \
+  --http-cpu-window --isolated-roles --isolated-mock-memory-mib 384 \
+  --mock-memory-boundaries-only --campaign-precheck-batch false --precheck-100k \
+  --reproduce-realtime-timeout mixed
+python3 -m scripts.experiments.verify_campaign_timeout mixed-run
+```
+
+시작 전 0건을 확인하려면 출력 폴더를 바꾸고 `--reproduce-realtime-timeout baseline`을 사용한다. 정상 1만 건은 새 폴더에서 두 옵션 `--reproduce-realtime-timeout`과 `--precheck-100k`를 생략해 실행한다.
 
 ## AWS가 필요한가
 
