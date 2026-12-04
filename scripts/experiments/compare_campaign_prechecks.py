@@ -1,8 +1,9 @@
 """Compare single and grouped permit prechecks on prepared local campaigns."""
 
 import argparse
+import hashlib
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from .summarize_campaign_http_cpu import cpu_window, trial
@@ -130,10 +131,40 @@ def compare(root, runtime):
     return {"conditions": common, "trials": trials, "byPrecheckBatchEnabled": pooled}
 
 
-def compare_100k(root, runtime):
-    """Read a fresh single/grouped pair, including durable receipts and client-side probe timings."""
+def expected_completions(proof, ownership):
+    """Assign each verified round-robin target to the worker owning its final event."""
+    workers = proof["measuredWorkByProcess"]
+    request_owner = {p: name for name, work in workers.items() for p in work["requestPartitions"]}
+    retry_owner = {p: member.rsplit("-", 1)[0] for member, parts in ownership["retries"].items() for p in parts}
+    partitions = proof["campaignRequestPartitions"]
+    assert set(request_owner) == set(range(partitions)) and set(retry_owner.values()) <= workers.keys()
+    chunk_size = 100
+    expected = Counter()
+    for start in range(0, proof["measured"], chunk_size):
+        owner = request_owner[start // chunk_size % partitions]
+        expected[owner] += min(chunk_size, proof["measured"] - start)
+
+    retry_workers = {}
+    for event in proof["events"]["details"]:
+        if event["eventType"] == "NOTIFICATION_RETRY" and event["cohort"] == "measured":
+            key = (event["ordinal"], event["generation"])
+            owner = retry_owner[event["partition"]]
+            assert retry_workers.setdefault(key, owner) == owner, "A retry event has conflicting owners"
+    for target in proof["deliveries"]["multiAttemptTargets"]:
+        if target["cohort"] == "measured" and target["generation"] > 0:
+            ordinal = target["ordinal"]
+            expected[request_owner[(ordinal - 1) // chunk_size % partitions]] -= 1
+            expected[retry_workers[ordinal, target["generation"]]] += 1
+    return expected
+
+
+def compare_100k(root, runtime, *, grouped_first=False):
+    """Verify the prescribed order of two 100k runs, including receipts and client-side timings."""
     common, trials = None, []
-    for name, mode in (("single", "false"), ("grouped", "true")):
+    order = ("grouped", "single") if grouped_first else ("single", "grouped")
+    for name in order:
+        enabled = name == "grouped"
+        mode = str(enabled).lower()
         directory = root / name
         case, = directory.glob("01-*")
         proof = summarize(case, runtime)
@@ -160,7 +191,7 @@ def compare_100k(root, runtime):
             common = config
         assert config == common, "The two trials have different settings"
         workers = {}
-        enabled = mode == "true"
+        expected = expected_completions(proof, report["ownershipBefore"])
         for worker, work in proof["measuredWorkByProcess"].items():
             before = report["workerBefore"][worker]
             after = report["retryEvidence"]["workers"][worker]
@@ -169,7 +200,8 @@ def compare_100k(root, runtime):
             failures = after["initialCommits"]["failures"] - before["initialCommits"]["failures"]
             checks = after["quota"]["initialChecks"] - before["quota"]["initialChecks"]
             assert commits == checks and failures == 0
-            assert work["completed"] == 50_000 and commits >= work["completed"] // (5 if enabled else 1)
+            assert work["completed"] == expected[worker], "Worker total disagrees with final Kafka event ownership"
+            assert commits * (5 if enabled else 1) >= work["completed"]
             workers[worker] = dict(work, precheckCommits=commits)
         cpu = cpu_window(report["campaignCpuWindow"], report["scheduledAtUtc"], proof["acceptanceMs"], ROLES)
         api = report["apiRequestTiming"]
@@ -201,11 +233,82 @@ def compare_100k(root, runtime):
             "trials": trials}
 
 
+def compare_reverse_100k(root, runtime, forward_path):
+    result = compare_100k(root, runtime, grouped_first=True)
+    forward_bytes = forward_path.read_bytes()
+    forward = json.loads(forward_bytes)
+    assert [t["mode"] for t in forward["trials"]] == ["single", "grouped"], "Expected a single-first baseline"
+    assert forward["conditions"] == result["conditions"], "Run settings differ from the forward pair"
+    limits = result["thresholds"]
+    assert forward["thresholds"] == limits, "Acceptance criteria changed"
+    first, second = forward["trials"]
+    assert first["finishedUtc"] < second["startedUtc"]
+    assert second["finishedUtc"] < result["trials"][0]["startedUtc"], "Overlapping trials"
+
+    by_mode = {}
+    for previous, current in zip(reversed(forward["trials"]), result["trials"], strict=True):
+        assert previous["mode"] == current["mode"]
+        last_ms = previous["acceptanceMs"]["last"]
+        api_ms = previous["mixedRealtimeApi"]["p95"]
+        met_both = last_ms <= limits["lastAcceptanceMs"] and api_ms <= limits["mixedRealtimeP95Ms"]
+        assert previous["meetsBoth"] == met_both, "Forward verdict conflicts with measured values"
+        by_mode[current["mode"]] = {
+            "forwardLastMs": last_ms,
+            "forwardMixedApiP95Ms": api_ms,
+            "lastChangeMs": current["acceptanceMs"]["last"] - last_ms,
+            "mixedApiP95ChangeMs": current["mixedRealtimeApi"]["p95"] - api_ms,
+            "completedRuns": 2,
+            "runsMeetingBoth": sum(t["meetsBoth"] for t in (previous, current)),
+        }
+    result["againstForward"] = {"file": forward_path.name, "sha256": hashlib.sha256(forward_bytes).hexdigest(),
+                                "byMode": by_mode}
+    grouped, single = result["trials"]
+    attempts = sorted((interrupted_single_100k(d, root / "single") for d in root.glob("single-incomplete*")),
+                      key=lambda row: row["startedUtc"])
+    last_finish = grouped["finishedUtc"]
+    for attempt in attempts:
+        assert last_finish < attempt["startedUtc"] < attempt["finishedUtc"] < single["startedUtc"]
+        last_finish = attempt["finishedUtc"]
+    result["interruptedSingleAttempts"] = attempts
+    return result
+
+
+def interrupted_single_100k(directory, completed_directory):
+    case, = directory.glob("01-*")
+    launch = read(case / "launch.json")
+    completed = read(next(completed_directory.glob("01-*/launch.json")))
+    started = launch.pop("startedUtc")
+    completed.pop("startedUtc")
+    assert launch == completed and read(directory / "environment.json") == read(completed_directory / "environment.json")
+    finish = read(case / "finish.json")
+    raw, = case.rglob("result.json")
+    report = read(raw)
+    assert report["result"] == "FAIL" and finish["exitCode"] != 0 and report["targets"] == 100_000
+    samples = report.get("samples", [])
+    rows = report.get("apiRequestTiming", {}).get("rows", [])
+    last_sample = {k: samples[-1][k] for k in ("seconds", "campaignCompleted")} if samples else None
+    return {
+        "startedUtc": started, "finishedUtc": finish["finishedUtc"], "failureType": report["failureType"],
+        "exitCode": finish["exitCode"], "oomKilled": finish["oomKilled"], "peers": read(case / "peer-exits.json"),
+        "lastWorkerSample": last_sample, "completedMixedProbes": sum(row["window"] == "MIXED" for row in rows),
+        "lastAcceptanceMs": None, "fullRunMixedApiP95Ms": None, "meetsBoth": None,
+        "rawReportSha256": hashlib.sha256(raw.read_bytes()).hexdigest(),
+        "consoleSha256": hashlib.sha256((case / "console.log").read_bytes()).hexdigest(),
+    }
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("runs", "runtime", "output"):
         parser.add_argument(arg, type=Path)
-    parser.add_argument("--precheck-100k", action="store_true", help="Read one 100k run each in single/ and grouped/")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--precheck-100k", action="store_true", help="Read 100k runs in single then grouped order")
+    modes.add_argument("--reverse-100k-against", type=Path, metavar="FORWARD_JSON",
+                       help="Read 100k runs in grouped then single order and compare with the forward report")
     args = parser.parse_args()
-    run = compare_100k if args.precheck_100k else compare
-    args.output.write_text(json.dumps(run(args.runs, args.runtime), indent=2, allow_nan=False) + "\n")
+    if args.reverse_100k_against:
+        result = compare_reverse_100k(args.runs, args.runtime, args.reverse_100k_against)
+    else:
+        run = compare_100k if args.precheck_100k else compare
+        result = run(args.runs, args.runtime)
+    args.output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
