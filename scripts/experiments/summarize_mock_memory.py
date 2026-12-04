@@ -13,6 +13,8 @@ from .summarize_campaign_role_cpu import MIB, ROLES, pool, validate_topology
 from .summarize_worker_window import epoch_ns
 
 ORDER = (256, 384, 384, 256)
+PROFILE_ORDER = (False, True, True, False)
+PROFILE_FLAG = "-Dcampaign.delivery.mockMemoryProfile=true"
 MAX_INTERVAL_MS = 500
 COMPOSITION = (
     "memory.current",
@@ -125,23 +127,71 @@ def profile(window, samples, elapsed_ms):
     }
 
 
-def summarize(root, runtime):
-    rows, api = [], defaultdict(list)
+def profile_evidence(case, window, elapsed_ms, flags, enabled):
+    property_name = PROFILE_FLAG.split("=")[0]
+    settings = [flag for flag in flags if flag.split("=")[0] == property_name]
+    assert settings == ([PROFILE_FLAG] if enabled else []), "Unexpected Mock memory flag"
+    traces = list(case.rglob("mock-memory-samples.json"))
+    assert len(traces) == int(enabled), "Unexpected number of Mock memory traces"
+    for side in ("start", "end"):
+        assert ("mockMemory" in window[side]) == enabled, "Mock memory boundary and flag differ"
+    if not enabled:
+        return None, {}
+    payload = traces[0].read_bytes()
+    return profile(window, json.loads(payload), elapsed_ms), {
+        "memorySamples": hashlib.sha256(payload).hexdigest()
+    }
+
+
+def profile_pairs(rows):
+    assert tuple(row["memoryProfileEnabled"] for row in rows) == PROFILE_ORDER
+    pairs = []
+    for off, on in ((rows[0], rows[1]), (rows[3], rows[2])):
+        off_last, on_last = (row["acceptanceMs"]["last"] for row in (off, on))
+        pairs.append(
+            {
+                "offRun": off["run"],
+                "onRun": on["run"],
+                "lastOnMinusOffMs": on_last - off_last,
+                "lastChangePercent": 100 * (on_last - off_last) / off_last,
+                "acceptanceP95OnMinusOffMs": on["acceptanceMs"]["p95"] - off["acceptanceMs"]["p95"],
+                "apiP95OnMinusOffMs": on["mixedRealtimeApi"]["p95"] - off["mixedRealtimeApi"]["p95"],
+            }
+        )
+    return pairs
+
+
+def summarize(root, runtime, *, compare_profile=False):
+    rows, runs_by_setting, api_by_setting = [], defaultdict(list), defaultdict(list)
     common = None
-    for i, mib in enumerate(ORDER, 1):
+    settings = (
+        [(384, enabled) for enabled in PROFILE_ORDER] if compare_profile else [(mib, True) for mib in ORDER]
+    )
+    for i, (mib, enabled) in enumerate(settings, 1):
         directory = root / f"{i:02}"
         cfg, row, mixed = trial(directory, runtime, ROLES)
         (case,) = directory.glob("01-*")
         raw = read(next(case.rglob("result.json")))
-        (trace,) = case.rglob("mock-memory-samples.json")
-        assert "-Dcampaign.delivery.mockMemoryProfile=true" in cfg["flags"]
+        memory, extra_checksums = profile_evidence(
+            case, raw["campaignCpuWindow"], row["cpu"]["elapsedMs"], cfg["flags"], enabled
+        )
         assert "-Dcampaign.delivery.isolatedRoles=true" in cfg["flags"]
-        assert int(cfg["sharedCpu"]["app"].pop("memoryMax")) == (1152 - mib) * MIB
+        assert int(cfg["sharedCpu"]["app"]["memoryMax"]) == (1152 - mib) * MIB
+        topology = raw["roleCgroups"]
+        if compare_profile:
+            cfg["flags"] = [flag for flag in cfg["flags"] if flag != PROFILE_FLAG]
+            cfg["roleResources"] = {
+                name: {k: group[k] for k in ("cpus", "quota", "weight", "memoryMax")}
+                for name, group in topology.items()
+            }
+            setting = "on" if enabled else "off"
+        else:
+            del cfg["sharedCpu"]["app"]["memoryMax"]
+            setting = str(mib)
         if common is None:
             common = cfg
         assert cfg == common, "Workload, artifacts, host or cgroup settings differ"
 
-        topology = raw["roleCgroups"]
         validate_topology(
             topology,
             {k: s["pid"] for k, s in raw["workerBefore"].items()},
@@ -149,7 +199,6 @@ def summarize(root, runtime):
             read(case / "peer-exits.json"),
             mib,
         )
-        memory = profile(raw["campaignCpuWindow"], read(trace), row["cpu"]["elapsedMs"])
         for group in row["cpu"]["groups"].values():
             assert group["counterDeltas"]["memory_oom"] == group["counterDeltas"]["memory_oom_kill"] == 0
         # The old CPU observer and the new memory detail read memory.events at different instants
@@ -164,46 +213,46 @@ def summarize(root, runtime):
         assert verified["matchedReceipts"] == sum(verified["dbByCohort"].values())
         assert verified["outboxEvents"] == verified["matchedEvents"]
         assert all(w["completed"] == 5000 for w in row["workers"].values())
-        api[mib].extend(mixed)
-        rows.append(
-            {
-                **{
-                    k: row[k]
-                    for k in (
-                        "run",
-                        "startedUtc",
-                        "acceptanceMs",
-                        "acceptedPerSecond",
-                        "mixedRealtimeApi",
-                        "workers",
-                        "verified",
-                    )
-                },
-                "mockMiB": mib,
-                "roleMemoryLimitsMiB": {k: int(role["memoryMax"]) // MIB for k, role in topology.items()},
-                "windowMs": cpu["elapsedMs"],
-                "boundaryReadMs": cpu["readBracketsMs"],
-                "originalLimitEventDelta": cpu["groups"]["mock"]["counterDeltas"]["memory_max"],
-                "cpuSomePercent": {k: v["cpuSomePercent"] for k, v in cpu["groups"].items()},
-                "meanHttpMs": {
-                    k: row["http"][k]["meanMs"]
-                    for k in (
-                        "CLIENT_TOTAL",
-                        "SERVER_SERVLET",
-                        "SERVER_LOCK_WAIT",
-                        "SERVER_CHECKPOINT",
-                    )
-                },
-                "memory": memory,
-                "checksums": {
-                    **row["checksums"],
-                    "memorySamples": hashlib.sha256(trace.read_bytes()).hexdigest(),
-                },
-            }
-        )
-    return {
+        observed_run = {
+            **{
+                k: row[k]
+                for k in (
+                    "run",
+                    "startedUtc",
+                    "acceptanceMs",
+                    "acceptedPerSecond",
+                    "mixedRealtimeApi",
+                    "workers",
+                    "verified",
+                )
+            },
+            "mockMiB": mib,
+            "roleMemoryLimitsMiB": {k: int(role["memoryMax"]) // MIB for k, role in topology.items()},
+            "windowMs": cpu["elapsedMs"],
+            "boundaryReadMs": cpu["readBracketsMs"],
+            "originalLimitEventDelta": cpu["groups"]["mock"]["counterDeltas"]["memory_max"],
+            "cpuSomePercent": {k: v["cpuSomePercent"] for k, v in cpu["groups"].items()},
+            "meanHttpMs": {
+                k: row["http"][k]["meanMs"]
+                for k in (
+                    "CLIENT_TOTAL",
+                    "SERVER_SERVLET",
+                    "SERVER_LOCK_WAIT",
+                    "SERVER_CHECKPOINT",
+                )
+            },
+            "memory": memory,
+            "checksums": {**row["checksums"], **extra_checksums},
+        }
+        if compare_profile:
+            observed_run["memoryProfileEnabled"] = enabled
+        rows.append(observed_run)
+        runs_by_setting[setting].append(observed_run)
+        api_by_setting[setting].extend(mixed)
+    pooled = {setting: pool(group, api_by_setting[setting]) for setting, group in runs_by_setting.items()}
+    result = {
         "conditions": common,
-        "mockMemoryMiBOrder": list(ORDER),
+        "mockMemoryMiBOrder": [mib for mib, _ in settings],
         "memoryUnits": {
             "gauges": "bytes",
             "psi.some": "microseconds",
@@ -219,16 +268,24 @@ def summarize(root, runtime):
             "mixedP95LimitMs": 50,
         },
         "trials": rows,
-        "byMockMiB": {
-            str(mib): pool([r for r in rows if r["mockMiB"] == mib], samples) for mib, samples in api.items()
-        },
     }
+    if compare_profile:
+        result["byMemoryProfile"] = pooled
+        result["adjacentPairs"] = profile_pairs(rows)
+    else:
+        result["byMockMiB"] = pooled
+    return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("runs", "runtime", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument(
+        "--compare-profile",
+        action="store_true",
+        help="Compare off/on/on/off at 384 MiB with identical benchmark artifacts",
+    )
     args = parser.parse_args()
-    report = summarize(args.runs, args.runtime)
+    report = summarize(args.runs, args.runtime, compare_profile=args.compare_profile)
     args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")

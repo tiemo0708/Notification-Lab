@@ -1,6 +1,17 @@
+import hashlib
+import json
+from pathlib import Path
+import tempfile
 import unittest
 
-from .summarize_mock_memory import COMPOSITION, COUNTERS, profile
+from .summarize_mock_memory import (
+    COMPOSITION,
+    COUNTERS,
+    PROFILE_FLAG,
+    profile,
+    profile_evidence,
+    profile_pairs,
+)
 
 
 def tick(ms, values, width=1):
@@ -85,3 +96,46 @@ class MockMemoryTest(unittest.TestCase):
         timeline = profile(self.window, self.samples, 300)["timeline"]
         self.assertEqual(timeline["intervalsWithLimitEvents"], 0)
         self.assertEqual(timeline["atEndOfIntervalsWithLimitEventsBytes"], {})
+
+    def test_disabled_profile_requires_no_trace_or_boundary_gauges(self):
+        disabled = {side: {} for side in ("start", "end")}
+        with tempfile.TemporaryDirectory() as directory:
+            case = Path(directory)
+            self.assertEqual(profile_evidence(case, disabled, 300, [], False), (None, {}))
+            with self.assertRaisesRegex(AssertionError, "boundary"):
+                profile_evidence(case, {**disabled, "end": self.window["end"]}, 300, [], False)
+            (case / "mock-memory-samples.json").write_text("[]")
+            with self.assertRaisesRegex(AssertionError, "traces"):
+                profile_evidence(case, disabled, 300, [], False)
+
+    def test_enabled_profile_checks_setting_trace_and_both_boundaries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            case = Path(directory)
+            payload = json.dumps(self.samples).encode()
+            (case / "mock-memory-samples.json").write_bytes(payload)
+            memory, checksums = profile_evidence(case, self.window, 300, [PROFILE_FLAG], True)
+            self.assertEqual(memory["timeline"]["interiorSamples"], 2)
+            self.assertEqual(checksums["memorySamples"], hashlib.sha256(payload).hexdigest())
+            with self.assertRaisesRegex(AssertionError, "flag"):
+                profile_evidence(case, self.window, 300, [], True)
+            with self.assertRaisesRegex(AssertionError, "boundary"):
+                profile_evidence(case, {**self.window, "start": {}}, 300, [PROFILE_FLAG], True)
+
+    def test_adjacent_pairs_use_the_off_run_as_denominator_in_both_orders(self):
+        rows = [
+            {
+                "run": str(i),
+                "memoryProfileEnabled": on,
+                "acceptanceMs": {"last": last, "p95": last - 1},
+                "mixedRealtimeApi": {"p95": api},
+            }
+            for i, (on, last, api) in enumerate(
+                ((False, 20, 10), (True, 30, 12), (True, 8, 6), (False, 10, 7)), 1
+            )
+        ]
+        a, b = profile_pairs(rows)
+        self.assertEqual((a["offRun"], a["onRun"], a["lastChangePercent"]), ("1", "2", 50))
+        self.assertEqual((b["offRun"], b["onRun"], b["lastChangePercent"]), ("4", "3", -20))
+        self.assertEqual((a["apiP95OnMinusOffMs"], b["apiP95OnMinusOffMs"]), (2, -1))
+        with self.assertRaises(AssertionError):
+            profile_pairs([rows[1], rows[0], *rows[2:]])

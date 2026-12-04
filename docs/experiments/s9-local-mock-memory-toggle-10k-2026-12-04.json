@@ -1,0 +1,1197 @@
+{
+  "conditions": {
+    "flags": [
+      "-Xms128m",
+      "-Xmx768m",
+      "-XX:ActiveProcessorCount=4",
+      "-Djunit.jupiter.execution.timeout.test.method.default=10m",
+      "-Dcampaign.delivery.load=false",
+      "-Dcampaign.delivery.targets=10000",
+      "-Dcampaign.delivery.partitionComparison=true",
+      "-Dcampaign.delivery.consumerComparison=true",
+      "-Dcampaign.delivery.resultCommitSize=5",
+      "-Dcampaign.delivery.apiTiming=true",
+      "-Dcampaign.delivery.campaignWorkerDbTiming=true",
+      "-Dcampaign.delivery.transientQuotaRecovery=true",
+      "-Dapp.worker.campaign-claim-batch-enabled=true",
+      "-Dapp.worker.campaign-attempt-multirow-enabled=true",
+      "-Dapp.worker.campaign-event-lookup-batch-enabled=false",
+      "-Dcampaign.delivery.mysqlCpuLimit=2",
+      "-Dcampaign.delivery.campaignRate=1000",
+      "-Dapp.worker.campaign-guarded-result-update-enabled=false",
+      "-Dcampaign.delivery.httpCpuWindow=true",
+      "-Dcampaign.delivery.isolatedRoles=true",
+      "-Dcampaign.delivery.warmHttpTiming=true",
+      "-Dcampaign.delivery.campaignConsumers=2",
+      "-Dcampaign.delivery.campaignPartitions=4",
+      "-Dcampaign.delivery.scheduleLeadSeconds=140",
+      "-Dcampaign.delivery.balancedPartitionRouting=true",
+      "-Dcampaign.delivery.twoWorkerProcesses=true",
+      "-Dcampaign.delivery.observeUnforced=true"
+    ],
+    "environment": {
+      "images": {
+        "mysql": "mysql:8.4.8",
+        "kafka": "apache/kafka:4.0.2",
+        "redis": "redis:7.4.11-alpine",
+        "app": "eclipse-temurin:21-jre"
+      },
+      "imageIds": {
+        "mysql": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+        "kafka": "sha256:d6d91fc218402c6de180183ec7bab31599ecf316810a6e232ac880db00812900",
+        "redis": "sha256:ec4f171e9ff071bb2a1c936057d3be00206069b028b6c0d61df2477e1dd02c42",
+        "app": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0"
+      },
+      "docker": {
+        "vcpus": 10,
+        "memoryBytes": 8319438848,
+        "cgroup": "2",
+        "architecture": "aarch64"
+      }
+    },
+    "runtime": {
+      "lib": {
+        "files": 121,
+        "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+      },
+      "classes": {
+        "files": 376,
+        "sha256": "7213a595d7dd3ce3c01f2ed8c8275dc55eafe75b36bd19bc6a96337522e686ac"
+      }
+    },
+    "sharedCpu": {
+      "app": {
+        "memoryMax": "805306368",
+        "cpuMax": "max 100000",
+        "effectiveCpuList": "0-3"
+      },
+      "mysql": {
+        "memoryMax": "2147483648",
+        "cpuMax": "200000 100000",
+        "effectiveCpuList": "0-3"
+      },
+      "kafka": {
+        "memoryMax": "1073741824",
+        "cpuMax": "100000 100000",
+        "effectiveCpuList": "0-3"
+      },
+      "redis": {
+        "memoryMax": "268435456",
+        "cpuMax": "100000 100000",
+        "effectiveCpuList": "0-3"
+      },
+      "processAffinity": "0-3",
+      "online": "0-9",
+      "threadSiblings": {
+        "0": "0",
+        "1": "1",
+        "2": "2",
+        "3": "3"
+      }
+    },
+    "mysqlDurability": {
+      "campaign": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      },
+      "realtime": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      }
+    },
+    "databaseLayout": "SHARED_INSTANCE",
+    "profile": "campaign-flexible",
+    "routing": "ordinal-round-robin",
+    "mock": {
+      "mode": "SUCCESS",
+      "delayMs": 1,
+      "delayedResponses": 0
+    },
+    "roleResources": {
+      "campaign-a": {
+        "cpus": "0-3",
+        "quota": "max 100000",
+        "weight": "100",
+        "memoryMax": "469762048"
+      },
+      "campaign-b": {
+        "cpus": "0-3",
+        "quota": "max 100000",
+        "weight": "100",
+        "memoryMax": "469762048"
+      },
+      "app": {
+        "cpus": "0-3",
+        "quota": "max 100000",
+        "weight": "100",
+        "memoryMax": "805306368"
+      },
+      "mock": {
+        "cpus": "0-3",
+        "quota": "max 100000",
+        "weight": "100",
+        "memoryMax": "402653184"
+      },
+      "mysql": {
+        "cpus": "0-3",
+        "quota": "200000 100000",
+        "weight": "100",
+        "memoryMax": "2147483648"
+      }
+    }
+  },
+  "mockMemoryMiBOrder": [
+    384,
+    384,
+    384,
+    384
+  ],
+  "memoryUnits": {
+    "gauges": "bytes",
+    "psi.some": "microseconds",
+    "psi.full": "microseconds",
+    "pgscanAndPgsteal": "pages",
+    "memory.peak": "peak since cgroup creation, including warm-up",
+    "composition": "end of a sampled interval with a limit-event increase, not the allocation instant"
+  },
+  "timing": {
+    "periodicFixedDelayMs": 100,
+    "maxCompositionIntervalMs": 500,
+    "tenThousandLimitMs": 12000,
+    "mixedP95LimitMs": 50
+  },
+  "trials": [
+    {
+      "run": "01",
+      "startedUtc": "2026-12-04T13:50:33.188710+00:00",
+      "acceptanceMs": {
+        "first": 176.430585,
+        "p95": 12167.866757,
+        "last": 12861.809174
+      },
+      "acceptedPerSecond": 777.4955968259027,
+      "mixedRealtimeApi": {
+        "max": 30.479958,
+        "p99": 30.479958,
+        "p50": 6.671083,
+        "count": 62,
+        "p95": 16.683
+      },
+      "workers": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 5000,
+          "providerCalls": 5000
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 5000,
+          "providerCalls": 5000
+        }
+      },
+      "verified": {
+        "dbByCohort": {
+          "measured": 10000,
+          "realtime": 112,
+          "warm": 2400
+        },
+        "matchedReceipts": 12512,
+        "attempts": 12512,
+        "priorAttemptErrors": {},
+        "mockRequests": 12512,
+        "nonAccepted": 0,
+        "duplicateRequests": 0,
+        "idempotencyReplays": 0,
+        "outboxEvents": 236,
+        "matchedEvents": 236,
+        "repeatedEvents": 0,
+        "unmatchedRecords": 0,
+        "campaignOffsets": {
+          "requested": 124,
+          "retry": 0,
+          "dlq": 0
+        },
+        "realtimeOffsets": {
+          "requested": 112,
+          "retry": 0,
+          "dlq": 0
+        },
+        "lag": 0,
+        "partitions": 19,
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "mockMiB": 384,
+      "roleMemoryLimitsMiB": {
+        "campaign-a": 448,
+        "campaign-b": 448,
+        "app": 768,
+        "mock": 384,
+        "mysql": 2048
+      },
+      "windowMs": 12846.090131500001,
+      "boundaryReadMs": [
+        31.218417,
+        2.12875
+      ],
+      "originalLimitEventDelta": 1486,
+      "cpuSomePercent": {
+        "mock": 4.766858972119769,
+        "mysql": 9.22931403924036,
+        "campaign-a": 4.201504072250951,
+        "campaign-b": 3.936738687205123,
+        "app": 1.878844049273515
+      },
+      "meanHttpMs": {
+        "CLIENT_TOTAL": 2.7783532604,
+        "SERVER_SERVLET": 2.4510389934,
+        "SERVER_LOCK_WAIT": 0.3679116918,
+        "SERVER_CHECKPOINT": 0.6122282434999999
+      },
+      "memory": null,
+      "checksums": {
+        "report": "74dd9fb7ec635d290a2f97158ac30fbd1ac026601caa0b458dc3ccd30dcd6e03",
+        "checkpoint": "86da936e52d746dd78ca56c0865f9d64e2bfe5bcf81f80bcc33ce9c92793f1ef",
+        "httpDurations": "192508fd67ef8a448726af5418185b70c6bc67b4be571fc3f8bb0f33a947f549",
+        "workerTraces": {
+          "campaign-a": "e342064e1b13840b48774220ac4d8edd975fe4b5bf3e8f24bf092ad003297b59",
+          "campaign-b": "b4e164d2703288a8ee7290dc6fffb7729bea1b13764ad6946af089b61b041b94"
+        }
+      },
+      "memoryProfileEnabled": false
+    },
+    {
+      "run": "02",
+      "startedUtc": "2026-12-04T13:53:23.480739+00:00",
+      "acceptanceMs": {
+        "first": 203.145886,
+        "p95": 13943.907253,
+        "last": 14677.651629
+      },
+      "acceptedPerSecond": 681.3078994354977,
+      "mixedRealtimeApi": {
+        "p95": 38.684749999999994,
+        "count": 68,
+        "p50": 7.840584,
+        "p99": 147.963875,
+        "max": 147.963875
+      },
+      "workers": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 5000,
+          "providerCalls": 5000
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 5000,
+          "providerCalls": 5000
+        }
+      },
+      "verified": {
+        "dbByCohort": {
+          "measured": 10000,
+          "realtime": 118,
+          "warm": 2400
+        },
+        "matchedReceipts": 12518,
+        "attempts": 12518,
+        "priorAttemptErrors": {},
+        "mockRequests": 12518,
+        "nonAccepted": 0,
+        "duplicateRequests": 0,
+        "idempotencyReplays": 0,
+        "outboxEvents": 242,
+        "matchedEvents": 242,
+        "repeatedEvents": 0,
+        "unmatchedRecords": 0,
+        "campaignOffsets": {
+          "requested": 124,
+          "retry": 0,
+          "dlq": 0
+        },
+        "realtimeOffsets": {
+          "requested": 118,
+          "retry": 0,
+          "dlq": 0
+        },
+        "lag": 0,
+        "partitions": 19,
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "mockMiB": 384,
+      "roleMemoryLimitsMiB": {
+        "campaign-a": 448,
+        "campaign-b": 448,
+        "app": 768,
+        "mock": 384,
+        "mysql": 2048
+      },
+      "windowMs": 14652.763486,
+      "boundaryReadMs": [
+        33.40075,
+        2.247292
+      ],
+      "originalLimitEventDelta": 880,
+      "cpuSomePercent": {
+        "mock": 6.570664986982784,
+        "mysql": 11.37586095341415,
+        "campaign-a": 4.983612822917027,
+        "campaign-b": 5.302631143554377,
+        "app": 3.5376671471922236
+      },
+      "meanHttpMs": {
+        "CLIENT_TOTAL": 3.0950959685,
+        "SERVER_SERVLET": 2.6939546504000003,
+        "SERVER_LOCK_WAIT": 0.451497376,
+        "SERVER_CHECKPOINT": 0.6843220816000001
+      },
+      "memory": {
+        "boundaryStart": {
+          "memory.current": 361279488,
+          "memory.peak": 361562112,
+          "memory.swap.current": 0,
+          "anon": 257626112,
+          "file": 99401728,
+          "kernel": 3112960,
+          "kernel_stack": 344064,
+          "pagetables": 778240,
+          "sock": 0,
+          "shmem": 0,
+          "file_mapped": 3919872,
+          "file_dirty": 16384,
+          "file_writeback": 0,
+          "inactive_file": 52269056,
+          "active_file": 47132672,
+          "slab": 1974992,
+          "workingset_refault_file": 13185,
+          "pgscan": 0,
+          "pgsteal": 0,
+          "pgscan_kswapd": 0,
+          "pgscan_direct": 0,
+          "pgsteal_kswapd": 0,
+          "pgsteal_direct": 0,
+          "pgmajfault": 32,
+          "event.low": 0,
+          "event.high": 0,
+          "event.max": 0,
+          "event.oom": 0,
+          "event.oom_kill": 0,
+          "event.oom_group_kill": 0,
+          "event.sock_throttled": 0,
+          "psi.some": 52269,
+          "psi.full": 52077,
+          "VmRSS": 281415680,
+          "RssAnon": 257679360,
+          "RssFile": 23736320,
+          "RssShmem": 0,
+          "VmSwap": 0,
+          "heap.used": 47893456,
+          "heap.committed": 64946176,
+          "heap.max": 129761280,
+          "nonheap.used": 87314016,
+          "h2.fileBytes": 45314048,
+          "kernelPageBytes": 4096
+        },
+        "boundaryEnd": {
+          "memory.current": 402587648,
+          "memory.peak": 402661376,
+          "memory.swap.current": 0,
+          "anon": 288976896,
+          "file": 108593152,
+          "kernel": 4116480,
+          "kernel_stack": 409600,
+          "pagetables": 847872,
+          "sock": 4096,
+          "shmem": 0,
+          "file_mapped": 3919872,
+          "file_dirty": 16384,
+          "file_writeback": 0,
+          "inactive_file": 61444096,
+          "active_file": 47149056,
+          "slab": 2831200,
+          "workingset_refault_file": 13208,
+          "pgscan": 41586,
+          "pgsteal": 41582,
+          "pgscan_kswapd": 0,
+          "pgscan_direct": 41586,
+          "pgsteal_kswapd": 0,
+          "pgsteal_direct": 41582,
+          "pgmajfault": 32,
+          "event.low": 0,
+          "event.high": 0,
+          "event.max": 880,
+          "event.oom": 0,
+          "event.oom_kill": 0,
+          "event.oom_group_kill": 0,
+          "event.sock_throttled": 0,
+          "psi.some": 64507,
+          "psi.full": 63539,
+          "VmRSS": 312713216,
+          "RssAnon": 288976896,
+          "RssFile": 23736320,
+          "RssShmem": 0,
+          "VmSwap": 0,
+          "heap.used": 61468664,
+          "heap.committed": 85053440,
+          "heap.max": 129761280,
+          "nonheap.used": 83159960,
+          "h2.fileBytes": 224731136,
+          "kernelPageBytes": 4096
+        },
+        "counterDeltas": {
+          "pgscan": 41586,
+          "pgsteal": 41582,
+          "pgscan_direct": 41586,
+          "pgsteal_direct": 41582,
+          "pgscan_kswapd": 0,
+          "pgsteal_kswapd": 0,
+          "pgmajfault": 0,
+          "workingset_refault_file": 23,
+          "psi.some": 12238,
+          "psi.full": 11462,
+          "event.max": 880,
+          "event.sock_throttled": 0,
+          "event.oom": 0,
+          "event.oom_kill": 0
+        },
+        "directReclaimedMiB": 162.4296875,
+        "totalReclaimedMiB": 162.4296875,
+        "memorySomePercent": 0.08352008146239999,
+        "memoryFullPercent": 0.07822415212633017,
+        "timeline": {
+          "interiorSamples": 141,
+          "maxReadMs": 84.354792,
+          "maxGapMs": 278.490625,
+          "excludedLongIntervals": [],
+          "limitEventsInEligibleIntervals": 880,
+          "intervalsWithLimitEvents": 94,
+          "intervalsWithoutLimitEvents": 48,
+          "allObservedBytes": {
+            "memory.current": {
+              "min": 361279488,
+              "median": 402509824,
+              "max": 402653184
+            },
+            "anon": {
+              "min": 257626112,
+              "median": 279166976,
+              "max": 288976896
+            },
+            "file": {
+              "min": 99381248,
+              "median": 111546368,
+              "max": 120320000
+            },
+            "sock": {
+              "min": 0,
+              "median": 0,
+              "max": 8192
+            },
+            "kernel": {
+              "min": 3112960,
+              "median": 4063232,
+              "max": 4190208
+            },
+            "file_dirty": {
+              "min": 4096,
+              "median": 16384,
+              "max": 49152
+            },
+            "VmRSS": {
+              "min": 281415680,
+              "median": 302903296,
+              "max": 312713216
+            },
+            "RssAnon": {
+              "min": 257679360,
+              "median": 279166976,
+              "max": 288976896
+            },
+            "memory.swap.current": {
+              "min": 0,
+              "median": 0,
+              "max": 0
+            },
+            "VmSwap": {
+              "min": 0,
+              "median": 0,
+              "max": 0
+            }
+          },
+          "atEndOfIntervalsWithLimitEventsBytes": {
+            "memory.current": {
+              "min": 401506304,
+              "median": 402567168.0,
+              "max": 402653184
+            },
+            "anon": {
+              "min": 277594112,
+              "median": 282109952.0,
+              "max": 288976896
+            },
+            "file": {
+              "min": 108449792,
+              "median": 115556352.0,
+              "max": 120320000
+            },
+            "sock": {
+              "min": 0,
+              "median": 0.0,
+              "max": 8192
+            },
+            "kernel": {
+              "min": 3883008,
+              "median": 4096000.0,
+              "max": 4190208
+            },
+            "file_dirty": {
+              "min": 4096,
+              "median": 16384.0,
+              "max": 45056
+            },
+            "VmRSS": {
+              "min": 301330432,
+              "median": 305846272.0,
+              "max": 312713216
+            },
+            "RssAnon": {
+              "min": 277594112,
+              "median": 282109952.0,
+              "max": 288976896
+            },
+            "memory.swap.current": {
+              "min": 0,
+              "median": 0.0,
+              "max": 0
+            },
+            "VmSwap": {
+              "min": 0,
+              "median": 0.0,
+              "max": 0
+            }
+          },
+          "atEndOfIntervalsWithoutLimitEventsBytes": {
+            "memory.current": {
+              "min": 361279488,
+              "median": 375881728.0,
+              "max": 401199104
+            },
+            "anon": {
+              "min": 257626112,
+              "median": 272332800.0,
+              "max": 278667264
+            },
+            "file": {
+              "min": 99381248,
+              "median": 99381248.0,
+              "max": 117608448
+            },
+            "sock": {
+              "min": 0,
+              "median": 0.0,
+              "max": 8192
+            },
+            "kernel": {
+              "min": 3112960,
+              "median": 3301376.0,
+              "max": 3850240
+            },
+            "file_dirty": {
+              "min": 16384,
+              "median": 16384.0,
+              "max": 49152
+            },
+            "VmRSS": {
+              "min": 281473024,
+              "median": 296069120.0,
+              "max": 302403584
+            },
+            "RssAnon": {
+              "min": 257736704,
+              "median": 272332800.0,
+              "max": 278667264
+            },
+            "memory.swap.current": {
+              "min": 0,
+              "median": 0.0,
+              "max": 0
+            },
+            "VmSwap": {
+              "min": 0,
+              "median": 0.0,
+              "max": 0
+            }
+          }
+        }
+      },
+      "checksums": {
+        "report": "de0dca286252a4fa2161c80c710b908e5dbb26328b6c30f80b0d9799cb879463",
+        "checkpoint": "abdf7850896fe151260fc7ddafa82ac45df45e641e986f475300651b4feb7064",
+        "httpDurations": "505fb793c0f6cf071f16b57c8a9feaf564e6741cfb4b6d7080685526947a66e0",
+        "workerTraces": {
+          "campaign-a": "6fbd172d4ba5d1846db4f2c75a293479fd4eec8f1d58e28f5ddbce73327592a3",
+          "campaign-b": "1f841efb403be05f63a08724c8f7b92b5de76628cb7f7a492c3a85d59762ef04"
+        },
+        "memorySamples": "4243f35411db245260e34cee52b4025dbd78e8eccbadf82a7947e4e4c6fc2b63"
+      },
+      "memoryProfileEnabled": true
+    },
+    {
+      "run": "03",
+      "startedUtc": "2026-12-04T13:56:15.502057+00:00",
+      "acceptanceMs": {
+        "first": 139.519674,
+        "p95": 13184.873097,
+        "last": 14108.245
+      },
+      "acceptedPerSecond": 708.8053829516002,
+      "mixedRealtimeApi": {
+        "p99": 39.2085,
+        "max": 39.2085,
+        "p95": 19.362417,
+        "count": 67,
+        "p50": 6.966833
+      },
+      "workers": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 5000,
+          "providerCalls": 5000
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 5000,
+          "providerCalls": 5000
+        }
+      },
+      "verified": {
+        "dbByCohort": {
+          "measured": 10000,
+          "realtime": 117,
+          "warm": 2400
+        },
+        "matchedReceipts": 12517,
+        "attempts": 12517,
+        "priorAttemptErrors": {},
+        "mockRequests": 12517,
+        "nonAccepted": 0,
+        "duplicateRequests": 0,
+        "idempotencyReplays": 0,
+        "outboxEvents": 241,
+        "matchedEvents": 241,
+        "repeatedEvents": 0,
+        "unmatchedRecords": 0,
+        "campaignOffsets": {
+          "requested": 124,
+          "retry": 0,
+          "dlq": 0
+        },
+        "realtimeOffsets": {
+          "requested": 117,
+          "retry": 0,
+          "dlq": 0
+        },
+        "lag": 0,
+        "partitions": 19,
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "mockMiB": 384,
+      "roleMemoryLimitsMiB": {
+        "app": 768,
+        "mock": 384,
+        "campaign-a": 448,
+        "campaign-b": 448,
+        "mysql": 2048
+      },
+      "windowMs": 14097.543048,
+      "boundaryReadMs": [
+        20.42575,
+        3.545916
+      ],
+      "originalLimitEventDelta": 636,
+      "cpuSomePercent": {
+        "campaign-a": 4.841758579320921,
+        "app": 2.2045756408886548,
+        "campaign-b": 4.951855778153038,
+        "mock": 6.454599903698056,
+        "mysql": 11.014912277358134
+      },
+      "meanHttpMs": {
+        "CLIENT_TOTAL": 3.0054724304,
+        "SERVER_SERVLET": 2.5962080979,
+        "SERVER_LOCK_WAIT": 0.39422058130000004,
+        "SERVER_CHECKPOINT": 0.7189642569
+      },
+      "memory": {
+        "boundaryStart": {
+          "memory.current": 311980032,
+          "memory.peak": 316485632,
+          "memory.swap.current": 0,
+          "anon": 258076672,
+          "file": 49479680,
+          "kernel": 3125248,
+          "kernel_stack": 344064,
+          "pagetables": 782336,
+          "sock": 0,
+          "shmem": 0,
+          "file_mapped": 32768,
+          "file_dirty": 12288,
+          "file_writeback": 0,
+          "inactive_file": 49479680,
+          "active_file": 0,
+          "slab": 1978000,
+          "workingset_refault_file": 975,
+          "pgscan": 0,
+          "pgsteal": 0,
+          "pgscan_kswapd": 0,
+          "pgscan_direct": 0,
+          "pgsteal_kswapd": 0,
+          "pgsteal_direct": 0,
+          "pgmajfault": 0,
+          "event.low": 0,
+          "event.high": 0,
+          "event.max": 0,
+          "event.oom": 0,
+          "event.oom_kill": 0,
+          "event.oom_group_kill": 0,
+          "event.sock_throttled": 0,
+          "psi.some": 0,
+          "psi.full": 0,
+          "VmRSS": 281530368,
+          "RssAnon": 258113536,
+          "RssFile": 23416832,
+          "RssShmem": 0,
+          "VmSwap": 0,
+          "heap.used": 48058736,
+          "heap.committed": 64946176,
+          "heap.max": 129761280,
+          "nonheap.used": 87750320,
+          "h2.fileBytes": 45404160,
+          "kernelPageBytes": 4096
+        },
+        "boundaryEnd": {
+          "memory.current": 402518016,
+          "memory.peak": 402657280,
+          "memory.swap.current": 0,
+          "anon": 290119680,
+          "file": 106299392,
+          "kernel": 5427200,
+          "kernel_stack": 409600,
+          "pagetables": 847872,
+          "sock": 4096,
+          "shmem": 0,
+          "file_mapped": 32768,
+          "file_dirty": 16384,
+          "file_writeback": 0,
+          "inactive_file": 106283008,
+          "active_file": 16384,
+          "slab": 4132320,
+          "workingset_refault_file": 980,
+          "pgscan": 30015,
+          "pgsteal": 30011,
+          "pgscan_kswapd": 0,
+          "pgscan_direct": 30015,
+          "pgsteal_kswapd": 0,
+          "pgsteal_direct": 30011,
+          "pgmajfault": 0,
+          "event.low": 0,
+          "event.high": 0,
+          "event.max": 636,
+          "event.oom": 0,
+          "event.oom_kill": 0,
+          "event.oom_group_kill": 0,
+          "event.sock_throttled": 0,
+          "psi.some": 6095,
+          "psi.full": 6095,
+          "VmRSS": 313536512,
+          "RssAnon": 290119680,
+          "RssFile": 23416832,
+          "RssShmem": 0,
+          "VmSwap": 0,
+          "heap.used": 42490496,
+          "heap.committed": 85245952,
+          "heap.max": 129761280,
+          "nonheap.used": 84163720,
+          "h2.fileBytes": 225107968,
+          "kernelPageBytes": 4096
+        },
+        "counterDeltas": {
+          "pgscan": 30015,
+          "pgsteal": 30011,
+          "pgscan_direct": 30015,
+          "pgsteal_direct": 30011,
+          "pgscan_kswapd": 0,
+          "pgsteal_kswapd": 0,
+          "pgmajfault": 0,
+          "workingset_refault_file": 5,
+          "psi.some": 6095,
+          "psi.full": 6095,
+          "event.max": 636,
+          "event.sock_throttled": 0,
+          "event.oom": 0,
+          "event.oom_kill": 0
+        },
+        "directReclaimedMiB": 117.23046875,
+        "totalReclaimedMiB": 117.23046875,
+        "memorySomePercent": 0.04323448404624443,
+        "memoryFullPercent": 0.04323448404624443,
+        "timeline": {
+          "interiorSamples": 137,
+          "maxReadMs": 15.258583,
+          "maxGapMs": 365.202541,
+          "excludedLongIntervals": [],
+          "limitEventsInEligibleIntervals": 636,
+          "intervalsWithLimitEvents": 60,
+          "intervalsWithoutLimitEvents": 78,
+          "allObservedBytes": {
+            "memory.current": {
+              "min": 311980032,
+              "median": 383864832,
+              "max": 402649088
+            },
+            "anon": {
+              "min": 258076672,
+              "median": 279916544,
+              "max": 290119680
+            },
+            "file": {
+              "min": 49479680,
+              "median": 98324480,
+              "max": 116342784
+            },
+            "sock": {
+              "min": 0,
+              "median": 0,
+              "max": 8192
+            },
+            "kernel": {
+              "min": 3125248,
+              "median": 4767744,
+              "max": 5439488
+            },
+            "file_dirty": {
+              "min": 12288,
+              "median": 16384,
+              "max": 40960
+            },
+            "VmRSS": {
+              "min": 281530368,
+              "median": 303333376,
+              "max": 313536512
+            },
+            "RssAnon": {
+              "min": 258113536,
+              "median": 279916544,
+              "max": 290119680
+            },
+            "memory.swap.current": {
+              "min": 0,
+              "median": 0,
+              "max": 0
+            },
+            "VmSwap": {
+              "min": 0,
+              "median": 0,
+              "max": 0
+            }
+          },
+          "atEndOfIntervalsWithLimitEventsBytes": {
+            "memory.current": {
+              "min": 402444288,
+              "median": 402563072.0,
+              "max": 402649088
+            },
+            "anon": {
+              "min": 280170496,
+              "median": 284925952.0,
+              "max": 290119680
+            },
+            "file": {
+              "min": 106213376,
+              "median": 111544320.0,
+              "max": 116342784
+            },
+            "sock": {
+              "min": 0,
+              "median": 0.0,
+              "max": 8192
+            },
+            "kernel": {
+              "min": 5345280,
+              "median": 5410816.0,
+              "max": 5439488
+            },
+            "file_dirty": {
+              "min": 12288,
+              "median": 16384.0,
+              "max": 40960
+            },
+            "VmRSS": {
+              "min": 303587328,
+              "median": 308342784.0,
+              "max": 313536512
+            },
+            "RssAnon": {
+              "min": 280170496,
+              "median": 284925952.0,
+              "max": 290119680
+            },
+            "memory.swap.current": {
+              "min": 0,
+              "median": 0.0,
+              "max": 0
+            },
+            "VmSwap": {
+              "min": 0,
+              "median": 0.0,
+              "max": 0
+            }
+          },
+          "atEndOfIntervalsWithoutLimitEventsBytes": {
+            "memory.current": {
+              "min": 312233984,
+              "median": 331923456.0,
+              "max": 402173952
+            },
+            "anon": {
+              "min": 258076672,
+              "median": 278194176.0,
+              "max": 280141824
+            },
+            "file": {
+              "min": 49479680,
+              "median": 49479680.0,
+              "max": 115884032
+            },
+            "sock": {
+              "min": 0,
+              "median": 0.0,
+              "max": 8192
+            },
+            "kernel": {
+              "min": 3125248,
+              "median": 3321856.0,
+              "max": 5279744
+            },
+            "file_dirty": {
+              "min": 12288,
+              "median": 16384.0,
+              "max": 28672
+            },
+            "VmRSS": {
+              "min": 281612288,
+              "median": 301611008.0,
+              "max": 303558656
+            },
+            "RssAnon": {
+              "min": 258195456,
+              "median": 278194176.0,
+              "max": 280141824
+            },
+            "memory.swap.current": {
+              "min": 0,
+              "median": 0.0,
+              "max": 0
+            },
+            "VmSwap": {
+              "min": 0,
+              "median": 0.0,
+              "max": 0
+            }
+          }
+        }
+      },
+      "checksums": {
+        "report": "3650f3f82a92b42330c5bc8e54fef875c9fdc5f6ea210670049800a8c7e30635",
+        "checkpoint": "b9fc9620ee66f1ea22542907815c10e12844599453ca80ee02166ac9c58d8ad1",
+        "httpDurations": "dfcd6114193b69cd703070d656513b46ea79c25b44b04b0317d8513b426ad850",
+        "workerTraces": {
+          "campaign-a": "686ec89b071abfc638366faeddb547bab75bb719daed7099ac4431454c794c58",
+          "campaign-b": "1b19192d0385856477db01f868f76dce2dc762fbd1a4cbc33076bccb2a267519"
+        },
+        "memorySamples": "2f87ad81f95d8ff9a9a22156d4d465e3acfc8880037283e2fbef88f31d9f064b"
+      },
+      "memoryProfileEnabled": true
+    },
+    {
+      "run": "04",
+      "startedUtc": "2026-12-04T13:59:09.637633+00:00",
+      "acceptanceMs": {
+        "first": 184.44688,
+        "p95": 11570.544344,
+        "last": 12213.767927
+      },
+      "acceptedPerSecond": 818.7481586164577,
+      "mixedRealtimeApi": {
+        "p95": 12.5615,
+        "max": 30.294583,
+        "p99": 30.294583,
+        "p50": 6.278167000000001,
+        "count": 59
+      },
+      "workers": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 5000,
+          "providerCalls": 5000
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 5000,
+          "providerCalls": 5000
+        }
+      },
+      "verified": {
+        "dbByCohort": {
+          "measured": 10000,
+          "realtime": 109,
+          "warm": 2400
+        },
+        "matchedReceipts": 12509,
+        "attempts": 12509,
+        "priorAttemptErrors": {},
+        "mockRequests": 12509,
+        "nonAccepted": 0,
+        "duplicateRequests": 0,
+        "idempotencyReplays": 0,
+        "outboxEvents": 233,
+        "matchedEvents": 233,
+        "repeatedEvents": 0,
+        "unmatchedRecords": 0,
+        "campaignOffsets": {
+          "requested": 124,
+          "retry": 0,
+          "dlq": 0
+        },
+        "realtimeOffsets": {
+          "requested": 109,
+          "retry": 0,
+          "dlq": 0
+        },
+        "lag": 0,
+        "partitions": 19,
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "mockMiB": 384,
+      "roleMemoryLimitsMiB": {
+        "campaign-b": 448,
+        "campaign-a": 448,
+        "mock": 384,
+        "app": 768,
+        "mysql": 2048
+      },
+      "windowMs": 12195.3619645,
+      "boundaryReadMs": [
+        29.645292,
+        1.453125
+      ],
+      "originalLimitEventDelta": 688,
+      "cpuSomePercent": {
+        "campaign-a": 3.6321759148225565,
+        "mysql": 8.76458610340085,
+        "mock": 4.776332196580945,
+        "app": 1.7465246264933851,
+        "campaign-b": 3.915726334241516
+      },
+      "meanHttpMs": {
+        "CLIENT_TOTAL": 2.6402212333999997,
+        "SERVER_SERVLET": 2.3477088795,
+        "SERVER_LOCK_WAIT": 0.35223534370000004,
+        "SERVER_CHECKPOINT": 0.56909344
+      },
+      "memory": null,
+      "checksums": {
+        "report": "86fec2c0c6d2e3406f436bbbbb7abd235c3df873adee0f7ea6fb4bd47bff3c51",
+        "checkpoint": "a7e1c0d98e29319182c513819582a4f90e39349594016bcfb676902068d3e76a",
+        "httpDurations": "eda823c3e9a503853673df31b14913f4f6af625158636c493f23f94d5ee6610f",
+        "workerTraces": {
+          "campaign-a": "7231ec61f911e5389dc462b02178437cde083fc441c451e5b6250d2d8e78f389",
+          "campaign-b": "652519d292085e8f40b83e1357fd1ff5a4017cd00e60d41d6f6374dffa1eed84"
+        }
+      },
+      "memoryProfileEnabled": false
+    }
+  ],
+  "byMemoryProfile": {
+    "off": {
+      "measured": 20000,
+      "acceptedPerSecond": 797.5888219618447,
+      "mixedCount": 121,
+      "mixedP95Ms": 15.626917,
+      "matchedReceipts": 25021,
+      "attempts": 25021,
+      "runsMeetingBoth": []
+    },
+    "on": {
+      "measured": 20000,
+      "acceptedPerSecond": 694.7846807679856,
+      "mixedCount": 135,
+      "mixedP95Ms": 34.209625,
+      "matchedReceipts": 25035,
+      "attempts": 25035,
+      "runsMeetingBoth": []
+    }
+  },
+  "adjacentPairs": [
+    {
+      "offRun": "01",
+      "onRun": "02",
+      "lastOnMinusOffMs": 1815.842455,
+      "lastChangePercent": 14.118095132920372,
+      "acceptanceP95OnMinusOffMs": 1776.0404959999996,
+      "apiP95OnMinusOffMs": 22.001749999999994
+    },
+    {
+      "offRun": "04",
+      "onRun": "03",
+      "lastOnMinusOffMs": 1894.477073,
+      "lastChangePercent": 15.510996150598466,
+      "acceptanceP95OnMinusOffMs": 1614.3287529999998,
+      "apiP95OnMinusOffMs": 6.800917
+    }
+  ]
+}
