@@ -30,7 +30,7 @@ def check_nested(rows, parent, *children):
         assert outer >= sum(inner), f"Durations fall outside {parent}"
 
 
-def cpu_window(samples, scheduled, accept):
+def cpu_window(samples, scheduled, accept, roles=("app", "mysql")):
     start, end = samples["start"], samples["end"]
     scheduled_ns = epoch_ns(scheduled)
     first_ns = scheduled_ns + int(Decimal(str(accept["first"])) * 1_000_000)
@@ -39,10 +39,10 @@ def cpu_window(samples, scheduled, accept):
     c, d = epoch_ns(end["fromUtc"]), epoch_ns(end["toUtc"])
     assert scheduled_ns <= a <= b < first_ns <= last_ns <= c <= d, "CPU window misses acceptances"
     assert start["fromNanos"] <= start["toNanos"] < end["fromNanos"] <= end["toNanos"]
-    # A read spans both cgroups. Use monotonic midpoints for the denominator and retain the brackets.
+    # A read spans multiple cgroups. Use monotonic midpoints for the denominator and retain the brackets.
     elapsed_us = (end["fromNanos"] + end["toNanos"] - start["fromNanos"] - start["toNanos"]) / 2000
     brackets_ms = [(s["toNanos"] - s["fromNanos"]) / 1e6 for s in (start, end)]
-    assert set(start["groups"]) == set(end["groups"]) == {"app", "mysql"}
+    assert set(start["groups"]) == set(end["groups"]) == set(roles)
     groups = {}
     for role, before in start["groups"].items():
         after = end["groups"][role]
@@ -139,7 +139,7 @@ def http_stages(case, data, proof, samples):
     return stages, db, traces, coverage
 
 
-def trial(directory, runtime):
+def trial(directory, runtime, roles=("app", "mysql")):
     (case,) = directory.glob("01-*")
     proof = reconcile(case, runtime)
     assert proof == read(directory / "summary.json")
@@ -185,7 +185,7 @@ def trial(directory, runtime):
             "coverage": coverage,
             "completeClientMinusServletMeanMs": stages["CLIENT_TOTAL"]["meanMs"]
             - stages["SERVER_SERVLET"]["meanMs"],
-            "cpu": cpu_window(data["campaignCpuWindow"], data["scheduledAtUtc"], accepted),
+            "cpu": cpu_window(data["campaignCpuWindow"], data["scheduledAtUtc"], accepted, roles),
             "workerDbTransactions": db_work,
             "workers": proof["measuredWorkByProcess"],
             "verified": {

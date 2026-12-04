@@ -15,6 +15,7 @@ s9-scheduled-campaign-unforced-retry.patch and compile UnforcedCampaignEvidence.
 For --guarded-result-update, use the result-SQL tracing runtime and apply
 s9-scheduled-campaign-guarded-result-update.patch to its WorkerStore and DeliveryTiming sources.
 For --http-cpu-window, add CampaignCpuWindow.java and s9-scheduled-campaign-http-cpu-window.patch.
+For --isolated-roles, add IsolatedCampaignMock.java and s9-scheduled-campaign-isolated-roles.patch.
 All images must be cached.
 """
 import argparse
@@ -91,15 +92,35 @@ class FailedPartitionTrial(RuntimeError):
     """A finished partition pilot wrote a failing JUnit report."""
 
 
+WORKER_START = """
+slot=$1
+shift
+launch=/lab/shared/$slot.start
+for i in $(seq 1 900); do
+    [ -f "$launch" ] && break
+    sleep 0.2
+done
+{
+    IFS= read -r port
+    IFS= read -r LAB_WORKER_QUOTA_KEY
+} < "$launch"
+export LAB_WORKER_QUOTA_KEY
+exec java "$@" dev.jinhyeon.notificationlab.campaign.batch.CampaignWorkerProcesses "$slot" "$port" 2
+"""
+
+
 def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=200, compare_rate=False,
              consumers_per_process=None, warm_http=False, routing=None, request_partitions=None,
-             delayed_response=False, observe_unforced=False, guarded_result_update=None, http_cpu_window=False):
+             delayed_response=False, observe_unforced=False, guarded_result_update=None, http_cpu_window=False,
+             isolated_roles=False, isolated_mock_memory_mib=256):
     label_suffix = f"-{campaign_rate}qps" if compare_rate else ""
     flags = [*FLAGS, f"-Dcampaign.delivery.campaignRate={campaign_rate}"]
     if guarded_result_update is not None:
         flags.append(f"-Dapp.worker.campaign-guarded-result-update-enabled={guarded_result_update}")
     if http_cpu_window:
         flags.append("-Dcampaign.delivery.httpCpuWindow=true")
+    if isolated_roles:
+        flags.append("-Dcampaign.delivery.isolatedRoles=true")
     if consumers_per_process is not None:
         label_suffix = f"-2x{consumers_per_process}"
         replacements = {"campaign.delivery.campaignConsumers": consumers_per_process,
@@ -128,7 +149,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
     case = root / f"{index:02}-{len(cpu_ids(mask))}cpu{label_suffix}"
     case.mkdir()
     network = "notification-lab-cpu-" + uuid.uuid4().hex[:12]
-    names = {role: f"{network}-{role}" for role in IMAGES}
+    peers = ("mock", "campaign-a", "campaign-b") if isolated_roles else ()
+    names = {role: f"{network}-{role}" for role in (*IMAGES, *peers)}
     env = dict(os.environ, MYSQL_ROOT_PASSWORD=secrets.token_hex(24), MYSQL_PASSWORD=secrets.token_hex(24),
                CAMPAIGN_EXPERIMENT_FIXED_ID=campaign_id)
     label = f"notification-lab.experiment={network}"
@@ -142,11 +164,14 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
             name = names[role]
             # The application's Redis simulator accepts only loopback. The app and Redis
             # share a network namespace while retaining independent CPU and memory cgroups.
-            network_options = (["--network", "container:" + names["redis"]] if role == "app"
+            network_options = (["--network", "container:" + names["redis"]] if role == "app" or role in peers
                                else ["--network", network, "--network-alias", role])
+            if isolated_roles and (role == "app" or role in peers):
+                network_options += ["--pid", "container:" + names["redis"], "--volume", network + ":/lab/shared"]
+            image_role = "app" if role in peers else role
             docker("create", "--pull=never", "--name", name, "--label", label, *network_options,
                    "--cgroupns=host", "--cpuset-cpus", mask,
-                   *options, images[role], *command, stdout=subprocess.DEVNULL, env=env)
+                   *options, images[image_role], *command, stdout=subprocess.DEVNULL, env=env)
             stack.callback(docker, "rm", "--force", "--volumes", name, stdout=subprocess.DEVNULL)
             return name
 
@@ -165,10 +190,34 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         wait_ready(names["mysql"], "sh", "-ec", 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u notification_test notification_lab -Nse "SELECT 1"')
         wait_ready(names["kafka"], "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9094", "--list")
         wait_ready(names["redis"], "redis-cli", "PING")
-        app_options = ["--memory=2g", "--workdir=/lab", "-e", "MYSQL_PASSWORD", "-e", "MYSQL_ROOT_PASSWORD",
+        # The coordinator, Mock and two 448 MiB workers together retain the original 2 GiB.
+        app_memory = f"{2048 - 2 * 448 - isolated_mock_memory_mib}m" if isolated_roles else "2g"
+        app_options = ["--memory=" + app_memory, "--workdir=/lab", "-e", "MYSQL_PASSWORD", "-e", "MYSQL_ROOT_PASSWORD",
                        "-e", "CAMPAIGN_EXPERIMENT_FIXED_ID"]
+        db_cgroups = []
         for role in ("mysql", "kafka", "redis"):
-            app_options.extend(["-e", "LAB_CGROUP_" + role.upper() + "=" + output("exec", names[role], "cat", "/proc/1/cgroup")])
+            db_cgroups.extend(["-e", "LAB_CGROUP_" + role.upper() + "=" + output("exec", names[role], "cat", "/proc/1/cgroup")])
+        app_options.extend(db_cgroups)
+        if isolated_roles:
+            docker("volume", "create", "--label", label, network, stdout=subprocess.DEVNULL)
+            stack.callback(docker, "volume", "rm", network, stdout=subprocess.DEVNULL)
+            shared = ["-Dcampaign.delivery.sharedCpuSet=" + mask, "-cp", "/runtime/classes:/runtime/lib/*"]
+            forwarded = [f for f in flags if f.startswith(("-Dcampaign.delivery.", "-Dapp.worker."))]
+            for role in peers:
+                if role == "mock":
+                    options = [f"--memory={isolated_mock_memory_mib}m", "-e", "CAMPAIGN_EXPERIMENT_FIXED_ID", *db_cgroups]
+                    command = ["java", "-Xms64m", "-Xmx128m", "-XX:ActiveProcessorCount=4", *forwarded, *shared,
+                               "dev.jinhyeon.notificationlab.campaign.batch.IsolatedCampaignMock"]
+                else:
+                    options = ["--memory=448m", "-e", "MYSQL_PASSWORD", "-e", "MYSQL_ROOT_PASSWORD", *db_cgroups,
+                               "-e", "LAB_WORKER_MOCK=http://127.0.0.1:18081", "-e", "LAB_WORKER_WINDOW_DIR=/lab/shared"]
+                    command = ["sh", "-eu", "-c", WORKER_START, "worker-start", role, "-Xms96m", "-Xmx320m",
+                               "-XX:ActiveProcessorCount=4", *forwarded, *shared]
+                peer = create(role, ["--workdir=/lab", *options], command)
+                docker("cp", str(runtime), peer + ":/runtime")
+                docker("start", peer, stdout=subprocess.DEVNULL)
+                group = output("exec", peer, "cat", "/proc/self/cgroup")
+                app_options.extend(["-e", "LAB_CGROUP_" + role.upper().replace("-", "_") + "=" + group])
         app = create("app", app_options, ["java", *flags, "-Dcampaign.delivery.sharedCpuSet=" + mask,
                             "-cp", "/runtime/classes:/runtime/lib/*",
                             "dev.jinhyeon.notificationlab.campaign.batch.ScheduledCampaignMain"])
@@ -185,6 +234,19 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
             raise RuntimeError("Benchmark did not exit")
         write_json(case / "finish.json", dict(finishedUtc=utc(), exitCode=state["ExitCode"], oomKilled=state["OOMKilled"]))
         docker("cp", app + ":/lab/build/reports", str(case / "reports"))
+        if isolated_roles:
+            peer_states = {}
+            for role in peers:
+                with (case / (role + ".log")).open("w") as log:
+                    docker("logs", names[role], stdout=log, stderr=subprocess.STDOUT)
+                if state["ExitCode"] == 0:
+                    docker("wait", names[role], stdout=subprocess.DEVNULL, timeout=25)
+                peer = json.loads(output("inspect", "--format", "{{json .State}}", names[role]))
+                peer_states[role] = {k: peer[k] for k in ("Status", "ExitCode", "OOMKilled")}
+            write_json(case / "peer-exits.json", peer_states)
+            if state["ExitCode"] == 0 and any(p != {"Status": "exited", "ExitCode": 0, "OOMKilled": False}
+                                             for p in peer_states.values()):
+                raise RuntimeError("An isolated role exited abnormally")
         files = list((case / "reports").rglob("result.json"))
         if len(files) != 1:
             raise RuntimeError("Expected exactly one final report")
@@ -250,7 +312,15 @@ def main():
                         help="Campaign success ownership check in the unforced result-SQL experiment")
     parser.add_argument("--http-cpu-window", action="store_true",
                         help="Save campaign HTTP durations and app/MySQL CPU counters during unforced-retry")
+    parser.add_argument("--isolated-roles", action="store_true",
+                        help="Place the Mock and both campaign worker JVMs in separate cgroups on the same four CPUs")
+    parser.add_argument("--isolated-mock-memory-mib", type=int, choices=(256, 384),
+                        help="Allocate this share of the existing 2 GiB to the isolated Mock (default: 256)")
     args = parser.parse_args()
+    if args.isolated_mock_memory_mib is not None and not args.isolated_roles:
+        parser.error("--isolated-mock-memory-mib requires --isolated-roles")
+    if args.isolated_roles and not (args.http_cpu_window and args.request_partitions == 4 and args.guarded_result_update == "false"):
+        parser.error("--isolated-roles requires --http-cpu-window, four request partitions and the existing result path")
     if args.http_cpu_window and args.compare != "unforced-retry":
         parser.error("--http-cpu-window requires --compare unforced-retry")
     if args.guarded_result_update is not None and args.compare != "unforced-retry":
@@ -282,6 +352,8 @@ def main():
     campaign_id = str(uuid.UUID(args.synthetic_campaign_id_file.read_text().strip()))
     if args.http_cpu_window and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignCpuWindow.class").is_file():
         parser.error("The HTTP and CPU timing overlay is required")
+    if args.isolated_roles and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/IsolatedCampaignMock.class").is_file():
+        parser.error("The isolated campaign role overlay is required")
     small, large = cpu_ids(args.two_cpus), cpu_ids(args.four_cpus)
     if len(small) != 2 or len(large) != 4 or not small < large:
         parser.error("Use nested CPU lists with 2 and 4 CPUs")
@@ -294,7 +366,8 @@ def main():
                  consumers_per_process=2, warm_http=True, routing="ordinal-round-robin",
                  request_partitions=args.request_partitions or 6,
                  delayed_response=args.compare == "response-retry", observe_unforced=args.compare == "unforced-retry",
-                 guarded_result_update=args.guarded_result_update, http_cpu_window=args.http_cpu_window)
+                 guarded_result_update=args.guarded_result_update, http_cpu_window=args.http_cpu_window,
+                 isolated_roles=args.isolated_roles, isolated_mock_memory_mib=args.isolated_mock_memory_mib or 256)
         return
     if args.compare == "warm-partitions":
         failures = []

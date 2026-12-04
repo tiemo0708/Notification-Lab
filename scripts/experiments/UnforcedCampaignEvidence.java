@@ -47,6 +47,10 @@ final class UnforcedCampaignEvidence {
     }
 
     Map<String, Object> deliveries(MockPushEndpoint mock) throws Exception {
+        return deliveries(readReceipts(mock));
+    }
+
+    static Map<String, String> readReceipts(MockPushEndpoint mock) throws Exception {
         var receipts = new HashMap<String, String>();
         String url = "jdbc:h2:file:" + Path.of(mock.config().idempotencyFile()).toAbsolutePath() + ";IFEXISTS=TRUE";
         try (var connection = DriverManager.getConnection(url, "sa", "");
@@ -58,6 +62,10 @@ final class UnforcedCampaignEvidence {
                 if (receipts.size() > MAX_RECORDS) throw new IllegalStateException("Receipt limit exceeded");
             }
         }
+        return receipts;
+    }
+
+    Map<String, Object> deliveries(Map<String, String> receipts) {
         int stored = receipts.size();
         var counts = new TreeMap<String, Integer>();
         var multi = new ArrayList<Map<String, Object>>();

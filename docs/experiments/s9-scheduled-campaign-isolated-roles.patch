@@ -1,0 +1,219 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -93,6 +93,9 @@
+     private DelayedCampaignResponse delayedReply;
+     private final boolean httpCpuWindow = Boolean.getBoolean("campaign.delivery.httpCpuWindow");
+     private final boolean observeUnforced = Boolean.getBoolean("campaign.delivery.observeUnforced");
++    private final boolean isolated = IsolatedCampaignMock.enabled();
++    private IsolatedCampaignMock.Ready peerReady;
++    private IsolatedCampaignMock.Snapshot peerSnapshot;
+     private String workerSlot;
+     private String quotaKey = "test:delivery-pilot:" + UUID.randomUUID();
+     private String mockUrl;
+@@ -288,16 +291,17 @@
+                 delayedReply = new DelayedCampaignResponse(CampaignTargetIds.of(campaignId, DelayedCampaignResponse.ORDINAL).notificationId());
+                 mockApplication.addInitializers(context -> context.getBeanFactory().registerSingleton("oneDelayedReply", delayedReply));
+             }
+-            try (var mock = (ServletWebServerApplicationContext) mockApplication.run("--server.port=0", "--mock.http.idempotency-file=" + Path.of(".mock-data", UUID.randomUUID().toString()).toAbsolutePath(),
++            if (isolated) peerReady = IsolatedCampaignMock.receive("mock-ready", IsolatedCampaignMock.Ready.class, Duration.ofSeconds(45));
++            try (var mock = isolated ? null : (ServletWebServerApplicationContext) mockApplication.run("--server.port=0", "--mock.http.idempotency-file=" + Path.of(".mock-data", UUID.randomUUID().toString()).toAbsolutePath(),
+                          "--mock.http.mode=SUCCESS", "--mock.http.response-delay-ms=1", "--mock.http.max-in-flight=8",
+                          "--mock.http.requests-per-window=10000", "--mock.http.window-ms=1000",
+                          "--logging.level.root=WARN", "--spring.main.banner-mode=off")) {
+                 if (observeUnforced) {
+-                    int count = mock.getBeansOfType(DelayedCampaignResponse.class).size();
++                    int count = isolated ? peerReady.delayedResponses() : mock.getBeansOfType(DelayedCampaignResponse.class).size();
+                     report.put("delayedResponseAdviceCount", count);
+                     assertThat(count).isZero();
+                 }
+-                mockUrl = "http://127.0.0.1:" + mock.getWebServer().getPort();
++                mockUrl = isolated ? IsolatedCampaignMock.URL : "http://127.0.0.1:" + mock.getWebServer().getPort();
+                 try (var realtime = application("REALTIME", true);
+                      var admin = Admin.create(Map.of("bootstrap.servers", SharedCpuSystem.KAFKA))) {
+                     try {
+@@ -313,7 +317,7 @@
+                         long drainStart = System.nanoTime() + Duration.between(Instant.now(), scheduledAt).toNanos();
+                         if (apiRequestTiming != null) apiRequestTiming.markDrainStart(drainStart);
+                         if (twoProcesses) {
+-                            measureTwoProcesses(http, realtime, admin, audit, mock.getBean(MockPushEndpoint.class), campaignId,
++                            measureTwoProcesses(http, realtime, admin, audit, isolated ? null : mock.getBean(MockPushEndpoint.class), campaignId,
+                                     targets, scheduledAt, drainStart, comparisonOutput, bounds);
+                             return;
+                         }
+@@ -601,6 +605,7 @@
+         var samples = new ArrayList<Map<String, Object>>();
+         report.put("samples", samples);
+         report.put("scope", "scheduled HTTP Mock, two worker-only JVMs on the shared 4-vCPU cpuset; realtime, Mock and one campaign relay in the coordinator");
++        if (isolated) report.put("scope", "scheduled HTTP Mock, two campaign workers and coordinator in distinct cgroups on one 4-vCPU cpuset");
+         report.put("coordinatorPid", ProcessHandle.current().pid());
+         report.put("workerProcesses", 2);
+         report.put("consumersPerWorkerProcess", perProcess);
+@@ -651,7 +656,9 @@
+             await().atMost(Duration.ofSeconds(60)).until(() -> workers.completed() == WARM_TARGETS);
+             awaitOffsets(admin, campaign, WARM_TARGETS / CampaignChunk.SIZE);
+             assertThat(CampaignWorkerProcesses.ownership(admin, routing, perProcess, campaignPartitions)).isEqualTo(owner);
+-            assertThat(audit.warmCount()).isEqualTo(WARM_TARGETS);
++            if (isolated) IsolatedCampaignMock.post("warm-check", true);
++            int auditedWarm = isolated ? IsolatedCampaignMock.receive("warm-count", Integer.class, Duration.ofSeconds(15)) : audit.warmCount();
++            assertThat(auditedWarm).isEqualTo(WARM_TARGETS);
+             assertThat(accepted(jdbc, "CAMPAIGN")).isEqualTo(WARM_TARGETS);
+             verifyTargetMappings(campaignJdbc, WARM_ID, WARM_TARGETS);
+             var before = workers.snapshot();
+@@ -695,7 +702,12 @@
+             report.put("realtimeQuotaBefore", quotaCounters(realtime));
+             assertThat(audit.summary().get("uniqueCampaign")).isZero();
+             assertThat(Instant.now()).isBefore(scheduledAt);
+-            var window = httpCpuWindow ? new CampaignCpuWindow() : null;
++            if (isolated) {
++                IsolatedCampaignMock.post("arm", new IsolatedCampaignMock.Arm(scheduledAt.toString(), ProcessHandle.current().pid(),
++                        before.get("campaign-a").required("pid").asLong(), before.get("campaign-b").required("pid").asLong()));
++                report.put("roleCgroups", IsolatedCampaignMock.receive("armed", com.fasterxml.jackson.databind.JsonNode.class, Duration.ofSeconds(15)));
++            }
++            var window = httpCpuWindow && !isolated ? new CampaignCpuWindow() : null;
+             while (Instant.now().isBefore(scheduledAt)) Thread.sleep(5);
+             if (window != null) audit.startCpuWindow(window);
+             long nextSample = 0;
+@@ -715,8 +727,10 @@
+                     if (!failures.isEmpty()) {
+                         report.put("terminalCampaignFailures", failures);
+                         report.put("completedCampaignAtFailure", done);
+-                        report.put("httpAuditAtFailure", audit.summary());
+-                        report.put("mockStatsAtFailure", mock.stats());
++                        if (!isolated) {
++                            report.put("httpAuditAtFailure", audit.summary());
++                            report.put("mockStatsAtFailure", mock.stats());
++                        }
+                         throw new IllegalStateException("Terminal campaign failure during drain");
+                     }
+                 }
+@@ -743,13 +757,14 @@
+                         && (!observeUnforced || campaignJdbc.queryForObject(
+                                 "SELECT COUNT(*) FROM outbox_event WHERE status <> 'PUBLISHED'", Long.class) == 0));
+                 saveRetryEvidence(output, admin, realtime, campaign, workers, audit, mock, campaignId, scheduledAt);
+-                if (httpCpuWindow) report.put("campaignCpuWindow", audit.cpuObservations());
++                if (httpCpuWindow) report.put("campaignCpuWindow", isolated ? peerSnapshot.cpu() : audit.cpuObservations());
+                 var afterOwner = CampaignWorkerProcesses.ownership(admin, routing, perProcess, campaignPartitions);
+                 report.put("ownershipAfter", afterOwner);
+                 assertThat(afterOwner).isEqualTo(owner);
+                 campaignTargetPartitions(SharedCpuSystem.KAFKA, routing.topic(), campaignId, targets);
+                 verifyTargetMappings(campaignJdbc, campaignId, targets);
+-                for (int i = 0; i < probes.size(); i++) assertThat(audit.realtimeIds[i + 1]).isEqualTo(probes.get(i).id());
++                var actual = isolated ? peerSnapshot.realtimeIds() : audit.realtimeMappings();
++                assertThat(actual).containsExactlyElementsOf(probes.stream().map(Probe::id).toList());
+                 report.put("verifiedRealtimeMappings", probes.size());
+             } else {
+                 await().atMost(Duration.ofSeconds(30)).until(() -> accepted(jdbc, "REALTIME") == probes.size());
+@@ -800,16 +815,20 @@
+     private void saveRetryEvidence(Path output, Admin admin, ConfigurableApplicationContext realtime,
+             ConfigurableApplicationContext campaign, CampaignWorkerProcesses workers, Audit audit, MockPushEndpoint mock,
+             UUID campaignId, Instant scheduledAt) throws Exception {
++        if (isolated && peerSnapshot == null) {
++            IsolatedCampaignMock.post("checkpoint", true);
++            peerSnapshot = IsolatedCampaignMock.receive("snapshot", IsolatedCampaignMock.Snapshot.class, Duration.ofSeconds(25));
++        }
+         var evidence = new CampaignRetryEvidence();
+         var db = campaign.getBean(JdbcTemplate.class);
+         var routing = campaign.getBean(TrafficRouting.class);
+         if (observeUnforced) {
+             var observation = new UnforcedCampaignEvidence(db, campaignId, WARM_ID, probes.stream().map(Probe::id).toList());
+-            evidence.capture("mockConfiguration", () -> Map.of("mode", mock.config().mode().name(),
++            evidence.capture("mockConfiguration", () -> isolated ? peerReady : Map.of("mode", mock.config().mode().name(),
+                     "delayMs", mock.config().responseDelayMs(), "delayedResponses", report.get("delayedResponseAdviceCount")));
+-            evidence.capture("deliveries", () -> observation.deliveries(mock));
++            evidence.capture("deliveries", () -> isolated ? observation.deliveries(new java.util.HashMap<>(peerSnapshot.receipts())) : observation.deliveries(mock));
+             evidence.capture("events", () -> observation.events(SharedCpuSystem.KAFKA, routing, realtime.getBean(TrafficRouting.class), mapper));
+-            evidence.capture("acceptanceMillis", () -> audit.milestones(scheduledAt));
++            evidence.capture("acceptanceMillis", () -> isolated ? peerSnapshot.milestones() : audit.milestones(scheduledAt));
+             evidence.capture("mixedApiMillis", () -> percentiles(probes.subList(BASELINE_PROBES, probes.size()).stream().map(Probe::apiMillis).toList()));
+         } else {
+             var target = CampaignTargetIds.of(campaignId, DelayedCampaignResponse.ORDINAL);
+@@ -819,8 +838,8 @@
+             evidence.capture("retryRecords", () -> CampaignRetryEvidence.retryRecords(SharedCpuSystem.KAFKA,
+                     routing.retryTopic(), campaignId, db, mapper));
+         }
+-        evidence.capture("mockStats", mock::stats);
+-        evidence.capture("httpAudit", audit::summary);
++        evidence.capture("mockStats", () -> isolated ? peerSnapshot.stats() : mock.stats());
++        evidence.capture("httpAudit", () -> isolated ? peerSnapshot.audit() : audit.summary());
+         evidence.capture("campaignOffsets", () -> offsets(admin, campaign));
+         evidence.capture("realtimeOffsets", () -> offsets(admin, realtime));
+         var durations = new java.util.TreeMap<String, com.fasterxml.jackson.databind.JsonNode>();
+@@ -832,12 +851,18 @@
+             });
+             return states;
+         });
+-        evidence.capture("discardedMockHttpSamples", WarmHttpTimings::discardedAt);
++        evidence.capture("discardedMockHttpSamples", () -> isolated ? peerSnapshot.discarded() : WarmHttpTimings.discardedAt());
+         report.put("retryEvidence", evidence.save(mapper, output));
+         if (httpCpuWindow) {
+-            mapper.writeValue(output.resolve("http-durations.json").toFile(),
+-                    Map.of("workers", durations, "mock", WarmHttpTimings.samples()));
+-            report.put("campaignHttpTiming", WarmHttpTimings.summarize(durations));
++            if (isolated) {
++                for (String worker : durations.keySet()) {
++                    var trace = "window-" + worker + ".bin";
++                    Files.copy(IsolatedCampaignMock.CONTROL.resolve(trace), output.resolve(trace), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
++                }
++            }
++            var server = isolated ? peerSnapshot.durations() : WarmHttpTimings.samples();
++            mapper.writeValue(output.resolve("http-durations.json").toFile(), Map.of("workers", durations, "mock", server));
++            report.put("campaignHttpTiming", WarmHttpTimings.summarize(durations, server));
+         }
+     }
+
+@@ -1536,6 +1561,9 @@
+             realtimeIds = new String[maxProbes + 1];
+             campaignAcceptances = new Instant[targets + 1];
+         }
++        synchronized List<String> realtimeMappings() {
++            return Arrays.asList(realtimeIds).subList(1, Math.max(1, realtimeSeen.length()));
++        }
+         synchronized int count() { return warmCount() + campaignSeen.cardinality() + realtimeSeen.cardinality() + duplicates + invalid; }
+         synchronized Map<String, Integer> summary() {
+             return Map.of("uniqueWarm", warmCount(), "uniqueCampaign", campaignSeen.cardinality(), "uniqueRealtime", realtimeSeen.cardinality(),
+--- a/scripts/experiments/CampaignWorkerProcesses.java
++++ b/scripts/experiments/CampaignWorkerProcesses.java
+@@ -43,6 +43,10 @@
+         try (var listener = new ServerSocket(0, 2, InetAddress.getLoopbackAddress())) {
+             listener.setSoTimeout(1000);
+             for (String name : NAMES) {
++                if (IsolatedCampaignMock.enabled()) {
++                    IsolatedCampaignMock.startWorker(name, listener.getLocalPort(), perProcess, mockUrl, quotaKey);
++                    continue;
++                }
+                 var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                         "-Xms96m", "-Xmx320m", "-XX:ActiveProcessorCount=4"));
+                 // Forward only the experiment and worker flags used to construct the measured application.
+@@ -71,9 +75,15 @@
+                     var channel = new Channel(socket);
+                     var hello = channel.read();
+                     String name = hello.required("name").asText();
+-                    assertThat(workers.processes).containsKey(name);
++                    assertThat(NAMES).contains(name);
+                     assertThat(workers.channels).doesNotContainKey(name);
+-                    assertThat(hello.required("pid").asLong()).isEqualTo(workers.processes.get(name).pid());
++                    long pid = hello.required("pid").asLong();
++                    if (IsolatedCampaignMock.enabled()) {
++                        String expected = System.getenv("LAB_CGROUP_" + name.toUpperCase(java.util.Locale.ROOT).replace('-', '_'));
++                        assertThat(IsolatedCampaignMock.cgroupOf(pid)).isEqualTo(expected);
++                    } else {
++                        assertThat(pid).isEqualTo(workers.processes.get(name).pid());
++                    }
+                     workers.channels.put(name, channel);
+                 } catch (Exception | Error e) {
+                     socket.close();
+--- a/scripts/experiments/WarmHttpTimings.java
++++ b/scripts/experiments/WarmHttpTimings.java
+@@ -68,8 +68,11 @@
+     }
+
+     public static Map<String, Object> summarize(Map<String, JsonNode> workerSamples) {
++        return summarize(workerSamples, samples());
++    }
++
++    public static Map<String, Object> summarize(Map<String, JsonNode> workerSamples, Map<Stage, long[]> server) {
+         var result = new LinkedHashMap<String, Object>();
+-        var server = samples();
+         for (Stage stage : Stage.values()) {
+             long[] values = stage.ordinal() < Stage.SERVER_SERVLET.ordinal()
+                     ? workerSamples.values().stream().flatMapToLong(worker -> {
