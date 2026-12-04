@@ -8,6 +8,7 @@ from .summarize_mock_memory import (
     COMPOSITION,
     COUNTERS,
     PROFILE_FLAG,
+    check_peer_flags,
     profile,
     profile_evidence,
     profile_pairs,
@@ -120,6 +121,41 @@ class MockMemoryTest(unittest.TestCase):
                 profile_evidence(case, self.window, 300, [], True)
             with self.assertRaisesRegex(AssertionError, "boundary"):
                 profile_evidence(case, {**self.window, "start": {}}, 300, [PROFILE_FLAG], True)
+
+    def test_boundaries_only_keeps_counter_deltas_without_inventing_samples(self):
+        with tempfile.TemporaryDirectory() as directory:
+            case = Path(directory)
+            memory, checksums = profile_evidence(case, self.window, 300, [], False, require_boundaries=True)
+            self.assertEqual(memory["counterDeltas"]["event.max"], 5)
+            self.assertEqual(memory["directReclaimedMiB"], 0.5)
+            self.assertNotIn("timeline", memory)
+            self.assertEqual(checksums, {})
+            with self.assertRaisesRegex(AssertionError, "boundary"):
+                profile_evidence(case, {**self.window, "end": {}}, 300, [], False, require_boundaries=True)
+            (case / "mock-memory-samples.json").write_text("[]")
+            with self.assertRaisesRegex(AssertionError, "traces"):
+                profile_evidence(case, self.window, 300, [], False, require_boundaries=True)
+
+    def test_null_or_empty_periodic_trace_does_not_pass_as_boundaries_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            case = Path(directory)
+            for payload in ("null", "[]"):
+                with self.subTest(payload=payload):
+                    (case / "mock-memory-samples.json").write_text(payload)
+                    with self.assertRaisesRegex(AssertionError, "periodic"):
+                        profile_evidence(
+                            case, self.window, 300, [PROFILE_FLAG], True, require_boundaries=True
+                        )
+
+    def test_peer_flags_keep_mock_boundaries_and_worker_settings_in_both_modes(self):
+        workload = "-Dcampaign.delivery.campaignRate=1000"
+        peers = [PROFILE_FLAG, workload]
+        check_peer_flags(peers, ["-Xmx768m", workload])
+        check_peer_flags(peers, ["-Xmx768m", PROFILE_FLAG, workload])
+        with self.assertRaisesRegex(AssertionError, "boundary"):
+            check_peer_flags([workload], [workload])
+        with self.assertRaisesRegex(AssertionError, "workload"):
+            check_peer_flags(peers, ["-Dcampaign.delivery.campaignRate=200"])
 
     def test_adjacent_pairs_use_the_off_run_as_denominator_in_both_orders(self):
         rows = [

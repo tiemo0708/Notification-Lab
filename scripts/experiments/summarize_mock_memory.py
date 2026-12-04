@@ -69,6 +69,7 @@ def profile(window, samples, elapsed_ms):
     size = first["kernelPageBytes"]
     assert size > 0 and size == last["kernelPageBytes"]
     assert first.keys() == last.keys()
+    assert first.keys() >= set(COMPOSITION), "Incomplete Mock memory boundary"
     assert all(first[key] >= 0 and last[key] >= 0 for key in first)
     deltas = {key: last[key] - first[key] for key in COUNTERS}
     assert min(deltas.values()) >= 0, "Counter reset inside dispatch"
@@ -76,6 +77,17 @@ def profile(window, samples, elapsed_ms):
     assert max(deltas["psi.some"], deltas["psi.full"]) <= elapsed_ms * 1000 + (d - c + b - a) / 1000
     assert first["memory.peak"] <= last["memory.peak"]
     assert all(x["heap.used"] <= x["heap.committed"] <= x["heap.max"] for x in (first, last))
+    result = {
+        "boundaryStart": first,
+        "boundaryEnd": last,
+        "counterDeltas": deltas,
+        "directReclaimedMiB": deltas["pgsteal_direct"] * size / MIB,
+        "totalReclaimedMiB": deltas["pgsteal"] * size / MIB,
+        "memorySomePercent": deltas["psi.some"] / (elapsed_ms * 10),
+        "memoryFullPercent": deltas["psi.full"] / (elapsed_ms * 10),
+    }
+    if samples is None:
+        return result
 
     points = [(a, b, first)]
     coverage = []
@@ -104,47 +116,41 @@ def profile(window, samples, elapsed_ms):
             continue
         (hits if change else other).append(values)
     assert hits or other, "No interval short enough for memory composition"
-    return {
-        "boundaryStart": first,
-        "boundaryEnd": last,
-        "counterDeltas": deltas,
-        "directReclaimedMiB": deltas["pgsteal_direct"] * size / MIB,
-        "totalReclaimedMiB": deltas["pgsteal"] * size / MIB,
-        "memorySomePercent": deltas["psi.some"] / (elapsed_ms * 10),
-        "memoryFullPercent": deltas["psi.full"] / (elapsed_ms * 10),
-        "timeline": {
-            "interiorSamples": len(coverage),
-            "maxReadMs": max(coverage),
-            "maxGapMs": max(gaps),
-            "excludedLongIntervals": excluded,
-            "limitEventsInEligibleIntervals": deltas["event.max"] - sum(i["limitEvents"] for i in excluded),
-            "intervalsWithLimitEvents": len(hits),
-            "intervalsWithoutLimitEvents": len(other),
-            "allObservedBytes": observed([row for _, _, row in points]),
-            "atEndOfIntervalsWithLimitEventsBytes": observed(hits) if hits else {},
-            "atEndOfIntervalsWithoutLimitEventsBytes": observed(other) if other else {},
-        },
+    result["timeline"] = {
+        "interiorSamples": len(coverage),
+        "maxReadMs": max(coverage),
+        "maxGapMs": max(gaps),
+        "excludedLongIntervals": excluded,
+        "limitEventsInEligibleIntervals": deltas["event.max"] - sum(i["limitEvents"] for i in excluded),
+        "intervalsWithLimitEvents": len(hits),
+        "intervalsWithoutLimitEvents": len(other),
+        "allObservedBytes": observed([row for _, _, row in points]),
+        "atEndOfIntervalsWithLimitEventsBytes": observed(hits) if hits else {},
+        "atEndOfIntervalsWithoutLimitEventsBytes": observed(other) if other else {},
     }
+    return result
 
 
-def profile_evidence(case, window, elapsed_ms, flags, enabled):
+def profile_evidence(case, window, elapsed_ms, flags, enabled, *, require_boundaries=False):
     property_name = PROFILE_FLAG.split("=")[0]
     settings = [flag for flag in flags if flag.split("=")[0] == property_name]
     assert settings == ([PROFILE_FLAG] if enabled else []), "Unexpected Mock memory flag"
     traces = list(case.rglob("mock-memory-samples.json"))
     assert len(traces) == int(enabled), "Unexpected number of Mock memory traces"
     for side in ("start", "end"):
-        assert ("mockMemory" in window[side]) == enabled, "Mock memory boundary and flag differ"
+        assert ("mockMemory" in window[side]) == (
+            enabled or require_boundaries
+        ), "Mock memory boundary and flag differ"
     if not enabled:
-        return None, {}
+        return (profile(window, None, elapsed_ms) if require_boundaries else None), {}
     payload = traces[0].read_bytes()
-    return profile(window, json.loads(payload), elapsed_ms), {
-        "memorySamples": hashlib.sha256(payload).hexdigest()
-    }
+    samples = json.loads(payload)
+    assert isinstance(samples, list) and samples, "Missing periodic memory samples"
+    return profile(window, samples, elapsed_ms), {"memorySamples": hashlib.sha256(payload).hexdigest()}
 
 
-def profile_pairs(rows):
-    assert tuple(row["memoryProfileEnabled"] for row in rows) == PROFILE_ORDER
+def profile_pairs(rows, switch="memoryProfileEnabled"):
+    assert tuple(row[switch] for row in rows) == PROFILE_ORDER
     pairs = []
     for off, on in ((rows[0], rows[1]), (rows[3], rows[2])):
         off_last, on_last = (row["acceptanceMs"]["last"] for row in (off, on))
@@ -161,11 +167,26 @@ def profile_pairs(rows):
     return pairs
 
 
-def summarize(root, runtime, *, compare_profile=False):
+def check_peer_flags(peers, coordinator):
+    name = PROFILE_FLAG.split("=")[0]
+    assert [flag for flag in peers if flag.split("=")[0] == name] == [
+        PROFILE_FLAG
+    ], "Mock boundary flag differs"
+    forwarded = [f for f in coordinator if f.startswith(("-Dcampaign.delivery.", "-Dapp.worker."))]
+    assert [f for f in peers if f != PROFILE_FLAG] == [
+        f for f in forwarded if f != PROFILE_FLAG
+    ], "Peer workload differs"
+
+
+def summarize(root, runtime, *, compare_profile=False, compare_periodic=False):
+    if compare_profile and compare_periodic:
+        raise ValueError("Select one memory comparison")
+    fixed_memory = compare_profile or compare_periodic
+    switch = "periodicSamplingEnabled" if compare_periodic else "memoryProfileEnabled"
     rows, runs_by_setting, api_by_setting = [], defaultdict(list), defaultdict(list)
     common = None
     settings = (
-        [(384, enabled) for enabled in PROFILE_ORDER] if compare_profile else [(mib, True) for mib in ORDER]
+        [(384, enabled) for enabled in PROFILE_ORDER] if fixed_memory else [(mib, True) for mib in ORDER]
     )
     for i, (mib, enabled) in enumerate(settings, 1):
         directory = root / f"{i:02}"
@@ -173,12 +194,20 @@ def summarize(root, runtime, *, compare_profile=False):
         (case,) = directory.glob("01-*")
         raw = read(next(case.rglob("result.json")))
         memory, extra_checksums = profile_evidence(
-            case, raw["campaignCpuWindow"], row["cpu"]["elapsedMs"], cfg["flags"], enabled
+            case,
+            raw["campaignCpuWindow"],
+            row["cpu"]["elapsedMs"],
+            cfg["flags"],
+            enabled,
+            require_boundaries=compare_periodic,
         )
         assert "-Dcampaign.delivery.isolatedRoles=true" in cfg["flags"]
         assert int(cfg["sharedCpu"]["app"]["memoryMax"]) == (1152 - mib) * MIB
         topology = raw["roleCgroups"]
-        if compare_profile:
+        if compare_periodic:
+            cfg["peerExperimentFlags"] = read(case / "launch.json")["peerExperimentFlags"]
+            check_peer_flags(cfg["peerExperimentFlags"], cfg["flags"])
+        if fixed_memory:
             cfg["flags"] = [flag for flag in cfg["flags"] if flag != PROFILE_FLAG]
             cfg["roleResources"] = {
                 name: {k: group[k] for k in ("cpus", "quota", "weight", "memoryMax")}
@@ -244,8 +273,13 @@ def summarize(root, runtime, *, compare_profile=False):
             "memory": memory,
             "checksums": {**row["checksums"], **extra_checksums},
         }
-        if compare_profile:
-            observed_run["memoryProfileEnabled"] = enabled
+        if fixed_memory:
+            observed_run[switch] = enabled
+        if compare_periodic:
+            coordinator = cpu["groups"]["app"]["counterDeltas"]
+            observed_run["coordinatorCpuMs"] = {
+                k: coordinator[k + "_usec"] / 1000 for k in ("user", "system")
+            }
         rows.append(observed_run)
         runs_by_setting[setting].append(observed_run)
         api_by_setting[setting].extend(mixed)
@@ -269,9 +303,9 @@ def summarize(root, runtime, *, compare_profile=False):
         },
         "trials": rows,
     }
-    if compare_profile:
-        result["byMemoryProfile"] = pooled
-        result["adjacentPairs"] = profile_pairs(rows)
+    if fixed_memory:
+        result["byPeriodicSampling" if compare_periodic else "byMemoryProfile"] = pooled
+        result["adjacentPairs"] = profile_pairs(rows, switch)
     else:
         result["byMockMiB"] = pooled
     return result
@@ -281,11 +315,19 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("runs", "runtime", "output"):
         parser.add_argument(name, type=Path)
-    parser.add_argument(
+    comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument(
         "--compare-profile",
         action="store_true",
         help="Compare off/on/on/off at 384 MiB with identical benchmark artifacts",
     )
+    comparison.add_argument(
+        "--compare-periodic",
+        action="store_true",
+        help="Compare the 100 ms sampler off/on/on/off with both Mock boundaries enabled at 384 MiB",
+    )
     args = parser.parse_args()
-    report = summarize(args.runs, args.runtime, compare_profile=args.compare_profile)
+    report = summarize(
+        args.runs, args.runtime, compare_profile=args.compare_profile, compare_periodic=args.compare_periodic
+    )
     args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")

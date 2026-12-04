@@ -16,7 +16,7 @@ For --guarded-result-update, use the result-SQL tracing runtime and apply
 s9-scheduled-campaign-guarded-result-update.patch to its WorkerStore and DeliveryTiming sources.
 For --http-cpu-window, add CampaignCpuWindow.java and s9-scheduled-campaign-http-cpu-window.patch.
 For --isolated-roles, add IsolatedCampaignMock.java and s9-scheduled-campaign-isolated-roles.patch.
-For --mock-memory-profile, add MockMemoryProfile.java and s9-scheduled-campaign-mock-memory.patch.
+Both Mock memory modes use MockMemoryProfile.java and s9-scheduled-campaign-mock-memory.patch.
 All images must be cached.
 """
 import argparse
@@ -32,6 +32,7 @@ from pathlib import Path
 
 IMAGES = {"mysql": "mysql:8.4.8", "kafka": "apache/kafka:4.0.2",
           "redis": "redis:7.4.11-alpine", "app": "eclipse-temurin:21-jre"}
+MEMORY_PROFILE_FLAG = "-Dcampaign.delivery.mockMemoryProfile=true"
 FLAGS = [
     "-Xms128m", "-Xmx768m", "-XX:ActiveProcessorCount=4",
     "-Djunit.jupiter.execution.timeout.test.method.default=10m",
@@ -113,15 +114,19 @@ exec java "$@" dev.jinhyeon.notificationlab.campaign.batch.CampaignWorkerProcess
 def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=200, compare_rate=False,
              consumers_per_process=None, warm_http=False, routing=None, request_partitions=None,
              delayed_response=False, observe_unforced=False, guarded_result_update=None, http_cpu_window=False,
-             isolated_roles=False, isolated_mock_memory_mib=256, mock_memory_profile=False):
+             isolated_roles=False, isolated_mock_memory_mib=256, mock_memory_profile=False,
+             mock_memory_boundaries_only=False):
+    measure_mock_memory = mock_memory_profile or mock_memory_boundaries_only
+    if measure_mock_memory and (not isolated_roles or (mock_memory_profile and mock_memory_boundaries_only)):
+        raise ValueError("Select one Mock memory mode with isolated roles")
     label_suffix = f"-{campaign_rate}qps" if compare_rate else ""
     flags = [*FLAGS, f"-Dcampaign.delivery.campaignRate={campaign_rate}"]
     if guarded_result_update is not None:
         flags.append(f"-Dapp.worker.campaign-guarded-result-update-enabled={guarded_result_update}")
     if http_cpu_window:
         flags.append("-Dcampaign.delivery.httpCpuWindow=true")
-    if mock_memory_profile:
-        flags.append("-Dcampaign.delivery.mockMemoryProfile=true")
+    if measure_mock_memory:
+        flags.append(MEMORY_PROFILE_FLAG)
     if isolated_roles:
         flags.append("-Dcampaign.delivery.isolatedRoles=true")
     if consumers_per_process is not None:
@@ -221,12 +226,18 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
                 docker("start", peer, stdout=subprocess.DEVNULL)
                 group = output("exec", peer, "cat", "/proc/self/cgroup")
                 app_options.extend(["-e", "LAB_CGROUP_" + role.upper().replace("-", "_") + "=" + group])
+        if mock_memory_boundaries_only:
+            # The Mock reads both boundaries. The coordinator owns the optional sampling thread.
+            flags.remove(MEMORY_PROFILE_FLAG)
         app = create("app", app_options, ["java", *flags, "-Dcampaign.delivery.sharedCpuSet=" + mask,
                             "-cp", "/runtime/classes:/runtime/lib/*",
                             "dev.jinhyeon.notificationlab.campaign.batch.ScheduledCampaignMain"])
         docker("cp", str(runtime), app + ":/runtime")
-        write_json(case / "launch.json", dict(startedUtc=started, cpuSet=mask, campaignRate=campaign_rate, flags=flags,
-                   images=images, network="internal bridge, no published ports"))
+        launch = dict(startedUtc=started, cpuSet=mask, campaignRate=campaign_rate, flags=flags,
+                      images=images, network="internal bridge, no published ports")
+        if measure_mock_memory:
+            launch["peerExperimentFlags"] = forwarded
+        write_json(case / "launch.json", launch)
         with (case / "console.log").open("w") as log:
             try:
                 docker("start", "--attach", app, stdout=log, stderr=subprocess.STDOUT, timeout=780)
@@ -262,10 +273,10 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
                 or report.get("totalCampaignConsumers") != 2 * consumers_per_process
                 or report.get("workerProcessesExitedCleanly") is not True):
             raise RuntimeError(f"Two-process verification failed for {case.name}; inspect its saved reports")
-        if mock_memory_profile:
+        if measure_mock_memory:
             traces = list((case / "reports").rglob("mock-memory-samples.json"))
             boundaries = report.get("campaignCpuWindow", {})
-            if (len(traces) != 1 or not json.loads(traces[0].read_bytes())
+            if (len(traces) != int(mock_memory_profile) or (traces and not json.loads(traces[0].read_bytes()))
                     or not all(boundaries.get(side, {}).get("mockMemory") for side in ("start", "end"))):
                 raise RuntimeError(f"Missing Mock memory measurements in {case.name}")
         if warm_http and (report.get("warmVerifiedMappings") != 2400 or (not (delayed_response or observe_unforced) and
@@ -325,11 +336,15 @@ def main():
                         help="Place the Mock and both campaign worker JVMs in separate cgroups on the same four CPUs")
     parser.add_argument("--isolated-mock-memory-mib", type=int, choices=(256, 384),
                         help="Allocate this share of the existing 2 GiB to the isolated Mock (default: 256)")
-    parser.add_argument("--mock-memory-profile", action="store_true",
+    memory = parser.add_mutually_exclusive_group()
+    memory.add_argument("--mock-memory-profile", action="store_true",
                         help="Sample the isolated Mock cgroup and bracket the drain with JVM memory readings")
+    memory.add_argument("--mock-memory-boundaries-only", action="store_true",
+                        help="Read Mock memory at both drain boundaries with no coordinator sampling thread")
     args = parser.parse_args()
-    if args.mock_memory_profile and not args.isolated_roles:
-        parser.error("--mock-memory-profile requires --isolated-roles")
+    measure_mock_memory = args.mock_memory_profile or args.mock_memory_boundaries_only
+    if measure_mock_memory and not args.isolated_roles:
+        parser.error("Mock memory measurements require --isolated-roles")
     if args.isolated_mock_memory_mib is not None and not args.isolated_roles:
         parser.error("--isolated-mock-memory-mib requires --isolated-roles")
     if args.isolated_roles and not (args.http_cpu_window and args.request_partitions == 4 and args.guarded_result_update == "false"):
@@ -365,7 +380,7 @@ def main():
     campaign_id = str(uuid.UUID(args.synthetic_campaign_id_file.read_text().strip()))
     if args.http_cpu_window and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignCpuWindow.class").is_file():
         parser.error("The HTTP and CPU timing overlay is required")
-    if args.mock_memory_profile and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/MockMemoryProfile.class").is_file():
+    if measure_mock_memory and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/MockMemoryProfile.class").is_file():
         parser.error("The Mock memory measurement overlay is required")
     if args.isolated_roles and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/IsolatedCampaignMock.class").is_file():
         parser.error("The isolated campaign role overlay is required")
@@ -383,7 +398,7 @@ def main():
                  delayed_response=args.compare == "response-retry", observe_unforced=args.compare == "unforced-retry",
                  guarded_result_update=args.guarded_result_update, http_cpu_window=args.http_cpu_window,
                  isolated_roles=args.isolated_roles, isolated_mock_memory_mib=args.isolated_mock_memory_mib or 256,
-                 mock_memory_profile=args.mock_memory_profile)
+                 mock_memory_profile=args.mock_memory_profile, mock_memory_boundaries_only=args.mock_memory_boundaries_only)
         return
     if args.compare == "warm-partitions":
         failures = []
