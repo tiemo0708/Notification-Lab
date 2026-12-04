@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.jinhyeon.notificationlab.campaign.CampaignChunk;
 import dev.jinhyeon.notificationlab.config.TrafficRouting;
 import dev.jinhyeon.notificationmock.MockPushEndpoint;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.time.Duration;
@@ -60,6 +62,45 @@ final class UnforcedCampaignEvidence {
                 String id = rows.getObject(1, UUID.class).toString();
                 receipts.put(id, "http-mock-" + rows.getObject(2, UUID.class));
                 if (receipts.size() > MAX_RECORDS) throw new IllegalStateException("Receipt limit exceeded");
+            }
+        }
+        return receipts;
+    }
+
+    // The Mock has a 128 MiB heap. Export bounded PK pages after the drain and reconcile in the coordinator.
+    static void exportReceipts(MockPushEndpoint mock, Path file) throws Exception {
+        String url = "jdbc:h2:file:" + Path.of(mock.config().idempotencyFile()).toAbsolutePath() + ";IFEXISTS=TRUE";
+        try (var db = DriverManager.getConnection(url, "sa", "");
+             var first = db.prepareStatement("SELECT notification_id, provider_id FROM mock_acceptance ORDER BY notification_id LIMIT 1024");
+             var next = db.prepareStatement("SELECT notification_id, provider_id FROM mock_acceptance WHERE notification_id > ? ORDER BY notification_id LIMIT 1024");
+             var writer = Files.newBufferedWriter(file)) {
+            UUID last = null;
+            int count = 0;
+            while (true) {
+                var page = last == null ? first : next;
+                if (last != null) page.setObject(1, last);
+                try (var rows = page.executeQuery()) {
+                    if (!rows.next()) break;
+                    do {
+                        if (++count > RECEIPT_LIMIT_100K) throw new IOException("Receipt export limit exceeded");
+                        last = rows.getObject(1, UUID.class);
+                        writer.write(last + "\t" + rows.getObject(2, UUID.class) + "\n");
+                    } while (rows.next());
+                }
+            }
+        }
+    }
+
+    private static final int RECEIPT_LIMIT_100K = 100_000 + 2400 + CampaignDeliveryBounds.forRun(true, 100_000).maxRealtimeProbes();
+
+    static Map<String, String> exportedReceipts(Path file) throws IOException {
+        var receipts = new HashMap<String, String>();
+        try (var reader = Files.newBufferedReader(file)) {
+            for (String line; (line = reader.readLine()) != null;) {
+                if (line.length() != 73 || line.charAt(36) != '\t' || receipts.size() >= RECEIPT_LIMIT_100K
+                        || receipts.put(line.substring(0, 36), "http-mock-" + line.substring(37)) != null) {
+                    throw new IOException("Invalid receipt export");
+                }
             }
         }
         return receipts;

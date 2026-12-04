@@ -18,6 +18,7 @@ For --http-cpu-window, add CampaignCpuWindow.java and s9-scheduled-campaign-http
 For --isolated-roles, add IsolatedCampaignMock.java and s9-scheduled-campaign-isolated-roles.patch.
 Both Mock memory modes use MockMemoryProfile.java and s9-scheduled-campaign-mock-memory.patch.
 For --campaign-precheck-batch, add CampaignPermitPrecheck.java and s9-scheduled-campaign-precheck-batch.patch.
+For --precheck-100k, also apply s9-scheduled-campaign-precheck-100k.patch and compile the updated evidence helpers.
 All images must be cached.
 """
 import argparse
@@ -116,12 +117,16 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
              consumers_per_process=None, warm_http=False, routing=None, request_partitions=None,
              delayed_response=False, observe_unforced=False, guarded_result_update=None, http_cpu_window=False,
              isolated_roles=False, isolated_mock_memory_mib=256, mock_memory_profile=False,
-             mock_memory_boundaries_only=False, campaign_precheck_batch=None):
+             mock_memory_boundaries_only=False, campaign_precheck_batch=None, precheck_100k=False):
     measure_mock_memory = mock_memory_profile or mock_memory_boundaries_only
     if measure_mock_memory and (not isolated_roles or (mock_memory_profile and mock_memory_boundaries_only)):
         raise ValueError("Select one Mock memory mode with isolated roles")
     label_suffix = f"-{campaign_rate}qps" if compare_rate else ""
     flags = [*FLAGS, f"-Dcampaign.delivery.campaignRate={campaign_rate}"]
+    targets = 100_000 if precheck_100k else 10_000
+    if precheck_100k:
+        flags = [flag for flag in flags if not flag.startswith(("-Dcampaign.delivery.load=", "-Dcampaign.delivery.targets="))]
+        flags.extend(("-Dcampaign.delivery.load=true", f"-Dcampaign.delivery.targets={targets}", "-Dcampaign.delivery.precheck100k=true"))
     if guarded_result_update is not None:
         flags.append(f"-Dapp.worker.campaign-guarded-result-update-enabled={guarded_result_update}")
     if campaign_precheck_batch is not None:
@@ -287,7 +292,7 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
             raise RuntimeError(f"Missing warm-up or HTTP timing evidence in {case.name}")
         if routing is not None and (report.get("campaignPartitionRouting") != routing
                 or report.get("campaignRoundRobinEnabled") is not (routing == "ordinal-round-robin")
-                or report.get("verifiedMeasuredChunkRoutes") != 100 or report.get("verifiedWarmChunkRoutes") != 24):
+                or report.get("verifiedMeasuredChunkRoutes") != targets // 100 or report.get("verifiedWarmChunkRoutes") != 24):
             raise RuntimeError(f"Missing per-record routing or matched warm-up evidence in {case.name}")
         if routing is not None and request_partitions is None and report.get("warmTargetsByPartition") != [400] * 6:
             raise RuntimeError(f"Per-partition warm-up changed in {case.name}")
@@ -346,7 +351,11 @@ def main():
                         help="Read Mock memory at both drain boundaries with no coordinator sampling thread")
     parser.add_argument("--campaign-precheck-batch", choices=("false", "true"),
                         help="Compare one-target and up-to-five-target checks before Redis admission")
+    parser.add_argument("--precheck-100k", action="store_true",
+                        help="Measure 100,000 prepared targets with aggregate precheck counts and per-acceptance timing")
     args = parser.parse_args()
+    if args.precheck_100k and not (args.isolated_roles and args.campaign_precheck_batch is not None):
+        parser.error("--precheck-100k requires --isolated-roles and an explicit --campaign-precheck-batch value")
     if args.campaign_precheck_batch is not None and args.compare != "unforced-retry":
         parser.error("--campaign-precheck-batch requires --compare unforced-retry")
     measure_mock_memory = args.mock_memory_profile or args.mock_memory_boundaries_only
@@ -409,7 +418,7 @@ def main():
                  guarded_result_update=args.guarded_result_update, http_cpu_window=args.http_cpu_window,
                  isolated_roles=args.isolated_roles, isolated_mock_memory_mib=args.isolated_mock_memory_mib or 256,
                  mock_memory_profile=args.mock_memory_profile, mock_memory_boundaries_only=args.mock_memory_boundaries_only,
-                 campaign_precheck_batch=args.campaign_precheck_batch)
+                 campaign_precheck_batch=args.campaign_precheck_batch, precheck_100k=args.precheck_100k)
         return
     if args.compare == "warm-partitions":
         failures = []

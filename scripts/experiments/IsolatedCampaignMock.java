@@ -86,7 +86,7 @@ final class IsolatedCampaignMock {
     private static void runMock() throws Exception {
         int targets = Integer.getInteger("campaign.delivery.targets");
         var audit = new CampaignDeliveryPilotTest.Audit(UUID.fromString(System.getenv("CAMPAIGN_EXPERIMENT_FIXED_ID")),
-                targets, CampaignDeliveryBounds.forRun(false, targets).maxRealtimeProbes());
+                targets, CampaignDeliveryBounds.forRun(Boolean.getBoolean("campaign.delivery.load"), targets).maxRealtimeProbes());
         var spring = new SpringApplication(MockServerApplication.class, CampaignDeliveryPilotTest.AuditConfiguration.class);
         spring.setDefaultProperties(Map.of("spring.config.name", "mock-server"));
         spring.addInitializers(ctx -> ctx.getBeanFactory().registerSingleton("pilotAudit", audit));
@@ -129,8 +129,14 @@ final class IsolatedCampaignMock {
             while (Instant.now().isBefore(scheduled)) Thread.sleep(5);
             audit.startCpuWindow(window);
             receive("checkpoint", Boolean.class, Duration.ofMinutes(8));
+            var receipts = Map.<String, String>of();
+            if (Boolean.getBoolean("campaign.delivery.precheck100k")) {
+                UnforcedCampaignEvidence.exportReceipts(endpoint, CONTROL.resolve("receipts.tsv"));
+            } else {
+                receipts = UnforcedCampaignEvidence.readReceipts(endpoint);
+            }
             post("snapshot", new Snapshot(audit.summary(), endpoint.stats(), audit.milestones(scheduled),
-                    audit.realtimeMappings(), UnforcedCampaignEvidence.readReceipts(endpoint),
+                    audit.realtimeMappings(), receipts,
                     WarmHttpTimings.samples(), WarmHttpTimings.discardedAt(), audit.cpuObservations()));
         }
     }

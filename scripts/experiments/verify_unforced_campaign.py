@@ -1,4 +1,4 @@
-"""Reconcile a scheduled 10k campaign without injecting an HTTP response delay."""
+"""Reconcile a scheduled campaign without injecting an HTTP response delay."""
 import hashlib
 import math
 import re
@@ -97,12 +97,14 @@ def summarize(case, runtime):
     assert report["requestedMaxCampaignSuccessesPerCommit"] == 5 and report["workerProcesses"] == report["consumersPerWorkerProcess"] == 2
     assert report["workerProcessesExitedCleanly"] and report["ownershipBefore"] == report["ownershipAfter"]
     assert sorted(report["warmTargetsByAssignedConsumer"].values()) == [600] * 4
-    assert report["verifiedWarmChunkRoutes"] == 24 and report["verifiedMeasuredChunkRoutes"] == 100
+    expected = 100_000 if "-Dcampaign.delivery.precheck100k=true" in launch["flags"] else 10_000
+    assert f"-Dcampaign.delivery.targets={expected}" in launch["flags"]
+    assert report["verifiedWarmChunkRoutes"] == 24 and report["verifiedMeasuredChunkRoutes"] == expected // 100
     cpu = report["sharedCpuConfiguration"]
     assert len(cpu["threadSiblings"]) == 4 and cpu["mysql"]["cpuMax"] == "200000 100000"
     assert all(cpu[role]["effectiveCpuList"] == cpu["processAffinity"] for role in ("app", "mysql", "kafka", "redis"))
     measured, warm, realtime = report["verifiedTargetMappings"], report["warmVerifiedMappings"], report["verifiedRealtimeMappings"]
-    assert measured == report["targets"] == 10000 and warm == 2400 and realtime == report["mixedProbes"] + 50
+    assert measured == report["targets"] == expected and warm == 2400 and realtime == report["mixedProbes"] + 50
     campaign, live = reconcile(evidence, measured, warm, realtime, request_partitions=request_partitions)
     workers = evidence["workers"]
     assert set(workers) == {"campaign-a", "campaign-b"} and sum(row["completed"] for row in workers.values()) == measured + warm
@@ -121,7 +123,7 @@ def summarize(case, runtime):
     before = topic_counts(report["warmOffsetsBeforeBaseline"], "campaign", request_partitions)
     assert before["requested"] >= 24 and all(before[k] <= campaign[k] for k in before)
     ms = evidence["acceptanceMillis"]
-    assert ms["p95Target"] == 9500 and 0 < ms["first"] <= ms["p95"] <= ms["last"]
+    assert ms["p95Target"] == math.ceil(.95 * measured) and 0 < ms["first"] <= ms["p95"] <= ms["last"]
     timing = report["apiRequestTiming"]
     samples = sorted(row["clientMillis"] for row in timing["rows"] if row["window"] == "MIXED")
     assert len(samples) == report["mixedProbes"] == evidence["mixedApiMillis"]["count"] and not timing["pending"]
