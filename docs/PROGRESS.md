@@ -3420,4 +3420,12 @@ e5e5b01의승인된재실험이02:06:26~06:25:37 KST에완료됐다. Gradle4시�
 
 정순 원본 두 회차를 함께 대조했다. 4파티션은 두 순서 모두 마지막 수락이 빨랐고 합산 수락 속도가 9.51% 높았다. 실시간 API p95의 우열은 실행 순서에 따라 바뀌었다. 네 회차에서 50,098개의 DB·Mock 수락 ID와 Kafka·Outbox 994개가 일치했다. 유실·중복 수락·재시도·DLQ는 0건이었다. 새 부하 JUnit 2개와 Python 대조기 테스트 4개가 통과했다. 기본 Gradle 테스트는 `UP-TO-DATE`로 기존 461개 통과 결과를 재사용했다. 실험 전용 컨테이너와 네트워크는 0개였다.
 
-다음은 4파티션 구성을 기준으로 같은 파일 저장형 HTTP Mock에 동시 요청 4개를 보내 수락 속도와 잠금·파일 동기화 시간을 확인한다. [회차별 표](S9_SEPARATE_HOST_PREPARATION.md#지연-주입-없이-요청-파티션-수를-역순으로-비교) · [결과 JSON](experiments/s9-local-unforced-campaign-partitions-reverse-10k-2026-12-03.json)
+후속 실험에서 파일 저장형 Mock의 직접 수락 속도를 측정했다. [직접 호출 결과](S9_SEPARATE_HOST_PREPARATION.md#파일-저장형-http-mock-직접-호출-1만-건) [회차별 표](S9_SEPARATE_HOST_PREPARATION.md#지연-주입-없이-요청-파티션-수를-역순으로-비교) · [결과 JSON](experiments/s9-local-unforced-campaign-partitions-reverse-10k-2026-12-03.json)
+
+### 2026-12-04 파일 저장형 HTTP Mock 직접 호출 1만 건
+
+직전 4파티션 비교의 계측 런타임과 Linux CPU 0–3을 사용해 두 JVM이 각 두 요청까지 동시에 보냈다. 본 캠페인 1만 건의 95% 고유 수락은 5.739초, 마지막 수락은 6.020초(1,661.08건/초)였다. 앞선 전체 경로 두 회차의 합산 수락 속도는 668.28건/초였다.
+
+직접 호출 p95는 연결 풀 획득 0.010ms, Mock 수락 잠금 대기 1.521ms, 파일 동기화 0.707ms였다. 예열 2,400건을 포함해 응답과 다시 연 H2 파일의 알림·수락 ID 12,400쌍이 모두 일치했다. 누락·중복 수락·멱등 재응답·HTTP 오류는 0건이었다. 전용 컨테이너는 정리됐고 HTTP 회귀 테스트 29개를 새로 실행해 통과했다. 기본 Gradle 테스트는 `UP-TO-DATE`였다.
+
+다음은 4파티션 전체 경로에서 동시 HTTP 호출 수와 워커의 DB 선점·결과 커밋 시간을 계측한다. [실험 기록](S9_SEPARATE_HOST_PREPARATION.md#파일-저장형-http-mock-직접-호출-1만-건) · [검증 JSON](experiments/s9-local-direct-mock-10k-2026-12-04.json)
