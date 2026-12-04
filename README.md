@@ -108,6 +108,8 @@ curl -i http://127.0.0.1:8080/notifications \
 2. Relay: 짧은 트랜잭션으로 한 이벤트를 선점하고 커밋한다. DB 트랜잭션 밖에서 Kafka publish future 성공을 기다린 뒤 `PUBLISHED`를 저장한다.
 3. Worker: 레코드를 하나씩 처리한다. 짧은 DB 선점 후 트랜잭션 밖에서 Mock을 호출하고, 최종 결과 또는 이력/재시도 예약/Outbox를 함께 커밋한 후 offset을 커밋한다.
 
+캠페인 워커에서 `app.worker.campaign-guarded-result-update-enabled=true`를 주면 공급자 수락 결과를 저장하는 첫 `UPDATE`가 현재 워커 토큰을 검사한다. 소유권을 잃었거나 시도 이력을 저장할 수 없으면 결과 트랜잭션이 롤백된다. 기본값은 `false`다. [로컬 1만 건 비교와 실패 시 동작](docs/S9_SEPARATE_HOST_PREPARATION.md#캠페인-성공-결과의-조건부-갱신-비교)
+
 Relay는 30초 lease/token으로 오래된 소유자의 상태 덮어쓰기를 막는다. 실패하면 1~60초 지수 backoff,
 최대 10회 시도 후 `FAILED`로 보관한다. `FAILED`는 자동 재발행하지 않으며 Outbox 지표/DB로 조사한다.
 이때 알림은 `QUEUED` 또는 `WAITING_RETRY`일 수 있다. `GET`은 알림 결과이고 Relay의 상세 상태는 아니다.

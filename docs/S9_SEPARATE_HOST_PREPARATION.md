@@ -779,13 +779,50 @@ JDBC `execute*` 호출이 반환될 때까지의 시간이다. 잠금 조회 시
 
 **예약부터 수락까지.** 첫 고유 Mock 수락은 0.132초, 9,500번째는 11.744초, 마지막은 12.500초로 평균 800.03건/초였다. 발송 중 실시간 API p95는 12.19ms(61건)였다. 직전 계측 회차의 589.81건/초와 이번 값 사이에는 실행별 편차가 있다. 발송 코드는 두 회차에 동일했다. 이번 속도에서 100만 건을 20분 안에 수락하는 데 필요한 833.34건/초까지는 약 4.16%가 더 필요하다. 지속 처리량은 별도 규모 실험에서 확인해야 한다.
 
-**줄일 수 있는 DB 왕복.** 현재 `WorkerStore.complete`는 알림 행을 잠가 토큰을 읽고, 뒤의 상태 갱신에서 다시 `PROCESSING` 상태와 워커 토큰을 조건으로 검사한다. 다음 비교 후보는 성공 경로에서 이 조건부 갱신을 먼저 수행해 소유권 검사와 알림 행 잠금을 한 번에 처리하는 방식이다. 갱신 1행을 확인한 뒤 같은 트랜잭션에서 작업 행을 잠그고 시도 이력을 갱신한다. 검증할 항목은 오래된 토큰에서 변경 0건, 이력 갱신 실패 시 알림 상태 롤백, 결과 저장 전 오프셋 미전진이다. 이 방식이 성립하면 성공 1만 건의 결과 저장 SQL은 4만 회에서 3만 회가 된다. 절감 시간은 구현 후 같은 조건에서 비교해야 한다. [현재 결과 저장·토큰 검사](../src/main/java/dev/jinhyeon/notificationlab/worker/WorkerStore.java) · [결과 묶음의 트랜잭션](../src/main/java/dev/jinhyeon/notificationlab/worker/CampaignCompletionBatches.java)
+**줄일 수 있는 DB 왕복.** 현재 `WorkerStore.complete`는 알림 행을 잠가 토큰을 읽고, 뒤의 상태 갱신에서 다시 `PROCESSING` 상태와 워커 토큰을 조건으로 검사한다. 후속 실험에서 조건부 갱신의 소유권·롤백과 실제 처리량을 비교했다. [검증 결과](#캠페인-성공-결과의-조건부-갱신-비교) [현재 결과 저장·토큰 검사](../src/main/java/dev/jinhyeon/notificationlab/worker/WorkerStore.java) · [결과 묶음의 트랜잭션](../src/main/java/dev/jinhyeon/notificationlab/worker/CampaignCompletionBatches.java)
 
 **정합성과 검산.** 캠페인 10,000건·예열 2,400건·실시간 111건(발송 전 50건, 발송 중 61건)의 MySQL 결과와 Mock H2 수락 ID 12,511쌍이 일대일로 일치했다. 추가 시도·중복 수락·멱등 재응답·재시도·DLQ는 0건이었다. Outbox와 Kafka 이벤트가 235개씩 대응했고 19개 토픽 파티션의 마지막 커밋 오프셋이 끝 오프셋과 일치했다. 원시 파일을 별도로 읽어 워커별·전체 SQL 횟수, 누적 시간, 평균과 p50/p95/p99를 대조했다. 이전 형식의 직전 원본을 다시 집계한 JSON도 기존 기록과 바이트 단위로 일치했다.
 
 **재현.** 직전 동시 호출 실험의 런타임과 시험 소스 사본을 사용한다. 그 소스에서 `DeliveryTiming.java`와 `WorkerWindowTrace.java`에 결과 SQL 분류 패치를 적용하고 두 파일을 JDK 21로 다시 컴파일한다. 이번 실행 전에는 두 파일에서 빌드한 기준 클래스 16개가 직전 런타임과 일치함을 확인했다. 새 런타임은 클래스 367개, 기존과 동일한 의존 JAR 121개다. 같은 실행기에서 `--compare unforced-retry --request-partitions 4`로 실행한 뒤 구간 집계기의 `resultSql`을 확인한다. `NLW2`에는 쿼리 종류를 나타내는 정수만 추가했고, SQL 문장·바인딩 값은 기록하지 않는다. [계측 패치](experiments/s9-scheduled-campaign-result-sql.patch) · [실행 명령](#캠페인-http-동시-호출과-워커-db-트랜잭션) · [구간 집계기](../scripts/experiments/summarize_worker_window.py)
 
 새 로컬 부하 JUnit 1개와 Python 테스트 10개를 통과했다. 실험 번들에 담긴 JDBC 회귀 테스트 10개와 현재 소스의 11개(기존 10개 포함)를 동일한 계측 바이너리에서 실행해 모두 통과했다. 기본 Gradle 테스트는 `UP-TO-DATE`였고 기존 XML 461개는 실패·오류·건너뜀 0개였다. 실험 전용 컨테이너와 네트워크는 종료 후 0개였다.
+
+## 캠페인 성공 결과의 조건부 갱신 비교
+
+2026-12-04 로컬 Docker에서 요청 4파티션, 워커 JVM 2개에 컨슈머 각 2개, 순번 균등 배정으로 같은 합성 예약 캠페인을 네 번 실행했다. 매회 새 컨테이너·DB·Kafka 토픽·Mock 원장을 사용했다. 공유 CPU 0–3, MySQL 상한 2 vCPU, `campaign-flexible`, 캠페인 예산 1,000건/초, 선점·결과 커밋 최대 5건과 파일 저장형 HTTP Mock 지연 1ms를 고정했다. 두 방식은 같은 바이너리에서 `app.worker.campaign-guarded-result-update-enabled`만 바꿨다. [1만 건 네 회차의 결과와 체크섬](experiments/s9-local-guarded-campaign-result-update-10k-2026-12-04.json)
+
+| 실행 순서·방식 | 첫 Mock 수락 | 95% 수락 | 마지막 수락 | 평균 건/초 | 발송 중 실시간 API p95 | 결과 저장 SQL | 결과 커밋 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 · 기존 | 0.211초 | 13.018초 | 13.612초 | 734.62 | 14.12ms (65건) | 40,000 | 2,003 |
+| 2 · 조건부 갱신 | 0.125초 | 15.799초 | 16.534초 | 604.80 | 29.00ms (78건) | 30,000 | 2,008 |
+| 3 · 조건부 갱신 | 0.162초 | 16.880초 | 17.536초 | 570.26 | 21.50ms (82건) | 30,000 | 2,000 |
+| 4 · 기존 | 0.155초 | 18.418초 | 19.139초 | 522.50 | 24.56ms (88건) | 40,000 | 2,002 |
+
+수락 시간은 예약 시각부터 HTTP Mock의 첫 번째·9,500번째·10,000번째 고유 수락까지다. 두 회차의 20,000건을 마지막 수락 시간의 합으로 나눈 처리량은 기존 **610.67건/초**, 조건부 갱신 **587.02건/초**였다. 전체 실시간 요청 표본을 방식별로 합친 p95는 24.45ms(153건), 22.20ms(160건)였다. 변경 방식은 정순에서 2.922초 늦었고 역순에서 1.603초 빨랐다.
+
+| 워커 결과 저장 지표 | 기존 2회 | 조건부 갱신 2회 |
+| --- | ---: | ---: |
+| 결과 SQL 실행 | 80,000회 | 60,000회 |
+| 대상당 결과 SQL 시간 | 0.485ms | 0.437ms |
+| 대상당 JDBC 커밋 시간 | 0.371ms | 0.409ms |
+| 대상당 결과 저장 트랜잭션 전체 시간 | 1.042ms | 1.037ms |
+
+각 SQL 종류의 횟수는 모든 워커에서 예상과 일치했다. 조건부 갱신으로 대상당 SQL 누적 시간은 9.8% 줄었으나 결과 저장 트랜잭션 전체는 0.5% 줄었다. 이 값은 각 워커가 사용한 경과 시간을 대상 수로 나눈 값이다. 워커의 평균 HTTP 왕복은 회차 순서대로 3.00 → 3.44 → 3.79 → 4.09ms였고, 동일한 기존 방식에서도 마지막 수락이 13.612초와 19.139초로 갈렸다. 네 회차에서 처리량 향상이 재현되지 않아 기존 방식을 기본값으로 유지한다. 다음은 기존 방식을 고정해 같은 1만 건을 반복하고, 발송 구간의 워커 HTTP 왕복·Mock 내부 처리 시간과 앱·DB 컨테이너의 CPU 대기를 함께 측정해 회차별 편차의 원인을 좁히는 것이다. 100만 건을 20분에 수락하는 데 필요한 평균은 833.34건/초이며, 이번 최대 실측 규모는 회차당 1만 건이다.
+
+**토큰과 롤백.** 기존 경로는 알림을 잠그고 토큰을 읽는다. 옵션을 켠 캠페인 성공 경로는 알림 ID·`PROCESSING` 상태·토큰을 조건으로 먼저 한 행을 갱신한다. 두 방식 모두 갱신문의 입력 토큰에 같은 바이너리 비교를 적용해 대소문자와 끝 공백도 구분한다. 이어 같은 트랜잭션에서 작업 행을 잠그고 열린 시도 이력을 끝낸다. 타 워커가 만료된 작업을 인수한 뒤 예전 토큰으로 저장하면 같은 묶음의 앞선 갱신까지 롤백됐다. 이력 갱신에 오류를 주입하자 알림은 `PROCESSING`, 시도는 `STARTED`, Kafka 커밋 오프셋은 0에 머물렀다. 새 소유자가 같은 멱등성 키로 재호출하면 기존 수락 ID를 회수했다. [결과 저장 코드](../src/main/java/dev/jinhyeon/notificationlab/worker/WorkerStore.java) · [MySQL 8.4의 바이너리 비교](https://dev.mysql.com/doc/refman/8.4/en/cast-functions.html#operator_binary) · [실패 경계 테스트](../src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignBatchTest.java)
+
+**정합성과 시계.** 회차마다 두 워커가 각각 5,000건을 완료했다. 캠페인 40,000건·예열 9,600건·실시간 513건의 MySQL 결과와 Mock 수락 ID 50,113쌍이 일치했다. 추가 시도·중복 수락·재시도·DLQ는 0건이었다. Outbox·Kafka 이벤트 1,009개가 대응했고 매회 19개 토픽 파티션의 최종 lag가 0이었다. 1·2회차에서 워커의 벽시계와 단조 시계 간 차이가 각각 1.185ms·1.924ms 변했다. 1회차의 기존 교차 JVM 겹침 분석은 1ms 검사를 통과하지 못했다. 네 회차 모두 JDBC·HTTP 개별 호출은 해당 JVM 단조 시계의 종료값에서 시작값을 뺐고, 수락 시각은 Mock, 실시간 지연은 API 클라이언트에서 읽었다. 워커 8개 원시 파일에서 기록 누락은 0개였고, 별도 디코더로 SQL 횟수·누적 시간·p95와 합산 지표를 검산했다.
+
+**재현과 검증.** 직전 결과 SQL 계측용 시험 소스에 이번 패치를 적용하고 `WorkerStore.java`와 `DeliveryTiming.java`를 Java 21로 컴파일해 기존 런타임에 덮어쓴다. 변경 전 두 파일에서 생성된 클래스 21개의 명령을 기존 번들과 대조했고 동일한 의존 JAR 121개를 썼다. 아래 명령의 `runtime`은 이 시험 번들, `synthetic-id.txt`는 네 회차에 공통으로 쓰는 합성 캠페인 ID 파일이다. 작업 트리에서 기본 Gradle 테스트 465개를 24분 19초 동안 새로 실행해 모두 통과했다. 기존 미커밋 변경을 제외한 커밋 대상 소스에서도 MySQL·Kafka 실패 경계 8개가 통과했다. 두 실행 모두 실패·오류·건너뜀은 0개였다. 별도 부하 JUnit 4개와 Python 집계 테스트 11개도 통과했다. 직전 SQL 계측 원본을 재집계한 JSON은 기존 기록과 바이트 단위로 일치했다. 실험 전용 컨테이너·네트워크는 모두 정리했다. [시험 소스 패치](experiments/s9-scheduled-campaign-guarded-result-update.patch) · [기존 런타임 구성](#캠페인-성공-결과를-저장하는-네-sql) · [비교 집계기](../scripts/experiments/compare_guarded_campaign_results.py)
+
+```sh
+for trial in 01-existing 02-guarded 03-guarded 04-existing; do
+  case "$trial" in *-guarded) flag=true ;; *) flag=false ;; esac
+  python3 scripts/run_shared_cpu_comparison.py runtime "runs/$trial" synthetic-id.txt \
+    --compare unforced-retry --request-partitions 4 --guarded-result-update "$flag" || exit 1
+done
+python3 -m scripts.experiments.compare_guarded_campaign_results runs runtime comparison.json
+```
 
 ## AWS가 필요한가
 

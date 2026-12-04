@@ -10,6 +10,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,12 +24,15 @@ public class WorkerStore {
     private final NotificationStore notifications;
     private final RetryPolicy retries;
     private final TrafficProperties traffic;
+    private final boolean guardedCampaignResultUpdate;
 
-    public WorkerStore(JdbcTemplate jdbc, NotificationStore notifications, RetryPolicy retries, TrafficProperties traffic) {
+    public WorkerStore(JdbcTemplate jdbc, NotificationStore notifications, RetryPolicy retries, TrafficProperties traffic,
+                       @Value("${app.worker.campaign-guarded-result-update-enabled:false}") boolean guardedCampaignResultUpdate) {
         this.jdbc = jdbc;
         this.notifications = notifications;
         this.retries = retries;
         this.traffic = traffic;
+        this.guardedCampaignResultUpdate = guardedCampaignResultUpdate && traffic.lane() == TrafficProperties.Lane.CAMPAIGN;
     }
 
     public enum Disposition { SEND, EXHAUSTED, NEEDS_PERMIT }
@@ -175,22 +179,18 @@ public class WorkerStore {
     /** True means the failed attempt and its durable successor were committed together. */
     @Transactional
     public boolean complete(Notification result, String token) {
-        var owners = jdbc.queryForList("""
-                SELECT worker_token FROM notification WHERE notification_id = ? AND status = 'PROCESSING' FOR UPDATE
-                """, String.class, result.notificationId().toString());
-        if (owners.size() != 1 || !token.equals(owners.getFirst())) {
-            throw new IllegalStateException("Worker ownership was lost");
+        Task task;
+        boolean retry = false;
+        if (guardedCampaignResultUpdate && result.status() == NotificationStatus.PROVIDER_ACCEPTED) {
+            // The guarded update acquires the notification lock before the task lock.
+            updateNotificationResult(result, token, false);
+            task = task(result.notificationId());
+        } else {
+            lockOwnedNotification(result.notificationId(), token);
+            task = task(result.notificationId());
+            retry = retries.shouldRetry(result.status(), task.attempts(), task.limit());
+            updateNotificationResult(result, token, retry);
         }
-        Task task = task(result.notificationId());
-        boolean retry = retries.shouldRetry(result.status(), task.attempts(), task.limit());
-        int changed = jdbc.update("""
-                UPDATE notification SET status = ?, provider_message_id = ?, error_code = ?,
-                    completed_at = ?, worker_token = NULL, worker_lease_until = NULL
-                WHERE notification_id = ? AND status = 'PROCESSING' AND worker_token = ?
-                """, retry ? "WAITING_RETRY" : result.status().name(), result.providerMessageId(), result.errorCode(),
-                retry ? null : LocalDateTime.ofInstant(result.completedAt(), ZoneOffset.UTC),
-                result.notificationId().toString(), token);
-        if (changed != 1) throw new IllegalStateException("Worker ownership was lost");
         int recorded = jdbc.update("""
                 UPDATE delivery_attempt SET outcome = ?, error_code = ?, completed_at = ?
                 WHERE task_id = ? AND lease_token = ? AND outcome = 'STARTED'
@@ -215,6 +215,26 @@ public class WorkerStore {
             deadLetter(result, task);
         }
         return retry;
+    }
+
+    private void lockOwnedNotification(UUID id, String token) {
+        var owners = jdbc.queryForList("""
+                SELECT worker_token FROM notification WHERE notification_id = ? AND status = 'PROCESSING' FOR UPDATE
+                """, String.class, id.toString());
+        if (owners.size() != 1 || !token.equals(owners.getFirst())) {
+            throw new IllegalStateException("Worker ownership was lost");
+        }
+    }
+
+    private void updateNotificationResult(Notification result, String token, boolean retry) {
+        int changed = jdbc.update("""
+                UPDATE notification SET status = ?, provider_message_id = ?, error_code = ?,
+                    completed_at = ?, worker_token = NULL, worker_lease_until = NULL
+                WHERE notification_id = ? AND status = 'PROCESSING' AND worker_token = CAST(? AS BINARY)
+                """, retry ? "WAITING_RETRY" : result.status().name(), result.providerMessageId(), result.errorCode(),
+                retry ? null : LocalDateTime.ofInstant(result.completedAt(), ZoneOffset.UTC),
+                result.notificationId().toString(), token);
+        if (changed != 1) throw new IllegalStateException("Worker ownership was lost");
     }
 
     // Called only inside the claim/completion transaction, before acknowledging the source record.

@@ -9,8 +9,10 @@ from .summarize_worker_window import (
     RESULT_SQL_KINDS,
     CommonClock,
     Span,
+    distribution,
     epoch_ns,
     load_trace,
+    read_monotonic_trace,
     result_sql_breakdown,
     sweep,
 )
@@ -42,6 +44,23 @@ class WorkerWindowTest(unittest.TestCase):
         for version, record in ((b"NLW1", (3, 2, 1)), (b"NLW2", (3, 2, 5)), (b"NLW2", (1, 2, 1))):
             with self.subTest(version=version, record=record), self.assertRaises(AssertionError):
                 self.read_sample(version, [(*record, 0, 100, 200)])
+
+    def test_monotonic_duration_survives_wall_clock_step_but_overlap_rejects_it(self):
+        anchors = [(0, 10_000, 5), (100, 10_100, 5), (1000, 2_011_000, 5)]
+        data = HEADER.pack(b"NLW2", 1, 0, len(anchors))
+        data += b"".join(ANCHOR.pack(*row) for row in anchors)
+        data += RECORD.pack(3, 2, 3, 0, 110, 160)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "worker.bin"
+            path.write_bytes(data)
+            with self.assertRaisesRegex(AssertionError, "Clock moved"):
+                load_trace(path)
+            spans, _, trace = read_monotonic_trace(path)
+        self.assertEqual(trace["dropped"], 0)
+        self.assertEqual(spans[0].sql_kind, "NOTIFICATION_UPDATE")
+        row = distribution(spans, None, None, 1)
+        self.assertEqual(row["totalMs"], 0.00005)
+        self.assertNotIn("insideWindowMs", row)
 
     def test_result_queries_reconcile_counts_and_keep_unknown_or_failed_work(self):
         spans = [

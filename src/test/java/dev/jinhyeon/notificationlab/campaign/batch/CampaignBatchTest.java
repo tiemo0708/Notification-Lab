@@ -383,11 +383,13 @@ class CampaignBatchTest {
                         "--mock.http.idempotency-file=" + ledger, "--mock.http.mode=" + mode, "--logging.level.root=WARN");
     }
 
-    @Test
-    void staleSecondOwnerRollsBackBothResultsAndTheirCompletionCounts() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void staleSecondOwnerRollsBackBothResultsAndTheirCompletionCounts(boolean guardedUpdate) throws Exception {
         app.close();
         try (var mock = startHttpMock(":memory:")) {
             app = application(false, "--spring.profiles.active=campaign-flexible", "--app.provider.mode=HTTP",
+                    "--app.worker.campaign-guarded-result-update-enabled=" + guardedUpdate,
                     "--app.provider.http.base-url=http://127.0.0.1:" + mock.getWebServer().getPort());
             var campaign = requested(2);
             assertThat(run(campaign).getStatus()).isEqualTo(BatchStatus.COMPLETED);
@@ -405,20 +407,31 @@ class CampaignBatchTest {
             }
 
             var completed = meters.counter("notification.completed", "status", "PROVIDER_ACCEPTED");
-            var batch = factory.open();
-            batch.accepted(successes.getFirst(), tokens.getFirst(), Timer.start(meters));
-            batch.accepted(successes.getLast(), UUID.randomUUID().toString(), Timer.start(meters));
-            assertThatThrownBy(batch::close).isInstanceOf(IllegalStateException.class)
-                    .hasStackTraceContaining("Worker ownership was lost");
-            assertThat(count("SELECT COUNT(*) FROM notification WHERE status='PROCESSING' AND provider_message_id IS NULL")).isEqualTo(2);
-            assertThat(count("SELECT COUNT(*) FROM delivery_attempt WHERE outcome='STARTED'")).isEqualTo(2);
-            assertThat(completed.count()).isZero();
-            assertThat(CampaignCompletionExperiment.snapshot(meters, 5)).containsEntry("commits", 0L);
+            var secondId = successes.getLast().notificationId();
+            db().update("UPDATE notification SET worker_lease_until=TIMESTAMPADD(SECOND,-1,UTC_TIMESTAMP(6)) WHERE notification_id=?",
+                    secondId.toString());
+            String replacement = "replacement-worker";
+            var secondTask = CampaignTargetIds.of(campaign.campaignId(), 2).taskId();
+            var newClaim = store.claim(secondId, eventId, replacement, secondTask, true, true).orElseThrow();
+            var replayed = service.attempt(newClaim.notification());
+            assertThat(replayed.providerMessageId()).isEqualTo(successes.getLast().providerMessageId());
+            for (String rejected : List.of(tokens.getLast(), replacement.toUpperCase(java.util.Locale.ROOT), replacement + " ")) {
+                var batch = factory.open();
+                batch.accepted(successes.getFirst(), tokens.getFirst(), Timer.start(meters));
+                batch.accepted(successes.getLast(), rejected, Timer.start(meters));
+                assertThatThrownBy(batch::close).isInstanceOf(IllegalStateException.class)
+                        .hasStackTraceContaining("Worker ownership was lost");
+                assertThat(count("SELECT COUNT(*) FROM notification WHERE status='PROCESSING' AND provider_message_id IS NULL")).isEqualTo(2);
+                assertThat(count("SELECT COUNT(*) FROM delivery_attempt WHERE outcome='STARTED'")).isEqualTo(2);
+                assertThat(db().queryForObject("SELECT worker_token FROM notification WHERE notification_id=?",
+                        String.class, secondId.toString())).isEqualTo(replacement);
+                assertThat(completed.count()).isZero();
+                assertThat(CampaignCompletionExperiment.snapshot(meters, 5)).containsEntry("commits", 0L);
+            }
 
             try (var retry = factory.open()) {
-                for (int index = 0; index < tokens.size(); index++) {
-                    retry.accepted(successes.get(index), tokens.get(index), Timer.start(meters));
-                }
+                retry.accepted(successes.getFirst(), tokens.getFirst(), Timer.start(meters));
+                retry.accepted(replayed, replacement, Timer.start(meters));
             }
             assertThat(count("SELECT COUNT(*) FROM delivery_attempt WHERE outcome='PROVIDER_ACCEPTED'")).isEqualTo(2);
             for (var success : successes) {
@@ -426,18 +439,23 @@ class CampaignBatchTest {
             }
             assertThat(completed.count()).isEqualTo(2);
             assertThat(CampaignCompletionExperiment.snapshot(meters, 5)).containsEntry("rows", 2L);
-            assertThat(mock.getBean(MockPushEndpoint.class).stats().requests()).isEqualTo(2);
+            var mockStats = mock.getBean(MockPushEndpoint.class).stats();
+            assertThat(mockStats.requests()).isEqualTo(3);
+            assertThat(mockStats.accepted()).isEqualTo(2);
+            assertThat(mockStats.idempotencyReplays()).isOne();
         }
     }
 
-    @Test
-    void failedGroupedTargetsHandOffToIndividualRetriesThatCommitOneAtATime() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void failedGroupedTargetsHandOffToIndividualRetriesThatCommitOneAtATime(boolean guardedUpdate) throws Exception {
         app.close();
         app = application(false, "--app.campaign.batch.grouped-outbox=true");
         assertThat(run(requested(2)).getStatus()).isEqualTo(BatchStatus.COMPLETED);
         relay(template()).relay();
         try (var mock = startHttpMock(":memory:", Mode.SERVER_ERROR);
              var worker = application(true, "--spring.profiles.active=campaign-flexible", "--app.provider.mode=HTTP",
+                     "--app.worker.campaign-guarded-result-update-enabled=" + guardedUpdate,
                      "--app.provider.http.base-url=http://127.0.0.1:" + mock.getWebServer().getPort())) {
             await().atMost(Duration.ofSeconds(20)).until(() -> committedOffset(worker) == 1);
             assertThat(count("SELECT COUNT(*) FROM notification WHERE status='WAITING_RETRY'")).isEqualTo(2);
@@ -448,6 +466,7 @@ class CampaignBatchTest {
         }
         try (var mock = startHttpMock(":memory:");
              var worker = application(true, "--spring.profiles.active=campaign-flexible", "--app.provider.mode=HTTP",
+                     "--app.worker.campaign-guarded-result-update-enabled=" + guardedUpdate,
                      "--app.provider.http.base-url=http://127.0.0.1:" + mock.getWebServer().getPort())) {
             var relay = relay(template());
             await().atMost(Duration.ofSeconds(20)).until(() -> {
@@ -490,8 +509,8 @@ class CampaignBatchTest {
     private int count(String sql) { return db().queryForObject(sql, Integer.class); }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void deadlineFlushWhileNextClaimIsBlockedPreservesTheCommitBoundary(boolean failWrite) throws Exception {
+    @CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    void deadlineFlushWhileNextClaimIsBlockedPreservesTheCommitBoundary(boolean guardedUpdate, boolean failWrite) throws Exception {
         app.close();
         app = application(false, "--app.campaign.batch.grouped-outbox=true");
         assertThat(run(requested(2)).getStatus()).isEqualTo(BatchStatus.COMPLETED);
@@ -510,6 +529,7 @@ class CampaignBatchTest {
                 """);
         try (var mock = startHttpMock(":memory:");
              var worker = application(true, "--spring.profiles.active=campaign-flexible", "--app.provider.mode=HTTP",
+                     "--app.worker.campaign-guarded-result-update-enabled=" + guardedUpdate,
                      "--app.provider.http.base-url=http://127.0.0.1:" + mock.getWebServer().getPort())) {
             var meters = worker.getBean(MeterRegistry.class);
             if (failWrite) {
@@ -517,6 +537,12 @@ class CampaignBatchTest {
                 await().atMost(Duration.ofSeconds(20)).until(() -> !listener.isRunning());
                 assertThat(CampaignCompletionExperiment.snapshot(meters, 5)).containsEntry("rows", 0L).containsEntry("deadlineTriggers", 1L);
                 assertThat(count("SELECT COUNT(*) FROM notification WHERE status='PROVIDER_ACCEPTED'")).isZero();
+                assertThat(count("""
+                        SELECT COUNT(*) FROM notification n JOIN delivery_task t USING(notification_id)
+                        JOIN delivery_attempt a ON a.task_id=t.task_id AND a.lease_token=n.worker_token
+                        WHERE n.recipient_id='synthetic-v1-1' AND n.status='PROCESSING' AND n.provider_message_id IS NULL
+                          AND n.completed_at IS NULL AND a.outcome='STARTED' AND a.completed_at IS NULL
+                        """)).isOne();
                 assertThat(committedOffset(worker)).isZero();
                 assertThat(mock.getBean(MockPushEndpoint.class).stats().requests()).isOne();
                 return;

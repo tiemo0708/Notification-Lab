@@ -69,17 +69,19 @@ class CommonClock:
         return wall + (instant - left) * (next_wall - wall) // (right - left)
 
 
-def load_trace(path):
+def read_monotonic_trace(path):
+    """Decode each interval on the clock that measured it, before any inter-JVM alignment."""
     data = path.read_bytes()
-    magic, count, dropped, anchors = HEADER.unpack_from(data)
+    magic, count, dropped, anchor_count = HEADER.unpack_from(data)
     assert magic in (b"NLW1", b"NLW2") and 0 < count <= 180000 and dropped == 0
-    offset = HEADER.size + anchors * ANCHOR.size
+    offset = HEADER.size + anchor_count * ANCHOR.size
     assert len(data) == offset + count * RECORD.size
-    clock = CommonClock(list(ANCHOR.iter_unpack(data[HEADER.size : offset])), warm_checkpoint=True)
-    spans, alternate_http = [], []
-    fixed_offset = median_low(clock.capture_offsets)
+    anchors = list(ANCHOR.iter_unpack(data[HEADER.size : offset]))
+    assert len(anchors) >= 3 and all(a[0] < b[0] for a, b in zip(anchors, anchors[1:]))
+    spans = []
     for phase, part, detail, failed, start, end in RECORD.iter_unpack(memoryview(data)[offset:]):
-        assert phase < len(PHASES) and part < len(PARTS) and failed in (0, 1) and end >= start
+        assert phase < len(PHASES) and part < len(PARTS) and failed in (0, 1)
+        assert anchors[0][0] <= start <= end <= anchors[-1][0]
         assert phase != 0 or part == 0
         phase_name, part_name = PHASES[phase], PARTS[part]
         batch, kind = 0, None
@@ -91,22 +93,40 @@ def load_trace(path):
             kind = RESULT_SQL_KINDS[detail]
         else:
             assert detail == 0
-        spans.append(
-            Span(phase_name, part_name, clock.epoch(start), clock.epoch(end), batch, bool(failed), kind)
-        )
-        if phase == 0:
-            alternate_http.append(Span("HTTP", "CALL", start + fixed_offset, end + fixed_offset))
+        spans.append(Span(phase_name, part_name, start, end, batch, bool(failed), kind))
+    return (
+        spans,
+        anchors,
+        dict(
+            format=magic.decode(),
+            dropped=dropped,
+            records=count,
+            sha256=hashlib.sha256(data).hexdigest(),
+        ),
+    )
+
+
+def load_trace(path):
+    native, anchors, meta = read_monotonic_trace(path)
+    clock = CommonClock(anchors, warm_checkpoint=True)
+    fixed_offset = median_low(clock.capture_offsets)
+    spans = [s._replace(start=clock.epoch(s.start), end=clock.epoch(s.end)) for s in native]
+    alternate_http = [
+        s._replace(start=s.start + fixed_offset, end=s.end + fixed_offset)
+        for s in native
+        if s.phase == "HTTP"
+    ]
     return (
         spans,
         alternate_http,
         dict(
-            samples=anchors,
+            samples=len(anchors),
             offsetSpreadIncludingWarmupNs=max(clock.offsets) - min(clock.offsets),
             captureOffsetSpreadNs=max(clock.capture_offsets) - min(clock.capture_offsets),
-            maxBracketNs=max(row[2] for row in clock.anchors),
-            dropped=dropped,
-            records=count,
-            sha256=hashlib.sha256(data).hexdigest(),
+            maxBracketNs=max(row[2] for row in anchors),
+            dropped=meta["dropped"],
+            records=meta["records"],
+            sha256=meta["sha256"],
         ),
     )
 
@@ -178,13 +198,14 @@ def sweep(spans, start, end):
 
 def distribution(spans, start, end, targets, *, include_tails=False):
     durations = sorted(s.end - s.start for s in spans)
-    clipped = sum(max(0, min(s.end, end) - max(s.start, start)) for s in spans)
     count, total = len(durations), sum(durations)
     assert count > 0
-    result = dict(
-        count=count,
-        totalMs=total / MS,
-        insideWindowMs=clipped / MS,
+    result = dict(count=count, totalMs=total / MS)
+    if start is not None or end is not None:
+        assert start is not None and end is not None
+        clipped = sum(max(0, min(s.end, end) - max(s.start, start)) for s in spans)
+        result["insideWindowMs"] = clipped / MS
+    result.update(
         msPerTarget=total / (MS * targets),
         meanMs=total / (MS * count),
         p95Ms=durations[ceil(0.95 * count) - 1] / MS,

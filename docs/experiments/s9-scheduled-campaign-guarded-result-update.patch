@@ -1,0 +1,98 @@
+--- a/src/main/java/dev/jinhyeon/notificationlab/worker/WorkerStore.java
++++ b/src/main/java/dev/jinhyeon/notificationlab/worker/WorkerStore.java
+@@ -27,16 +27,19 @@
+     private final JdbcNotificationStore notifications;
+     private final RetryPolicy retries;
+     private final TrafficProperties traffic;
++    private final boolean guardedCampaignResultUpdate;
+     private final boolean multirowCampaignAttempts;
+     private final boolean batchCampaignEventLookup;
+
+     public WorkerStore(JdbcTemplate jdbc, JdbcNotificationStore notifications, RetryPolicy retries, TrafficProperties traffic,
+                        @Value("${app.worker.campaign-attempt-multirow-enabled:false}") boolean multirowCampaignAttempts,
+-                       @Value("${app.worker.campaign-event-lookup-batch-enabled:false}") boolean batchCampaignEventLookup) {
++                       @Value("${app.worker.campaign-event-lookup-batch-enabled:false}") boolean batchCampaignEventLookup,
++                       @Value("${app.worker.campaign-guarded-result-update-enabled:false}") boolean guardedCampaignResultUpdate) {
+         this.jdbc = jdbc;
+         this.notifications = notifications;
+         this.retries = retries;
+         this.traffic = traffic;
++        this.guardedCampaignResultUpdate = guardedCampaignResultUpdate && traffic.lane() == TrafficProperties.Lane.CAMPAIGN;
+         this.multirowCampaignAttempts = multirowCampaignAttempts;
+         this.batchCampaignEventLookup = batchCampaignEventLookup;
+     }
+@@ -279,22 +282,18 @@
+     /** True means the failed attempt and its durable successor were committed together. */
+     @Transactional
+     public boolean complete(Notification result, String token) {
+-        var owners = jdbc.queryForList("""
+-                SELECT worker_token FROM notification WHERE notification_id = ? AND status = 'PROCESSING' FOR UPDATE
+-                """, String.class, result.notificationId().toString());
+-        if (owners.size() != 1 || !token.equals(owners.getFirst())) {
+-            throw new IllegalStateException("Worker ownership was lost");
+-        }
+-        Task task = task(result.notificationId());
+-        boolean retry = retries.shouldRetry(result.status(), task.attempts(), task.limit());
+-        int changed = jdbc.update("""
+-                UPDATE notification SET status = ?, provider_message_id = ?, error_code = ?,
+-                    completed_at = ?, worker_token = NULL, worker_lease_until = NULL
+-                WHERE notification_id = ? AND status = 'PROCESSING' AND worker_token = ?
+-                """, retry ? "WAITING_RETRY" : result.status().name(), result.providerMessageId(), result.errorCode(),
+-                retry ? null : LocalDateTime.ofInstant(result.completedAt(), ZoneOffset.UTC),
+-                result.notificationId().toString(), token);
+-        if (changed != 1) throw new IllegalStateException("Worker ownership was lost");
++        Task task;
++        boolean retry = false;
++        if (guardedCampaignResultUpdate && result.status() == NotificationStatus.PROVIDER_ACCEPTED) {
++            // The guarded update acquires the notification lock before the task lock.
++            updateNotificationResult(result, token, false);
++            task = task(result.notificationId());
++        } else {
++            lockOwnedNotification(result.notificationId(), token);
++            task = task(result.notificationId());
++            retry = retries.shouldRetry(result.status(), task.attempts(), task.limit());
++            updateNotificationResult(result, token, retry);
++        }
+         int recorded = jdbc.update("""
+                 UPDATE delivery_attempt SET outcome = ?, error_code = ?, completed_at = ?
+                 WHERE task_id = ? AND lease_token = ? AND outcome = 'STARTED'
+@@ -319,6 +318,26 @@
+             deadLetter(result, task);
+         }
+         return retry;
++    }
++
++    private void lockOwnedNotification(UUID id, String token) {
++        var owners = jdbc.queryForList("""
++                SELECT worker_token FROM notification WHERE notification_id = ? AND status = 'PROCESSING' FOR UPDATE
++                """, String.class, id.toString());
++        if (owners.size() != 1 || !token.equals(owners.getFirst())) {
++            throw new IllegalStateException("Worker ownership was lost");
++        }
++    }
++
++    private void updateNotificationResult(Notification result, String token, boolean retry) {
++        int changed = jdbc.update("""
++                UPDATE notification SET status = ?, provider_message_id = ?, error_code = ?,
++                    completed_at = ?, worker_token = NULL, worker_lease_until = NULL
++                WHERE notification_id = ? AND status = 'PROCESSING' AND worker_token = CAST(? AS BINARY)
++                """, retry ? "WAITING_RETRY" : result.status().name(), result.providerMessageId(), result.errorCode(),
++                retry ? null : LocalDateTime.ofInstant(result.completedAt(), ZoneOffset.UTC),
++                result.notificationId().toString(), token);
++        if (changed != 1) throw new IllegalStateException("Worker ownership was lost");
+     }
+
+     // Called only inside the claim/completion transaction, before acknowledging the source record.
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming.java
+@@ -49,7 +49,9 @@
+             if (sql.startsWith("SELECT task_id, attempt_count, max_attempts, retry_generation")
+                     && sql.contains("FROM delivery_task WHERE notification_id = ? FOR UPDATE")) return TASK_LOCK;
+             if (sql.startsWith("UPDATE notification SET status = ?, provider_message_id = ?")
+-                    && sql.contains("AND worker_token = ?")) return NOTIFICATION_UPDATE;
++                    && (sql.contains("AND worker_token = ?") || sql.contains("AND worker_token = CAST(? AS BINARY)"))) {
++                return NOTIFICATION_UPDATE;
++            }
+             if (sql.startsWith("UPDATE delivery_attempt SET outcome = ?")
+                     && sql.contains("AND lease_token = ? AND outcome = 'STARTED'")) return ATTEMPT_UPDATE;
+             return OTHER;

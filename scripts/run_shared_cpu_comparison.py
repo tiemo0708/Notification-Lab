@@ -12,6 +12,8 @@ CampaignWarmupPartitions.java, CampaignWorkerProcesses.java and the current Warm
 For response-retry, also apply s9-scheduled-campaign-single-response-retry.patch and compile
 CampaignRetryEvidence.java and DelayedCampaignResponse.java. For unforced-retry, add
 s9-scheduled-campaign-unforced-retry.patch and compile UnforcedCampaignEvidence.java.
+For --guarded-result-update, use the result-SQL tracing runtime and apply
+s9-scheduled-campaign-guarded-result-update.patch to its WorkerStore and DeliveryTiming sources.
 All images must be cached.
 """
 import argparse
@@ -89,9 +91,12 @@ class FailedPartitionTrial(RuntimeError):
 
 
 def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=200, compare_rate=False,
-             consumers_per_process=None, warm_http=False, routing=None, request_partitions=None, delayed_response=False, observe_unforced=False):
+             consumers_per_process=None, warm_http=False, routing=None, request_partitions=None,
+             delayed_response=False, observe_unforced=False, guarded_result_update=None):
     label_suffix = f"-{campaign_rate}qps" if compare_rate else ""
     flags = [*FLAGS, f"-Dcampaign.delivery.campaignRate={campaign_rate}"]
+    if guarded_result_update is not None:
+        flags.append(f"-Dapp.worker.campaign-guarded-result-update-enabled={guarded_result_update}")
     if consumers_per_process is not None:
         label_suffix = f"-2x{consumers_per_process}"
         replacements = {"campaign.delivery.campaignConsumers": consumers_per_process,
@@ -238,7 +243,11 @@ def main():
     parser.add_argument("--campaign-rates", type=int, nargs=2, choices=(200, 400, 1000),
                         metavar=("FIRST", "SECOND"),
                         help="campaign permits per second, tested in FIRST/SECOND/SECOND/FIRST order (default 200 400)")
+    parser.add_argument("--guarded-result-update", choices=("false", "true"),
+                        help="Campaign success ownership check in the unforced result-SQL experiment")
     args = parser.parse_args()
+    if args.guarded_result_update is not None and args.compare != "unforced-retry":
+        parser.error("--guarded-result-update is supported with --compare unforced-retry")
     if args.request_partitions is not None and args.compare != "unforced-retry":
         parser.error("--request-partitions requires --compare unforced-retry")
     if args.campaign_rates and args.compare != "campaign-rate":
@@ -275,7 +284,8 @@ def main():
         run_case(args.output, runtime, campaign_id, 1, args.four_cpus, images, campaign_rate=1000,
                  consumers_per_process=2, warm_http=True, routing="ordinal-round-robin",
                  request_partitions=args.request_partitions or 6,
-                 delayed_response=args.compare == "response-retry", observe_unforced=args.compare == "unforced-retry")
+                 delayed_response=args.compare == "response-retry", observe_unforced=args.compare == "unforced-retry",
+                 guarded_result_update=args.guarded_result_update)
         return
     if args.compare == "warm-partitions":
         failures = []

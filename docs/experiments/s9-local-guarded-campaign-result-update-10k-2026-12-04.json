@@ -1,0 +1,1102 @@
+{
+  "order": [
+    "01-existing",
+    "02-guarded",
+    "03-guarded",
+    "04-existing"
+  ],
+  "conditions": {
+    "flagsExceptGuardedUpdate": [
+      "-Xms128m",
+      "-Xmx768m",
+      "-XX:ActiveProcessorCount=4",
+      "-Djunit.jupiter.execution.timeout.test.method.default=10m",
+      "-Dcampaign.delivery.load=false",
+      "-Dcampaign.delivery.targets=10000",
+      "-Dcampaign.delivery.partitionComparison=true",
+      "-Dcampaign.delivery.consumerComparison=true",
+      "-Dcampaign.delivery.resultCommitSize=5",
+      "-Dcampaign.delivery.apiTiming=true",
+      "-Dcampaign.delivery.campaignWorkerDbTiming=true",
+      "-Dcampaign.delivery.transientQuotaRecovery=true",
+      "-Dapp.worker.campaign-claim-batch-enabled=true",
+      "-Dapp.worker.campaign-attempt-multirow-enabled=true",
+      "-Dapp.worker.campaign-event-lookup-batch-enabled=false",
+      "-Dcampaign.delivery.mysqlCpuLimit=2",
+      "-Dcampaign.delivery.campaignRate=1000",
+      "-Dcampaign.delivery.warmHttpTiming=true",
+      "-Dcampaign.delivery.campaignConsumers=2",
+      "-Dcampaign.delivery.campaignPartitions=4",
+      "-Dcampaign.delivery.scheduleLeadSeconds=140",
+      "-Dcampaign.delivery.balancedPartitionRouting=true",
+      "-Dcampaign.delivery.twoWorkerProcesses=true",
+      "-Dcampaign.delivery.observeUnforced=true"
+    ],
+    "environment": {
+      "images": {
+        "mysql": "mysql:8.4.8",
+        "kafka": "apache/kafka:4.0.2",
+        "redis": "redis:7.4.11-alpine",
+        "app": "eclipse-temurin:21-jre"
+      },
+      "imageIds": {
+        "mysql": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+        "kafka": "sha256:d6d91fc218402c6de180183ec7bab31599ecf316810a6e232ac880db00812900",
+        "redis": "sha256:ec4f171e9ff071bb2a1c936057d3be00206069b028b6c0d61df2477e1dd02c42",
+        "app": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0"
+      },
+      "docker": {
+        "vcpus": 10,
+        "memoryBytes": 8319438848,
+        "cgroup": "2",
+        "architecture": "aarch64"
+      }
+    },
+    "runtime": {
+      "lib": {
+        "files": 121,
+        "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+      },
+      "classes": {
+        "files": 367,
+        "sha256": "b4369d9300abee3474554c11dd21b7058ea5a4a2af3a61830a36acb837f17310"
+      }
+    },
+    "cpuSet": "0-3",
+    "mysqlCpuMax": "200000 100000",
+    "mysqlDurability": {
+      "campaign": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      },
+      "realtime": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      }
+    },
+    "databaseLayout": "SHARED_INSTANCE",
+    "profile": "campaign-flexible",
+    "routing": "ordinal-round-robin",
+    "mock": {
+      "mode": "SUCCESS",
+      "delayMs": 1,
+      "delayedResponses": 0
+    }
+  },
+  "timing": {
+    "acceptance": "Server receipt time since scheduledAt, pooled rate = total targets / sum of last acceptance times",
+    "realtime": "Nearest-rank p95 of MIXED client request durations pooled within each mode",
+    "jdbc": "Per-call end minus start on the same worker JVM monotonic clock, summed across workers"
+  },
+  "trials": [
+    {
+      "trial": "01-existing",
+      "mode": "existing",
+      "startedUtc": "2026-12-04T07:26:01.023176+00:00",
+      "finishedUtc": "2026-12-04T07:28:46.956828+00:00",
+      "targets": 10000,
+      "acceptanceMs": {
+        "first": 210.996303,
+        "p95": 13017.726795,
+        "last": 13612.451212
+      },
+      "acceptedPerSecond": 734.6215493639045,
+      "mixedRealtimeApi": {
+        "count": 65,
+        "p95": 14.122083,
+        "max": 50.988625000000006,
+        "p99": 50.988625000000006,
+        "p50": 6.056833
+      },
+      "resultSql": {
+        "statements": {
+          "OWNER_LOCK": {
+            "count": 10000,
+            "totalMs": 798.027351,
+            "msPerTarget": 0.0798027351,
+            "meanMs": 0.0798027351,
+            "p95Ms": 0.170667,
+            "maxMs": 12.1875,
+            "failures": 0,
+            "p50Ms": 0.054875,
+            "p99Ms": 0.486166,
+            "shareOfResultSqlPercent": 22.280118426351635
+          },
+          "TASK_LOCK": {
+            "count": 10000,
+            "totalMs": 675.000023,
+            "msPerTarget": 0.0675000023,
+            "meanMs": 0.0675000023,
+            "p95Ms": 0.129333,
+            "maxMs": 5.088,
+            "failures": 0,
+            "p50Ms": 0.051584,
+            "p99Ms": 0.347834,
+            "shareOfResultSqlPercent": 18.845319563777803
+          },
+          "NOTIFICATION_UPDATE": {
+            "count": 10000,
+            "totalMs": 1181.507101,
+            "msPerTarget": 0.1181507101,
+            "meanMs": 0.1181507101,
+            "p95Ms": 0.231166,
+            "maxMs": 5.391666,
+            "failures": 0,
+            "p50Ms": 0.087542,
+            "p99Ms": 0.651167,
+            "shareOfResultSqlPercent": 32.986486113375584
+          },
+          "ATTEMPT_UPDATE": {
+            "count": 10000,
+            "totalMs": 927.256859,
+            "msPerTarget": 0.0927256859,
+            "meanMs": 0.0927256859,
+            "p95Ms": 0.176625,
+            "maxMs": 5.110708,
+            "failures": 0,
+            "p50Ms": 0.069625,
+            "p99Ms": 0.522834,
+            "shareOfResultSqlPercent": 25.88807589649498
+          }
+        },
+        "otherCalls": 0,
+        "matchesFourStatementBaseline": true
+      },
+      "resultWork": {
+        "ACQUIRE": {
+          "count": 2003,
+          "totalMs": 6.098899,
+          "msPerTarget": 0.0006098899,
+          "meanMs": 0.0030448821767348976,
+          "p95Ms": 0.007125,
+          "maxMs": 0.220334,
+          "failures": 0
+        },
+        "SQL": {
+          "count": 40000,
+          "totalMs": 3581.791334,
+          "msPerTarget": 0.3581791334,
+          "meanMs": 0.08954478335,
+          "p95Ms": 0.182959,
+          "maxMs": 12.1875,
+          "failures": 0
+        },
+        "COMMIT": {
+          "count": 2003,
+          "totalMs": 3367.435625,
+          "msPerTarget": 0.3367435625,
+          "meanMs": 1.6811960184722916,
+          "p95Ms": 3.386417,
+          "maxMs": 37.321667,
+          "failures": 0
+        },
+        "CALL": {
+          "count": 2003,
+          "totalMs": 8273.454035,
+          "msPerTarget": 0.8273454035,
+          "meanMs": 4.130531220668996,
+          "p95Ms": 7.912541,
+          "maxMs": 48.414167,
+          "failures": 0
+        }
+      },
+      "relatedWork": {
+        "initialClaimCommit": {
+          "count": 10003,
+          "totalMs": 420.22181,
+          "msPerTarget": 0.042022181,
+          "meanMs": 0.04200957812656203,
+          "p95Ms": 0.083416,
+          "maxMs": 4.055542,
+          "failures": 0
+        },
+        "admittedClaimCommit": {
+          "count": 2003,
+          "totalMs": 3624.742082,
+          "msPerTarget": 0.3624742082,
+          "meanMs": 1.8096565561657514,
+          "p95Ms": 3.661208,
+          "maxMs": 21.011,
+          "failures": 0
+        },
+        "httpCall": {
+          "count": 10000,
+          "totalMs": 29969.023239,
+          "msPerTarget": 2.9969023239,
+          "meanMs": 2.9969023239,
+          "p95Ms": 5.702375,
+          "maxMs": 66.334417
+        }
+      },
+      "workers": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 5000,
+          "providerCalls": 5000,
+          "resultSqlCounts": {
+            "OWNER_LOCK": 5000,
+            "TASK_LOCK": 5000,
+            "NOTIFICATION_UPDATE": 5000,
+            "ATTEMPT_UPDATE": 5000
+          },
+          "resultCommitsBySize": {
+            "1": 1,
+            "2": 1,
+            "3": 1,
+            "4": 1,
+            "5": 998
+          },
+          "trace": {
+            "format": "NLW2",
+            "dropped": 0,
+            "records": 87026,
+            "sha256": "31f752d191f0bc65d943b53fde91f4a487b0b6513b115de45b253af2602101cd",
+            "captureOffsetSpreadNs": 1185264
+          }
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 5000,
+          "providerCalls": 5000,
+          "resultSqlCounts": {
+            "OWNER_LOCK": 5000,
+            "TASK_LOCK": 5000,
+            "NOTIFICATION_UPDATE": 5000,
+            "ATTEMPT_UPDATE": 5000
+          },
+          "resultCommitsBySize": {
+            "1": 1,
+            "4": 1,
+            "5": 999
+          },
+          "trace": {
+            "format": "NLW2",
+            "dropped": 0,
+            "records": 87013,
+            "sha256": "56fc3d0c57359e47e6afe85694d4a5bd4cd7e54b9388c9b1c2097a088cbaa98c",
+            "captureOffsetSpreadNs": 1185264
+          }
+        }
+      },
+      "verified": {
+        "dbByCohort": {
+          "measured": 10000,
+          "realtime": 115,
+          "warm": 2400
+        },
+        "matchedReceipts": 12515,
+        "attempts": 12515,
+        "nonAccepted": 0,
+        "invalidAttemptHistories": 0,
+        "missingNotificationForReceipt": 0,
+        "httpAudit": {
+          "uniqueCampaign": 10000,
+          "invalid": 0,
+          "duplicates": 0,
+          "uniqueRealtime": 115,
+          "uniqueWarm": 2400
+        },
+        "mockStats": {
+          "requests": 12515,
+          "accepted": 12515,
+          "rateLimited": 0,
+          "serverErrors": 0,
+          "permanentFailures": 0,
+          "busy": 0,
+          "active": 0,
+          "maxActive": 4,
+          "idempotencyReplays": 0,
+          "storedAcceptances": 12515
+        },
+        "campaignOffsets": {
+          "requested": 124,
+          "retry": 0,
+          "dlq": 0
+        },
+        "realtimeOffsets": {
+          "requested": 115,
+          "retry": 0,
+          "dlq": 0
+        },
+        "lag": 0,
+        "partitions": 19,
+        "outboxEvents": 239,
+        "matchedEvents": 239,
+        "repeatedEvents": 0,
+        "unmatchedRecords": 0,
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "reportSha256": "0669d413344284dcbfb2ace6972f61e492ef176cfe719fa7e85e86b64bb27c51",
+        "checkpointSha256": "fa4923392b02873b67a1979753a413544b9f487b310cb82f7be13bddfbf3d30d"
+      }
+    },
+    {
+      "trial": "02-guarded",
+      "mode": "guarded",
+      "startedUtc": "2026-12-04T07:30:20.402559+00:00",
+      "finishedUtc": "2026-12-04T07:33:09.944623+00:00",
+      "targets": 10000,
+      "acceptanceMs": {
+        "first": 125.34359,
+        "p95": 15798.608583,
+        "last": 16534.255292
+      },
+      "acceptedPerSecond": 604.8049835566794,
+      "mixedRealtimeApi": {
+        "p95": 29.004167000000002,
+        "max": 56.190999999999995,
+        "p99": 56.190999999999995,
+        "p50": 6.751583,
+        "count": 78
+      },
+      "resultSql": {
+        "statements": {
+          "TASK_LOCK": {
+            "count": 10000,
+            "totalMs": 1062.622074,
+            "msPerTarget": 0.1062622074,
+            "meanMs": 0.1062622074,
+            "p95Ms": 0.302542,
+            "maxMs": 22.159834,
+            "failures": 0,
+            "p50Ms": 0.062,
+            "p99Ms": 0.742583,
+            "shareOfResultSqlPercent": 25.55402925039128
+          },
+          "NOTIFICATION_UPDATE": {
+            "count": 10000,
+            "totalMs": 1718.824884,
+            "msPerTarget": 0.1718824884,
+            "meanMs": 0.1718824884,
+            "p95Ms": 0.482041,
+            "maxMs": 8.592208,
+            "failures": 0,
+            "p50Ms": 0.100083,
+            "p99Ms": 1.214709,
+            "shareOfResultSqlPercent": 41.334452235401606
+          },
+          "ATTEMPT_UPDATE": {
+            "count": 10000,
+            "totalMs": 1376.887775,
+            "msPerTarget": 0.1376887775,
+            "meanMs": 0.1376887775,
+            "p95Ms": 0.372208,
+            "maxMs": 82.815583,
+            "failures": 0,
+            "p50Ms": 0.077709,
+            "p99Ms": 0.921167,
+            "shareOfResultSqlPercent": 33.11151851420711
+          }
+        },
+        "otherCalls": 0,
+        "matchesFourStatementBaseline": false
+      },
+      "resultWork": {
+        "ACQUIRE": {
+          "count": 2008,
+          "totalMs": 6.736383,
+          "msPerTarget": 0.0006736383,
+          "meanMs": 0.003354772410358566,
+          "p95Ms": 0.007916,
+          "maxMs": 0.513167,
+          "failures": 0
+        },
+        "SQL": {
+          "count": 30000,
+          "totalMs": 4158.334733,
+          "msPerTarget": 0.4158334733,
+          "meanMs": 0.13861115776666666,
+          "p95Ms": 0.384417,
+          "maxMs": 82.815583,
+          "failures": 0
+        },
+        "COMMIT": {
+          "count": 2008,
+          "totalMs": 4060.281208,
+          "msPerTarget": 0.4060281208,
+          "meanMs": 2.0220523944223108,
+          "p95Ms": 4.548166,
+          "maxMs": 15.859125,
+          "failures": 0
+        },
+        "CALL": {
+          "count": 2008,
+          "totalMs": 10006.616112,
+          "msPerTarget": 1.0006616112,
+          "meanMs": 4.983374557768924,
+          "p95Ms": 11.769875,
+          "maxMs": 127.478792,
+          "failures": 0
+        }
+      },
+      "relatedWork": {
+        "initialClaimCommit": {
+          "count": 10008,
+          "totalMs": 582.463292,
+          "msPerTarget": 0.0582463292,
+          "meanMs": 0.05819976938449241,
+          "p95Ms": 0.16675,
+          "maxMs": 4.193125,
+          "failures": 0
+        },
+        "admittedClaimCommit": {
+          "count": 2007,
+          "totalMs": 4425.840018,
+          "msPerTarget": 0.4425840018,
+          "meanMs": 2.205201802690583,
+          "p95Ms": 4.879666,
+          "maxMs": 105.676126,
+          "failures": 0
+        },
+        "httpCall": {
+          "count": 10000,
+          "totalMs": 34417.851414,
+          "msPerTarget": 3.4417851414,
+          "meanMs": 3.4417851414,
+          "p95Ms": 7.704125,
+          "maxMs": 114.095583
+        }
+      },
+      "workers": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 5000,
+          "providerCalls": 5000,
+          "resultSqlCounts": {
+            "TASK_LOCK": 5000,
+            "NOTIFICATION_UPDATE": 5000,
+            "ATTEMPT_UPDATE": 5000
+          },
+          "resultCommitsBySize": {
+            "1": 1,
+            "2": 1,
+            "3": 1,
+            "4": 1,
+            "5": 998
+          },
+          "trace": {
+            "format": "NLW2",
+            "dropped": 0,
+            "records": 82032,
+            "sha256": "09b11b3e99079d94a5d046f48e290a2664e17fff9872e70bbb4dda79bf7218bc",
+            "captureOffsetSpreadNs": 1923528
+          }
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 5000,
+          "providerCalls": 5000,
+          "resultSqlCounts": {
+            "TASK_LOCK": 5000,
+            "NOTIFICATION_UPDATE": 5000,
+            "ATTEMPT_UPDATE": 5000
+          },
+          "resultCommitsBySize": {
+            "1": 5,
+            "2": 1,
+            "3": 1,
+            "4": 5,
+            "5": 994
+          },
+          "trace": {
+            "format": "NLW2",
+            "dropped": 0,
+            "records": 82068,
+            "sha256": "39a6ea8ebea3f0c1401e467ca45b639c4fb5a832236cc094d68f3352ca97bbbe",
+            "captureOffsetSpreadNs": 1923528
+          }
+        }
+      },
+      "verified": {
+        "dbByCohort": {
+          "measured": 10000,
+          "realtime": 128,
+          "warm": 2400
+        },
+        "matchedReceipts": 12528,
+        "attempts": 12528,
+        "nonAccepted": 0,
+        "invalidAttemptHistories": 0,
+        "missingNotificationForReceipt": 0,
+        "httpAudit": {
+          "invalid": 0,
+          "duplicates": 0,
+          "uniqueRealtime": 128,
+          "uniqueWarm": 2400,
+          "uniqueCampaign": 10000
+        },
+        "mockStats": {
+          "requests": 12528,
+          "accepted": 12528,
+          "rateLimited": 0,
+          "serverErrors": 0,
+          "permanentFailures": 0,
+          "busy": 0,
+          "active": 0,
+          "maxActive": 4,
+          "idempotencyReplays": 0,
+          "storedAcceptances": 12528
+        },
+        "campaignOffsets": {
+          "requested": 124,
+          "retry": 0,
+          "dlq": 0
+        },
+        "realtimeOffsets": {
+          "requested": 128,
+          "retry": 0,
+          "dlq": 0
+        },
+        "lag": 0,
+        "partitions": 19,
+        "outboxEvents": 252,
+        "matchedEvents": 252,
+        "repeatedEvents": 0,
+        "unmatchedRecords": 0,
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "reportSha256": "e4de17e326f5b527de6bfd66ac8ec0a008679314707fe2dea261f14835e7939c",
+        "checkpointSha256": "6b1592dc7a5cdda8d2cddd304ffa2e856cac8b866fb142bcb28fe6dda991df5b"
+      }
+    },
+    {
+      "trial": "03-guarded",
+      "mode": "guarded",
+      "startedUtc": "2026-12-04T07:33:11.640641+00:00",
+      "finishedUtc": "2026-12-04T07:36:02.290531+00:00",
+      "targets": 10000,
+      "acceptanceMs": {
+        "first": 161.720877,
+        "p95": 16880.391927,
+        "last": 17535.949594
+      },
+      "acceptedPerSecond": 570.2571136165641,
+      "mixedRealtimeApi": {
+        "p95": 21.500708,
+        "max": 46.987125,
+        "p99": 46.987125,
+        "p50": 8.999292,
+        "count": 82
+      },
+      "resultSql": {
+        "statements": {
+          "TASK_LOCK": {
+            "count": 10000,
+            "totalMs": 1185.198056,
+            "msPerTarget": 0.1185198056,
+            "meanMs": 0.1185198056,
+            "p95Ms": 0.344625,
+            "maxMs": 15.808375,
+            "failures": 0,
+            "p50Ms": 0.068375,
+            "p99Ms": 0.8805,
+            "shareOfResultSqlPercent": 25.822828372769052
+          },
+          "NOTIFICATION_UPDATE": {
+            "count": 10000,
+            "totalMs": 1948.895534,
+            "msPerTarget": 0.1948895534,
+            "meanMs": 0.1948895534,
+            "p95Ms": 0.572917,
+            "maxMs": 10.201,
+            "failures": 0,
+            "p50Ms": 0.109625,
+            "p99Ms": 1.358583,
+            "shareOfResultSqlPercent": 42.46209706147045
+          },
+          "ATTEMPT_UPDATE": {
+            "count": 10000,
+            "totalMs": 1455.636237,
+            "msPerTarget": 0.1455636237,
+            "meanMs": 0.1455636237,
+            "p95Ms": 0.445208,
+            "maxMs": 15.036375,
+            "failures": 0,
+            "p50Ms": 0.08375,
+            "p99Ms": 1.013584,
+            "shareOfResultSqlPercent": 31.715074565760492
+          }
+        },
+        "otherCalls": 0,
+        "matchesFourStatementBaseline": false
+      },
+      "resultWork": {
+        "ACQUIRE": {
+          "count": 2000,
+          "totalMs": 10.713375,
+          "msPerTarget": 0.0010713375,
+          "meanMs": 0.0053566875,
+          "p95Ms": 0.011625,
+          "maxMs": 0.682625,
+          "failures": 0
+        },
+        "SQL": {
+          "count": 30000,
+          "totalMs": 4589.729827,
+          "msPerTarget": 0.4589729827,
+          "meanMs": 0.15299099423333334,
+          "p95Ms": 0.460667,
+          "maxMs": 15.808375,
+          "failures": 0
+        },
+        "COMMIT": {
+          "count": 2000,
+          "totalMs": 4121.593303,
+          "msPerTarget": 0.4121593303,
+          "meanMs": 2.0607966515,
+          "p95Ms": 4.277834,
+          "maxMs": 22.900916,
+          "failures": 0
+        },
+        "CALL": {
+          "count": 2000,
+          "totalMs": 10724.535085,
+          "msPerTarget": 1.0724535085,
+          "meanMs": 5.3622675425,
+          "p95Ms": 11.955917,
+          "maxMs": 42.9705,
+          "failures": 0
+        }
+      },
+      "relatedWork": {
+        "initialClaimCommit": {
+          "count": 10000,
+          "totalMs": 615.236601,
+          "msPerTarget": 0.0615236601,
+          "meanMs": 0.0615236601,
+          "p95Ms": 0.1755,
+          "maxMs": 5.508958,
+          "failures": 0
+        },
+        "admittedClaimCommit": {
+          "count": 2000,
+          "totalMs": 4334.618037,
+          "msPerTarget": 0.4334618037,
+          "meanMs": 2.1673090185,
+          "p95Ms": 4.630458,
+          "maxMs": 23.851375,
+          "failures": 0
+        },
+        "httpCall": {
+          "count": 10000,
+          "totalMs": 37882.988312,
+          "msPerTarget": 3.7882988312,
+          "meanMs": 3.7882988312,
+          "p95Ms": 8.165708,
+          "maxMs": 63.122209
+        }
+      },
+      "workers": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 5000,
+          "providerCalls": 5000,
+          "resultSqlCounts": {
+            "TASK_LOCK": 5000,
+            "NOTIFICATION_UPDATE": 5000,
+            "ATTEMPT_UPDATE": 5000
+          },
+          "resultCommitsBySize": {
+            "5": 1000
+          },
+          "trace": {
+            "format": "NLW2",
+            "dropped": 0,
+            "records": 82000,
+            "sha256": "e21271f6c4b1cbc4dc0d086bec9e655e637f7a13da77fa314ada08a2c7dc12be",
+            "captureOffsetSpreadNs": 42
+          }
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 5000,
+          "providerCalls": 5000,
+          "resultSqlCounts": {
+            "TASK_LOCK": 5000,
+            "NOTIFICATION_UPDATE": 5000,
+            "ATTEMPT_UPDATE": 5000
+          },
+          "resultCommitsBySize": {
+            "5": 1000
+          },
+          "trace": {
+            "format": "NLW2",
+            "dropped": 0,
+            "records": 82000,
+            "sha256": "9b8a4f304e7a0ec9d21a522711a1d37910a1f7e5375230f0c98bc14d893dfea5",
+            "captureOffsetSpreadNs": 42
+          }
+        }
+      },
+      "verified": {
+        "dbByCohort": {
+          "measured": 10000,
+          "realtime": 132,
+          "warm": 2400
+        },
+        "matchedReceipts": 12532,
+        "attempts": 12532,
+        "nonAccepted": 0,
+        "invalidAttemptHistories": 0,
+        "missingNotificationForReceipt": 0,
+        "httpAudit": {
+          "invalid": 0,
+          "duplicates": 0,
+          "uniqueRealtime": 132,
+          "uniqueWarm": 2400,
+          "uniqueCampaign": 10000
+        },
+        "mockStats": {
+          "requests": 12532,
+          "accepted": 12532,
+          "rateLimited": 0,
+          "serverErrors": 0,
+          "permanentFailures": 0,
+          "busy": 0,
+          "active": 0,
+          "maxActive": 4,
+          "idempotencyReplays": 0,
+          "storedAcceptances": 12532
+        },
+        "campaignOffsets": {
+          "requested": 124,
+          "retry": 0,
+          "dlq": 0
+        },
+        "realtimeOffsets": {
+          "requested": 132,
+          "retry": 0,
+          "dlq": 0
+        },
+        "lag": 0,
+        "partitions": 19,
+        "outboxEvents": 256,
+        "matchedEvents": 256,
+        "repeatedEvents": 0,
+        "unmatchedRecords": 0,
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "reportSha256": "00e9573fd25ce14a71f4fbf7b2a3d6b64b51d1ddb73d85b06761f8f645d86132",
+        "checkpointSha256": "c7c7c4388ce1fdb1bb7baec773acbff34379b1957f57a797ddc346020f1be78e"
+      }
+    },
+    {
+      "trial": "04-existing",
+      "mode": "existing",
+      "startedUtc": "2026-12-04T07:36:04.423097+00:00",
+      "finishedUtc": "2026-12-04T07:38:56.540103+00:00",
+      "targets": 10000,
+      "acceptanceMs": {
+        "first": 154.844138,
+        "p95": 18417.646924,
+        "last": 19138.6453
+      },
+      "acceptedPerSecond": 522.503021674162,
+      "mixedRealtimeApi": {
+        "p99": 88.956126,
+        "max": 88.956126,
+        "p95": 24.555584,
+        "count": 88,
+        "p50": 8.954749999999999
+      },
+      "resultSql": {
+        "statements": {
+          "OWNER_LOCK": {
+            "count": 10000,
+            "totalMs": 1403.891958,
+            "msPerTarget": 0.1403891958,
+            "meanMs": 0.1403891958,
+            "p95Ms": 0.411542,
+            "maxMs": 58.321667,
+            "failures": 0,
+            "p50Ms": 0.06825,
+            "p99Ms": 1.089625,
+            "shareOfResultSqlPercent": 22.95029992698276
+          },
+          "TASK_LOCK": {
+            "count": 10000,
+            "totalMs": 1255.208405,
+            "msPerTarget": 0.1255208405,
+            "meanMs": 0.1255208405,
+            "p95Ms": 0.336792,
+            "maxMs": 52.562792,
+            "failures": 0,
+            "p50Ms": 0.06225,
+            "p99Ms": 0.896208,
+            "shareOfResultSqlPercent": 20.51967688928071
+          },
+          "NOTIFICATION_UPDATE": {
+            "count": 10000,
+            "totalMs": 1907.272244,
+            "msPerTarget": 0.1907272244,
+            "meanMs": 0.1907272244,
+            "p95Ms": 0.541625,
+            "maxMs": 54.802833,
+            "failures": 0,
+            "p50Ms": 0.106875,
+            "p99Ms": 1.328667,
+            "shareOfResultSqlPercent": 31.17937231050756
+          },
+          "ATTEMPT_UPDATE": {
+            "count": 10000,
+            "totalMs": 1550.723738,
+            "msPerTarget": 0.1550723738,
+            "meanMs": 0.1550723738,
+            "p95Ms": 0.464583,
+            "maxMs": 19.287166,
+            "failures": 0,
+            "p50Ms": 0.083333,
+            "p99Ms": 1.320208,
+            "shareOfResultSqlPercent": 25.35065087322897
+          }
+        },
+        "otherCalls": 0,
+        "matchesFourStatementBaseline": true
+      },
+      "resultWork": {
+        "ACQUIRE": {
+          "count": 2002,
+          "totalMs": 28.768352,
+          "msPerTarget": 0.0028768352,
+          "meanMs": 0.014369806193806194,
+          "p95Ms": 0.015,
+          "maxMs": 12.756,
+          "failures": 0
+        },
+        "SQL": {
+          "count": 40000,
+          "totalMs": 6117.096345,
+          "msPerTarget": 0.6117096345,
+          "meanMs": 0.152927408625,
+          "p95Ms": 0.440708,
+          "maxMs": 58.321667,
+          "failures": 0
+        },
+        "COMMIT": {
+          "count": 2002,
+          "totalMs": 4059.691695,
+          "msPerTarget": 0.4059691695,
+          "meanMs": 2.0278180294705295,
+          "p95Ms": 4.669625,
+          "maxMs": 16.438583,
+          "failures": 0
+        },
+        "CALL": {
+          "count": 2002,
+          "totalMs": 12564.761473,
+          "msPerTarget": 1.2564761473,
+          "meanMs": 6.276104631868132,
+          "p95Ms": 13.433958,
+          "maxMs": 298.600958,
+          "failures": 0
+        }
+      },
+      "relatedWork": {
+        "initialClaimCommit": {
+          "count": 10000,
+          "totalMs": 686.69952,
+          "msPerTarget": 0.068669952,
+          "meanMs": 0.068669952,
+          "p95Ms": 0.184583,
+          "maxMs": 18.568583,
+          "failures": 0
+        },
+        "admittedClaimCommit": {
+          "count": 2000,
+          "totalMs": 4301.241336,
+          "msPerTarget": 0.4301241336,
+          "meanMs": 2.150620668,
+          "p95Ms": 4.462708,
+          "maxMs": 34.1905,
+          "failures": 0
+        },
+        "httpCall": {
+          "count": 10000,
+          "totalMs": 40933.092108,
+          "msPerTarget": 4.0933092108,
+          "meanMs": 4.0933092108,
+          "p95Ms": 9.290458,
+          "maxMs": 138.812167
+        }
+      },
+      "workers": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 5000,
+          "providerCalls": 5000,
+          "resultSqlCounts": {
+            "OWNER_LOCK": 5000,
+            "TASK_LOCK": 5000,
+            "NOTIFICATION_UPDATE": 5000,
+            "ATTEMPT_UPDATE": 5000
+          },
+          "resultCommitsBySize": {
+            "5": 1000
+          },
+          "trace": {
+            "format": "NLW2",
+            "dropped": 0,
+            "records": 87000,
+            "sha256": "4e03e0917a59cb69852c2bd3d8d7f80ca77bb33f0751cc099a79190bcd144919",
+            "captureOffsetSpreadNs": 345743
+          }
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 5000,
+          "providerCalls": 5000,
+          "resultSqlCounts": {
+            "OWNER_LOCK": 5000,
+            "TASK_LOCK": 5000,
+            "NOTIFICATION_UPDATE": 5000,
+            "ATTEMPT_UPDATE": 5000
+          },
+          "resultCommitsBySize": {
+            "1": 1,
+            "3": 3,
+            "5": 998
+          },
+          "trace": {
+            "format": "NLW2",
+            "dropped": 0,
+            "records": 87006,
+            "sha256": "d28168c1d5dcd1f6a3d056107f62a0f88ec021d8742683f0a213feaa7494e082",
+            "captureOffsetSpreadNs": 345764
+          }
+        }
+      },
+      "verified": {
+        "dbByCohort": {
+          "measured": 10000,
+          "realtime": 138,
+          "warm": 2400
+        },
+        "matchedReceipts": 12538,
+        "attempts": 12538,
+        "nonAccepted": 0,
+        "invalidAttemptHistories": 0,
+        "missingNotificationForReceipt": 0,
+        "httpAudit": {
+          "uniqueWarm": 2400,
+          "uniqueRealtime": 138,
+          "duplicates": 0,
+          "invalid": 0,
+          "uniqueCampaign": 10000
+        },
+        "mockStats": {
+          "requests": 12538,
+          "accepted": 12538,
+          "rateLimited": 0,
+          "serverErrors": 0,
+          "permanentFailures": 0,
+          "busy": 0,
+          "active": 0,
+          "maxActive": 4,
+          "idempotencyReplays": 0,
+          "storedAcceptances": 12538
+        },
+        "campaignOffsets": {
+          "requested": 124,
+          "retry": 0,
+          "dlq": 0
+        },
+        "realtimeOffsets": {
+          "requested": 138,
+          "retry": 0,
+          "dlq": 0
+        },
+        "lag": 0,
+        "partitions": 19,
+        "outboxEvents": 262,
+        "matchedEvents": 262,
+        "repeatedEvents": 0,
+        "unmatchedRecords": 0,
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "reportSha256": "4acc02d78b26289b42d1fcf182e68b40137da4401d0ac915a212f97b0d09b711",
+        "checkpointSha256": "ef7137441762e8697b653a1648da3381d0e7770c75eb86d8bb1fa90f1cf3955a"
+      }
+    }
+  ],
+  "byMode": {
+    "existing": {
+      "targets": 20000,
+      "sumLastAcceptanceMs": 32751.096512,
+      "acceptedPerSecond": 610.6665770006205,
+      "mixedSamples": 153,
+      "mixedP95Ms": 24.446708,
+      "sqlCounts": {
+        "OWNER_LOCK": 20000,
+        "TASK_LOCK": 20000,
+        "NOTIFICATION_UPDATE": 20000,
+        "ATTEMPT_UPDATE": 20000
+      },
+      "resultSqlCalls": 80000,
+      "resultCommits": 4005,
+      "workerMsPerTarget": {
+        "SQL": 0.48494438394999995,
+        "COMMIT": 0.371356366,
+        "CALL": 1.0419107754
+      }
+    },
+    "guarded": {
+      "targets": 20000,
+      "sumLastAcceptanceMs": 34070.20488600001,
+      "acceptedPerSecond": 587.0231795470746,
+      "mixedSamples": 160,
+      "mixedP95Ms": 22.197042,
+      "sqlCounts": {
+        "TASK_LOCK": 20000,
+        "NOTIFICATION_UPDATE": 20000,
+        "ATTEMPT_UPDATE": 20000
+      },
+      "resultSqlCalls": 60000,
+      "resultCommits": 4008,
+      "workerMsPerTarget": {
+        "SQL": 0.4374032279999999,
+        "COMMIT": 0.40909372555,
+        "CALL": 1.0365575598499999
+      }
+    }
+  }
+}
