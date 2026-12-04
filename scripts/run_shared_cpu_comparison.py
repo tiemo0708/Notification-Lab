@@ -17,6 +17,7 @@ s9-scheduled-campaign-guarded-result-update.patch to its WorkerStore and Deliver
 For --http-cpu-window, add CampaignCpuWindow.java and s9-scheduled-campaign-http-cpu-window.patch.
 For --isolated-roles, add IsolatedCampaignMock.java and s9-scheduled-campaign-isolated-roles.patch.
 Both Mock memory modes use MockMemoryProfile.java and s9-scheduled-campaign-mock-memory.patch.
+For --campaign-precheck-batch, add CampaignPermitPrecheck.java and s9-scheduled-campaign-precheck-batch.patch.
 All images must be cached.
 """
 import argparse
@@ -115,7 +116,7 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
              consumers_per_process=None, warm_http=False, routing=None, request_partitions=None,
              delayed_response=False, observe_unforced=False, guarded_result_update=None, http_cpu_window=False,
              isolated_roles=False, isolated_mock_memory_mib=256, mock_memory_profile=False,
-             mock_memory_boundaries_only=False):
+             mock_memory_boundaries_only=False, campaign_precheck_batch=None):
     measure_mock_memory = mock_memory_profile or mock_memory_boundaries_only
     if measure_mock_memory and (not isolated_roles or (mock_memory_profile and mock_memory_boundaries_only)):
         raise ValueError("Select one Mock memory mode with isolated roles")
@@ -123,6 +124,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
     flags = [*FLAGS, f"-Dcampaign.delivery.campaignRate={campaign_rate}"]
     if guarded_result_update is not None:
         flags.append(f"-Dapp.worker.campaign-guarded-result-update-enabled={guarded_result_update}")
+    if campaign_precheck_batch is not None:
+        flags.append(f"-Dapp.worker.campaign-precheck-batch-enabled={campaign_precheck_batch}")
     if http_cpu_window:
         flags.append("-Dcampaign.delivery.httpCpuWindow=true")
     if measure_mock_memory:
@@ -341,7 +344,11 @@ def main():
                         help="Sample the isolated Mock cgroup and bracket the drain with JVM memory readings")
     memory.add_argument("--mock-memory-boundaries-only", action="store_true",
                         help="Read Mock memory at both drain boundaries with no coordinator sampling thread")
+    parser.add_argument("--campaign-precheck-batch", choices=("false", "true"),
+                        help="Compare one-target and up-to-five-target checks before Redis admission")
     args = parser.parse_args()
+    if args.campaign_precheck_batch is not None and args.compare != "unforced-retry":
+        parser.error("--campaign-precheck-batch requires --compare unforced-retry")
     measure_mock_memory = args.mock_memory_profile or args.mock_memory_boundaries_only
     if measure_mock_memory and not args.isolated_roles:
         parser.error("Mock memory measurements require --isolated-roles")
@@ -377,6 +384,9 @@ def main():
     if args.compare == "unforced-retry" and not (
             runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/UnforcedCampaignEvidence.class").is_file():
         parser.error("The unforced campaign observation overlay is required")
+    if args.campaign_precheck_batch is not None and not (
+            runtime / "classes/dev/jinhyeon/notificationlab/worker/CampaignPermitPrecheck.class").is_file():
+        parser.error("A scheduled runtime with the campaign permit precheck is required")
     campaign_id = str(uuid.UUID(args.synthetic_campaign_id_file.read_text().strip()))
     if args.http_cpu_window and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignCpuWindow.class").is_file():
         parser.error("The HTTP and CPU timing overlay is required")
@@ -398,7 +408,8 @@ def main():
                  delayed_response=args.compare == "response-retry", observe_unforced=args.compare == "unforced-retry",
                  guarded_result_update=args.guarded_result_update, http_cpu_window=args.http_cpu_window,
                  isolated_roles=args.isolated_roles, isolated_mock_memory_mib=args.isolated_mock_memory_mib or 256,
-                 mock_memory_profile=args.mock_memory_profile, mock_memory_boundaries_only=args.mock_memory_boundaries_only)
+                 mock_memory_profile=args.mock_memory_profile, mock_memory_boundaries_only=args.mock_memory_boundaries_only,
+                 campaign_precheck_batch=args.campaign_precheck_batch)
         return
     if args.compare == "warm-partitions":
         failures = []

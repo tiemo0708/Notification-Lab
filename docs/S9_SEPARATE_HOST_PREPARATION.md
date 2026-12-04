@@ -1115,7 +1115,7 @@ CPU 0–3, Kafka 4파티션·4컨슈머(워커 JVM당 2개), 공유 MySQL, `camp
 
 동시 호출 수와 DB가 겹친 시간은 두 워커의 구간을 벽시계 위에서 합쳐 구했다. 선점과 결과 저장 p95는 각 단계의 실제 JDBC 커밋 한 번에 걸린 시간이다. HTTP와 DB 처리는 서로 겹칠 수 있어 각 시간 차이를 더해 전체 차이의 원인으로 돌릴 수 없다. [워커 구간 집계기](../scripts/experiments/summarize_worker_window.py)
 
-다음은 캠페인 워커가 Redis 허가 전에 수행하는 DB 상태 확인을 단건과 최대 5건 묶음으로 비교하는 것이다. 대상별 Redis 허가와 실제 선점 때의 소유권 재검증은 두 조건에 공통으로 적용한다.
+후속 실험에서 Redis 허가 전 DB 확인을 단건과 최대 5건으로 비교했다. [비교 결과](#캠페인-워커의-redis-허가-전-db-상태-확인)
 
 ### 검증과 재현
 
@@ -1135,6 +1135,58 @@ python3 -m scripts.experiments.summarize_mock_memory runs runtime comparison.jso
 for run in 02 03; do
   python3 -m scripts.experiments.summarize_worker_window "runs/$run"/01-* runtime "worker-$run.json" || exit 1
 done
+```
+
+## 캠페인 워커의 Redis 허가 전 DB 상태 확인
+
+2026-12-05 로컬 Docker에서 미리 준비한 캠페인 1만 건을 단건 → 최대 5건 → 최대 5건 → 단건 순으로 발송했다. Redis 허가 전에 워커가 같은 이벤트의 대기 대상을 어떻게 확인하는지만 바꿨다. 직전 실험에서 이 단계에 1만 건당 10,000~10,016회의 트랜잭션이 관측됐다. [이전 워커 구간 분석](#같은-설정에서-460초-차이가-난-구간)
+
+### 사전 확인과 실제 선점
+
+기본값은 단건이다. `campaign-flexible`의 캠페인 HTTP 경로에서 Redis가 활성화되고 회로 차단기가 꺼져 있을 때 `app.worker.campaign-precheck-batch-enabled=true`로 비교할 수 있다. 최대 다섯 대상의 알림·작업 ID 쌍, 이벤트 소속, 재시도 세대, 대기 상태, 남은 시도 횟수를 한 번의 읽기 트랜잭션에서 확인한다. 모두 일치하면 각 대상에 대해 Redis 허가를 받고, 그 후 원래의 잠금 선점 경로에서 현재 상태·소유권을 재검증한다. 하나라도 일치하지 않으면 그 묶음은 기존 단건 경로로 돌아가 만료된 임대·시도 소진·재전달을 처리한다. Redis 요청과 HTTP 호출은 DB 트랜잭션이 종료된 뒤 실행한다. [구현](../src/main/java/dev/jinhyeon/notificationlab/worker/WorkerStore.java) · [MySQL 8.4 일관 읽기](https://dev.mysql.com/doc/refman/8.4/en/innodb-consistent-read.html) · [MySQL 8.4 잠금 읽기](https://dev.mysql.com/doc/refman/8.4/en/innodb-locking-reads.html)
+
+### 1만 건 수락과 실시간 API
+
+CPU 0–3, 요청 4파티션, 캠페인 워커 JVM 두 개에 컨슈머 각 두 개, 공유 MySQL 8.4.8, 초당 1,000건 캠페인 Redis 예산, 허가 후 선점·성공 결과 커밋 최대 5건을 고정했다. 파일 저장형 HTTP Mock은 수락 전 H2 `CHECKPOINT SYNC`를 수행하고 설정상 1ms 뒤 응답했다. 매회 새 DB와 원장에서 2,400건을 예열했다. 코디네이터 768MiB, Mock 384MiB, 워커 각 448MiB였고 Mock 메모리는 네 회차 모두 발송 시작·종료 때만 읽었다.
+
+| 회차 | 허가 전 확인 | 첫 수락(초) | 95% 수락(초) | 마지막 수락(초) | 평균 건/초 | 실시간 API p95(ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 단건 | 0.141 | 11.594 | 12.246 | 816.60 | 21.44 (59건) |
+| 2 | 최대 5건 | 0.126 | 11.913 | 12.679 | 788.70 | 16.35 (61건) |
+| 3 | 최대 5건 | 0.123 | 11.074 | 11.896 | 840.62 | 11.73 (57건) |
+| 4 | 단건 | 0.153 | 11.786 | 12.689 | 788.08 | 17.36 (61건) |
+
+캠페인 2만 건씩 합산하면 허가 전 DB 커밋은 20,030회에서 4,037회로 79.8% 줄었다. 단건·묶음의 수락 속도는 각각 802.08·813.83건/초였다. 처리량은 2만 건을 두 회차의 예약 시각부터 마지막 고유 수락까지 걸린 시간의 합으로 나눴다. 같은 조건의 실시간 요청 원표본을 합친 p95는 단건 17.36ms(120건), 묶음 15.40ms(118건)였다. 마지막 수락 12초 이내와 발송 중 실시간 API p95 50ms 이내를 함께 만족한 횟수는 단건 0/2회, 묶음 1/2회였다. 100만 건을 20분에 수락하려면 평균 약 833.33건/초가 필요하다.
+
+### 실제 DB 작업과 Redis 허가
+
+| 회차 | 허가 전 JDBC 커밋 / SQL 실행(회) | 허가 전 트랜잭션 누적(초) | 허가 전 트랜잭션 p95(ms) | 허가 후 선점 / 성공 결과 커밋(회) | 캠페인 Redis 허가(회) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 10,017 / 30,051 | 3.767 | 0.663 | 2,016 / 2,016 | 10,000 |
+| 2 | 2,013 / 2,013 | 1.181 | 1.140 | 2,013 / 2,013 | 10,000 |
+| 3 | 2,024 / 2,024 | 1.065 | 0.931 | 2,023 / 2,023 | 10,000 |
+| 4 | 10,013 / 30,039 | 3.940 | 0.762 | 2,012 / 2,012 | 10,000 |
+
+커밋은 워커의 실제 JDBC 커밋 호출, SQL은 JDBC 실행기에서 기록한 애플리케이션 문장을 셌다. 허가 전 SQL 실행은 조건별 2만 건에 60,090회와 4,037회였다. 허가 후 선점 SQL은 1만 건당 52,012~52,023회, 결과 저장 SQL은 매회 40,000회였다. 묶음 확인 회차의 허가 전 트랜잭션은 누적 1.065~1.181초였고, 허가 후 선점은 7.200~8.350초, 결과 저장은 6.803~7.868초였다. 이 누적값은 두 워커의 병렬 작업을 더한 시간이다. 인접한 두 쌍에서 묶음과 단건의 마지막 수락 시간 차이(묶음−단건)는 각각 +0.433초와 -0.793초였다. 두 조건의 합산 처리량 차이는 +1.47%였고 순서를 바꾸자 마지막 수락 시간 차이의 방향도 바뀌었다. 묶음 확인은 선택 옵션으로 유지한다. 다음은 같은 로컬 4파티션·4컨슈머에서 10만 건씩 단건과 묶음을 비교해 마지막 수락 120초와 실시간 API p95 50ms를 함께 충족하는지 검증하는 것이다.
+
+### 정합성과 재현
+
+측정 캠페인 40,000건·예열 9,600건·실시간 438건의 MySQL 발송 기록과 H2 수락 ID 50,038쌍이 일치했다. 발송 시도 50,038건, 기존 수락 ID 재응답 0회였다. 유실·중복 수락·DLQ·최종 Kafka lag는 모두 0건이었다. Outbox 이벤트 934개를 Kafka 기록과 대조했고 매회 19개 토픽 파티션에서 마지막 커밋 오프셋이 끝 오프셋과 일치했다. 캠페인 Redis 허가는 총 40,000회였다. 새 로컬 부하 JUnit 4회와 Python 검증 테스트 30개가 통과했다. 커밋 후보만 적용한 별도 소스에서 실제 MySQL·Kafka·Redis로 이벤트 소속·묶음 상한, 시도 소진, 선점 직전 다른 워커의 완료, Redis 예산 키 삭제·복원를 다룬 테스트 4개를 실행해 모두 통과했다. 현재 작업 폴더에서 기본 Gradle 테스트 469개가 새로 실행돼 실패·오류·건너뜀 0개로 통과했다. 작업 폴더의 허가 후 묶음 선점 경로에서도 새 옵션을 켜고 Redis 허가 부족 시 진행, 경쟁 워커의 임대 보호, 이전 이벤트의 재시도 인계를 다룬 기존 테스트 3개를 별도로 새로 실행해 통과했다. 실험 종료 후 전용 컨테이너·네트워크·볼륨은 0개였다.
+
+동일한 JDK 21 런타임에 새 옵션과 JDBC 계측을 넣은 뒤 두 조건에서 같은 바이너리를 사용했다. 이전 런타임의 클래스 23개와 재컴파일한 기준 코드의 명령을 대조했고 의존 JAR 121개는 동일했다. 직전 실험용 소스의 `NotificationWorker`, `WorkerStore`, `DeliveryTiming`에 실험 패치를 적용하고 저장소의 `CampaignPermitPrecheck.java`와 함께 컴파일한다. [실험 패치](experiments/s9-scheduled-campaign-precheck-batch.patch) · [검증 JSON](experiments/s9-local-campaign-precheck-10k-2026-12-05.json) · [회차 집계기](../scripts/experiments/compare_campaign_prechecks.py)
+
+```sh
+for run in 01 02 03 04; do
+  case "$run" in
+    01|04) batch=false ;;
+    02|03) batch=true ;;
+  esac
+  python3 scripts/run_shared_cpu_comparison.py runtime "runs/$run" synthetic-id.txt \
+    --compare unforced-retry --request-partitions 4 --guarded-result-update false \
+    --http-cpu-window --isolated-roles --isolated-mock-memory-mib 384 \
+    --mock-memory-boundaries-only --campaign-precheck-batch "$batch" || exit 1
+done
+python3 -m scripts.experiments.compare_campaign_prechecks runs runtime comparison.json
 ```
 
 ## AWS가 필요한가

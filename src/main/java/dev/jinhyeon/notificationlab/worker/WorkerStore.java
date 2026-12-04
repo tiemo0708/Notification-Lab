@@ -7,6 +7,8 @@ import dev.jinhyeon.notificationlab.notification.NotificationStatus;
 import dev.jinhyeon.notificationlab.notification.NotificationStore;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -43,6 +45,31 @@ public class WorkerStore {
     private record Task(String id, int attempts, int limit, int generation) { }
 
     record ChunkTarget(long ordinal, UUID notificationId, UUID taskId, boolean pending) { }
+
+    /** A positive snapshot only permits a quota request. The later locking claim authorizes the send. */
+    @Transactional(readOnly = true)
+    public boolean campaignTargetsNeedPermits(UUID eventId, List<ChunkTarget> targets) {
+        if (targets.isEmpty() || targets.size() > CampaignPermitPrecheck.MAX_TARGETS) {
+            throw new IllegalArgumentException("Invalid campaign precheck size");
+        }
+        String pairs = String.join(", ", Collections.nCopies(targets.size(), "(?, ?)"));
+        var params = new ArrayList<String>(1 + 2 * targets.size());
+        params.add(eventId.toString());
+        for (var target : targets) {
+            params.add(target.notificationId().toString());
+            params.add(target.taskId().toString());
+        }
+        int eligible = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM campaign_target c
+                JOIN outbox_event o ON o.event_id = c.event_id AND o.event_type = 'CAMPAIGN_CHUNK_REQUESTED'
+                JOIN notification n ON n.notification_id = c.notification_id AND n.traffic_class = 'CAMPAIGN'
+                JOIN delivery_task t ON t.task_id = c.task_id AND t.notification_id = n.notification_id
+                WHERE c.event_id = ? AND (c.notification_id, c.task_id) IN (%s)
+                  AND n.status = 'QUEUED' AND t.retry_generation = o.retry_generation
+                  AND t.attempt_count < t.max_attempts
+                """.formatted(pairs), Integer.class, params.toArray());
+        return eligible == targets.size();
+    }
 
     @Transactional(readOnly = true)
     public List<ChunkTarget> campaignTargets(CampaignChunk chunk) {

@@ -110,6 +110,8 @@ curl -i http://127.0.0.1:8080/notifications \
 
 캠페인 워커에서 `app.worker.campaign-guarded-result-update-enabled=true`를 주면 공급자 수락 결과를 저장하는 첫 `UPDATE`가 현재 워커 토큰을 검사한다. 소유권을 잃었거나 시도 이력을 저장할 수 없으면 결과 트랜잭션이 롤백된다. 기본값은 `false`다. [로컬 1만 건 비교와 실패 시 동작](docs/S9_SEPARATE_HOST_PREPARATION.md#캠페인-성공-결과의-조건부-갱신-비교)
 
+`campaign-flexible` 캠페인 워커에서 HTTP 공급자와 Redis 발송 한도를 사용하고 회로 차단기가 꺼져 있으면, `app.worker.campaign-precheck-batch-enabled=true`로 허가 전 DB 확인을 최대 5건씩 묶을 수 있다. 기본값은 `false`다. 묶음 확인 후에도 각 대상은 Redis 허가를 받고 DB 선점을 거쳐 발송된다. [단건·묶음 비교 결과](docs/S9_SEPARATE_HOST_PREPARATION.md#캠페인-워커의-redis-허가-전-db-상태-확인)
+
 Relay는 30초 lease/token으로 오래된 소유자의 상태 덮어쓰기를 막는다. 실패하면 1~60초 지수 backoff,
 최대 10회 시도 후 `FAILED`로 보관한다. `FAILED`는 자동 재발행하지 않으며 Outbox 지표/DB로 조사한다.
 이때 알림은 `QUEUED` 또는 `WAITING_RETRY`일 수 있다. `GET`은 알림 결과이고 Relay의 상세 상태는 아니다.

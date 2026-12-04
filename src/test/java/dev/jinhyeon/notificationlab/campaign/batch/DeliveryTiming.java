@@ -129,7 +129,8 @@ final class DeliveryTiming {
         // Outside the existing TransactionInterceptor: includes acquisition, commit and release.
         advised.addAdvice(0, (MethodInterceptor) invocation -> {
             Phase phase = switch (invocation.getMethod().getName()) {
-                case "claim" -> worker ? (invocation.getMethod().getParameterCount() == 5 ? Phase.WORKER_INITIAL : Phase.WORKER_ADMITTED) : Phase.OUTBOX_CLAIM;
+                case "campaignTargetsNeedPermits" -> worker ? Phase.WORKER_INITIAL : null;
+                case "claim" -> worker ? workerClaimPhase(invocation.getArguments()) : Phase.OUTBOX_CLAIM;
                 case "published" -> worker ? null : Phase.OUTBOX_PUBLISHED;
                 case "failed" -> worker ? null : Phase.OUTBOX_FAILED;
                 case "complete" -> worker ? Phase.WORKER_COMPLETE : null;
@@ -137,6 +138,11 @@ final class DeliveryTiming {
             };
             return phase == null ? invocation.proceed() : scope(phase, invocation::proceed);
         });
+    }
+
+    private static Phase workerClaimPhase(Object[] arguments) {
+        // Both single-target and grouped claim overloads put sendPermitted in the fifth argument.
+        return arguments.length >= 5 && Boolean.FALSE.equals(arguments[4]) ? Phase.WORKER_INITIAL : Phase.WORKER_ADMITTED;
     }
 
     DataSource dataSource(DataSource target) {

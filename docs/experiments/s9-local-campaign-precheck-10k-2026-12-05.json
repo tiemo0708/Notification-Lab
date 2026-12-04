@@ -1,0 +1,893 @@
+{
+  "conditions": {
+    "flags": [
+      "-Xms128m",
+      "-Xmx768m",
+      "-XX:ActiveProcessorCount=4",
+      "-Djunit.jupiter.execution.timeout.test.method.default=10m",
+      "-Dcampaign.delivery.load=false",
+      "-Dcampaign.delivery.targets=10000",
+      "-Dcampaign.delivery.partitionComparison=true",
+      "-Dcampaign.delivery.consumerComparison=true",
+      "-Dcampaign.delivery.resultCommitSize=5",
+      "-Dcampaign.delivery.apiTiming=true",
+      "-Dcampaign.delivery.campaignWorkerDbTiming=true",
+      "-Dcampaign.delivery.transientQuotaRecovery=true",
+      "-Dapp.worker.campaign-claim-batch-enabled=true",
+      "-Dapp.worker.campaign-attempt-multirow-enabled=true",
+      "-Dapp.worker.campaign-event-lookup-batch-enabled=false",
+      "-Dcampaign.delivery.mysqlCpuLimit=2",
+      "-Dcampaign.delivery.campaignRate=1000",
+      "-Dapp.worker.campaign-guarded-result-update-enabled=false",
+      "-Dcampaign.delivery.httpCpuWindow=true",
+      "-Dcampaign.delivery.isolatedRoles=true",
+      "-Dcampaign.delivery.warmHttpTiming=true",
+      "-Dcampaign.delivery.campaignConsumers=2",
+      "-Dcampaign.delivery.campaignPartitions=4",
+      "-Dcampaign.delivery.scheduleLeadSeconds=140",
+      "-Dcampaign.delivery.balancedPartitionRouting=true",
+      "-Dcampaign.delivery.twoWorkerProcesses=true",
+      "-Dcampaign.delivery.observeUnforced=true"
+    ],
+    "environment": {
+      "images": {
+        "mysql": "mysql:8.4.8",
+        "kafka": "apache/kafka:4.0.2",
+        "redis": "redis:7.4.11-alpine",
+        "app": "eclipse-temurin:21-jre"
+      },
+      "imageIds": {
+        "mysql": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+        "kafka": "sha256:d6d91fc218402c6de180183ec7bab31599ecf316810a6e232ac880db00812900",
+        "redis": "sha256:ec4f171e9ff071bb2a1c936057d3be00206069b028b6c0d61df2477e1dd02c42",
+        "app": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0"
+      },
+      "docker": {
+        "vcpus": 10,
+        "memoryBytes": 8319438848,
+        "cgroup": "2",
+        "architecture": "aarch64"
+      }
+    },
+    "runtime": {
+      "lib": {
+        "files": 121,
+        "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+      },
+      "classes": {
+        "files": 378,
+        "sha256": "f60cf177805bbe70988eb2921ff6056ca0cc15d3d59da42bb6cca93ac8e1a988"
+      }
+    },
+    "sharedCpu": {
+      "app": {
+        "memoryMax": "805306368",
+        "cpuMax": "max 100000",
+        "effectiveCpuList": "0-3"
+      },
+      "mysql": {
+        "memoryMax": "2147483648",
+        "cpuMax": "200000 100000",
+        "effectiveCpuList": "0-3"
+      },
+      "kafka": {
+        "memoryMax": "1073741824",
+        "cpuMax": "100000 100000",
+        "effectiveCpuList": "0-3"
+      },
+      "redis": {
+        "memoryMax": "268435456",
+        "cpuMax": "100000 100000",
+        "effectiveCpuList": "0-3"
+      },
+      "processAffinity": "0-3",
+      "online": "0-9",
+      "threadSiblings": {
+        "0": "0",
+        "1": "1",
+        "2": "2",
+        "3": "3"
+      }
+    },
+    "mysqlDurability": {
+      "campaign": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      },
+      "realtime": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      }
+    },
+    "databaseLayout": "SHARED_INSTANCE",
+    "profile": "campaign-flexible",
+    "routing": "ordinal-round-robin",
+    "mock": {
+      "mode": "SUCCESS",
+      "delayMs": 1,
+      "delayedResponses": 0
+    },
+    "peerExperimentFlags": [
+      "-Dcampaign.delivery.load=false",
+      "-Dcampaign.delivery.targets=10000",
+      "-Dcampaign.delivery.partitionComparison=true",
+      "-Dcampaign.delivery.consumerComparison=true",
+      "-Dcampaign.delivery.resultCommitSize=5",
+      "-Dcampaign.delivery.apiTiming=true",
+      "-Dcampaign.delivery.campaignWorkerDbTiming=true",
+      "-Dcampaign.delivery.transientQuotaRecovery=true",
+      "-Dapp.worker.campaign-claim-batch-enabled=true",
+      "-Dapp.worker.campaign-attempt-multirow-enabled=true",
+      "-Dapp.worker.campaign-event-lookup-batch-enabled=false",
+      "-Dcampaign.delivery.mysqlCpuLimit=2",
+      "-Dcampaign.delivery.campaignRate=1000",
+      "-Dapp.worker.campaign-guarded-result-update-enabled=false",
+      "-Dcampaign.delivery.httpCpuWindow=true",
+      "-Dcampaign.delivery.mockMemoryProfile=true",
+      "-Dcampaign.delivery.isolatedRoles=true",
+      "-Dcampaign.delivery.warmHttpTiming=true",
+      "-Dcampaign.delivery.campaignConsumers=2",
+      "-Dcampaign.delivery.campaignPartitions=4",
+      "-Dcampaign.delivery.scheduleLeadSeconds=140",
+      "-Dcampaign.delivery.balancedPartitionRouting=true",
+      "-Dcampaign.delivery.twoWorkerProcesses=true",
+      "-Dcampaign.delivery.observeUnforced=true"
+    ],
+    "roleResources": {
+      "campaign-b": {
+        "cpus": "0-3",
+        "quota": "max 100000",
+        "weight": "100",
+        "memoryMax": "469762048"
+      },
+      "campaign-a": {
+        "cpus": "0-3",
+        "quota": "max 100000",
+        "weight": "100",
+        "memoryMax": "469762048"
+      },
+      "mock": {
+        "cpus": "0-3",
+        "quota": "max 100000",
+        "weight": "100",
+        "memoryMax": "402653184"
+      },
+      "app": {
+        "cpus": "0-3",
+        "quota": "max 100000",
+        "weight": "100",
+        "memoryMax": "805306368"
+      },
+      "mysql": {
+        "cpus": "0-3",
+        "quota": "200000 100000",
+        "weight": "100",
+        "memoryMax": "2147483648"
+      }
+    }
+  },
+  "trials": [
+    {
+      "run": "01",
+      "startedUtc": "2026-12-04T15:39:07.946025+00:00",
+      "acceptanceMs": {
+        "first": 141.370795,
+        "p95": 11593.813842,
+        "last": 12245.928634
+      },
+      "acceptedPerSecond": 816.5979321678938,
+      "mixedRealtimeApi": {
+        "p50": 5.616417,
+        "count": 59,
+        "p95": 21.435833000000002,
+        "max": 38.165541,
+        "p99": 38.165541
+      },
+      "verified": {
+        "dbByCohort": {
+          "measured": 10000,
+          "realtime": 109,
+          "warm": 2400
+        },
+        "matchedReceipts": 12509,
+        "attempts": 12509,
+        "priorAttemptErrors": {},
+        "mockRequests": 12509,
+        "nonAccepted": 0,
+        "duplicateRequests": 0,
+        "idempotencyReplays": 0,
+        "outboxEvents": 233,
+        "matchedEvents": 233,
+        "repeatedEvents": 0,
+        "unmatchedRecords": 0,
+        "campaignOffsets": {
+          "requested": 124,
+          "retry": 0,
+          "dlq": 0
+        },
+        "realtimeOffsets": {
+          "requested": 109,
+          "retry": 0,
+          "dlq": 0
+        },
+        "lag": 0,
+        "partitions": 19,
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "checksums": {
+        "report": "ac090d5c4496a1139d03156fdcf47fc2bf49a406f8fc4f76f590a3b3fe480d1d",
+        "checkpoint": "28db41a3d286a3ed758caaa2928224d97747969196cf8a6defd2cb5d2dcde81d",
+        "httpDurations": "8a0c5d1ce5a92bbd68635814ccef3649db9088386ef21ffa6f94fc5b35eda4a0",
+        "workerTraces": {
+          "campaign-a": "19cf600f7959858558e0ee496f58e1a3c72480a3739a56554fd74a38384f1e2a",
+          "campaign-b": "f8a9c5df171512463995fe3575941b52e332ed0ca6529fadf8bbbd8e6db1e2c8"
+        }
+      },
+      "precheckBatchEnabled": false,
+      "workers": {
+        "campaign-a": {
+          "completed": 5000,
+          "providerCalls": 5000,
+          "redisAllowed": 5000,
+          "commits": {
+            "INITIAL": 5008,
+            "ADMITTED": 1007,
+            "RESULT": 1007
+          }
+        },
+        "campaign-b": {
+          "completed": 5000,
+          "providerCalls": 5000,
+          "redisAllowed": 5000,
+          "commits": {
+            "INITIAL": 5009,
+            "ADMITTED": 1009,
+            "RESULT": 1009
+          }
+        }
+      },
+      "database": {
+        "INITIAL": {
+          "CALL": {
+            "count": 10017,
+            "totalMs": 3766.89061,
+            "msPerTarget": 0.376689061,
+            "meanMs": 0.37604977638015374,
+            "p95Ms": 0.663458,
+            "maxMs": 9.364458,
+            "failures": 0
+          },
+          "SQL": {
+            "count": 30051,
+            "totalMs": 1965.214402,
+            "msPerTarget": 0.1965214402,
+            "meanMs": 0.0653959735782503,
+            "p95Ms": 0.114416,
+            "maxMs": 8.172125,
+            "failures": 0
+          },
+          "COMMIT": {
+            "count": 10017,
+            "totalMs": 379.383781,
+            "msPerTarget": 0.0379383781,
+            "meanMs": 0.03787399231306778,
+            "p95Ms": 0.073958,
+            "maxMs": 2.642916,
+            "failures": 0
+          }
+        },
+        "ADMITTED": {
+          "CALL": {
+            "count": 2016,
+            "totalMs": 7197.828635,
+            "msPerTarget": 0.7197828635,
+            "meanMs": 3.5703515054563493,
+            "p95Ms": 5.968666,
+            "maxMs": 23.855541,
+            "failures": 0
+          },
+          "SQL": {
+            "count": 52016,
+            "totalMs": 3507.890561,
+            "msPerTarget": 0.3507890561,
+            "meanMs": 0.06743868350123039,
+            "p95Ms": 0.123917,
+            "maxMs": 16.522416,
+            "failures": 0
+          },
+          "COMMIT": {
+            "count": 2016,
+            "totalMs": 2850.851569,
+            "msPerTarget": 0.2850851569,
+            "meanMs": 1.4141128814484127,
+            "p95Ms": 2.667625,
+            "maxMs": 15.345292,
+            "failures": 0
+          }
+        },
+        "RESULT": {
+          "CALL": {
+            "count": 2016,
+            "totalMs": 7074.330182,
+            "msPerTarget": 0.7074330182,
+            "meanMs": 3.50909235218254,
+            "p95Ms": 6.081042,
+            "maxMs": 28.369958,
+            "failures": 0
+          },
+          "SQL": {
+            "count": 40000,
+            "totalMs": 3091.180678,
+            "msPerTarget": 0.3091180678,
+            "meanMs": 0.07727951695,
+            "p95Ms": 0.141667,
+            "maxMs": 10.391375,
+            "failures": 0
+          },
+          "COMMIT": {
+            "count": 2016,
+            "totalMs": 2838.948636,
+            "msPerTarget": 0.2838948636,
+            "meanMs": 1.4082086488095238,
+            "p95Ms": 2.972083,
+            "maxMs": 15.293709,
+            "failures": 0
+          }
+        }
+      }
+    },
+    {
+      "run": "02",
+      "startedUtc": "2026-12-04T15:41:56.673110+00:00",
+      "acceptanceMs": {
+        "first": 126.410637,
+        "p95": 11913.476003,
+        "last": 12679.061337
+      },
+      "acceptedPerSecond": 788.7019183997501,
+      "mixedRealtimeApi": {
+        "p95": 16.348792,
+        "max": 42.529458,
+        "p99": 42.529458,
+        "p50": 6.0250829999999995,
+        "count": 61
+      },
+      "verified": {
+        "dbByCohort": {
+          "measured": 10000,
+          "realtime": 111,
+          "warm": 2400
+        },
+        "matchedReceipts": 12511,
+        "attempts": 12511,
+        "priorAttemptErrors": {},
+        "mockRequests": 12511,
+        "nonAccepted": 0,
+        "duplicateRequests": 0,
+        "idempotencyReplays": 0,
+        "outboxEvents": 235,
+        "matchedEvents": 235,
+        "repeatedEvents": 0,
+        "unmatchedRecords": 0,
+        "campaignOffsets": {
+          "requested": 124,
+          "retry": 0,
+          "dlq": 0
+        },
+        "realtimeOffsets": {
+          "requested": 111,
+          "retry": 0,
+          "dlq": 0
+        },
+        "lag": 0,
+        "partitions": 19,
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "checksums": {
+        "report": "5b96612b38173856777e733d4708bf9d9390110345f87573e9429186405802cf",
+        "checkpoint": "fb1c64ac4f5941fe8256bc22e05d96e126cfd536609fcb7971129e1f97d0a4bc",
+        "httpDurations": "304715c4de3855c3db615ec8628da81f1751a45a4126ce889aa8c675e336a9b5",
+        "workerTraces": {
+          "campaign-a": "e0772a33eba96905429e4a991c2e2f352a38829361fb4e1439b1306c9604fadd",
+          "campaign-b": "72e25dd80ae555bf71419a74f587249ee1b01e1d76056a592b20dc3d04939ac8"
+        }
+      },
+      "precheckBatchEnabled": true,
+      "workers": {
+        "campaign-a": {
+          "completed": 5000,
+          "providerCalls": 5000,
+          "redisAllowed": 5000,
+          "commits": {
+            "INITIAL": 1006,
+            "ADMITTED": 1006,
+            "RESULT": 1006
+          }
+        },
+        "campaign-b": {
+          "completed": 5000,
+          "providerCalls": 5000,
+          "redisAllowed": 5000,
+          "commits": {
+            "INITIAL": 1007,
+            "ADMITTED": 1007,
+            "RESULT": 1007
+          }
+        }
+      },
+      "database": {
+        "INITIAL": {
+          "CALL": {
+            "count": 2013,
+            "totalMs": 1181.421605,
+            "msPerTarget": 0.1181421605,
+            "meanMs": 0.5868959786388475,
+            "p95Ms": 1.139834,
+            "maxMs": 5.487125,
+            "failures": 0
+          },
+          "SQL": {
+            "count": 2013,
+            "totalMs": 474.668147,
+            "msPerTarget": 0.0474668147,
+            "meanMs": 0.2358013646299056,
+            "p95Ms": 0.406208,
+            "maxMs": 2.175209,
+            "failures": 0
+          },
+          "COMMIT": {
+            "count": 2013,
+            "totalMs": 118.23241,
+            "msPerTarget": 0.011823241,
+            "meanMs": 0.058734431197218086,
+            "p95Ms": 0.139625,
+            "maxMs": 3.108,
+            "failures": 0
+          }
+        },
+        "ADMITTED": {
+          "CALL": {
+            "count": 2013,
+            "totalMs": 8350.1034,
+            "msPerTarget": 0.83501034,
+            "meanMs": 4.14808912071535,
+            "p95Ms": 7.758791,
+            "maxMs": 37.944083,
+            "failures": 0
+          },
+          "SQL": {
+            "count": 52013,
+            "totalMs": 4005.547998,
+            "msPerTarget": 0.4005547998,
+            "meanMs": 0.0770105165631669,
+            "p95Ms": 0.145208,
+            "maxMs": 12.012584,
+            "failures": 0
+          },
+          "COMMIT": {
+            "count": 2013,
+            "totalMs": 3345.966786,
+            "msPerTarget": 0.3345966786,
+            "meanMs": 1.6621792280178838,
+            "p95Ms": 3.507833,
+            "maxMs": 26.869,
+            "failures": 0
+          }
+        },
+        "RESULT": {
+          "CALL": {
+            "count": 2013,
+            "totalMs": 7868.308764,
+            "msPerTarget": 0.7868308764,
+            "meanMs": 3.908747523099851,
+            "p95Ms": 7.3065,
+            "maxMs": 56.190625,
+            "failures": 0
+          },
+          "SQL": {
+            "count": 40000,
+            "totalMs": 3397.25282,
+            "msPerTarget": 0.339725282,
+            "meanMs": 0.0849313205,
+            "p95Ms": 0.1635,
+            "maxMs": 9.461542,
+            "failures": 0
+          },
+          "COMMIT": {
+            "count": 2013,
+            "totalMs": 3195.111153,
+            "msPerTarget": 0.3195111153,
+            "meanMs": 1.5872385260804769,
+            "p95Ms": 3.231041,
+            "maxMs": 53.860208,
+            "failures": 0
+          }
+        }
+      }
+    },
+    {
+      "run": "03",
+      "startedUtc": "2026-12-04T15:44:46.289032+00:00",
+      "acceptanceMs": {
+        "first": 123.044215,
+        "p95": 11073.880804,
+        "last": 11895.958387
+      },
+      "acceptedPerSecond": 840.6216359102333,
+      "mixedRealtimeApi": {
+        "p95": 11.730792000000001,
+        "count": 57,
+        "p50": 6.189583,
+        "p99": 68.26195799999999,
+        "max": 68.26195799999999
+      },
+      "verified": {
+        "dbByCohort": {
+          "measured": 10000,
+          "realtime": 107,
+          "warm": 2400
+        },
+        "matchedReceipts": 12507,
+        "attempts": 12507,
+        "priorAttemptErrors": {},
+        "mockRequests": 12507,
+        "nonAccepted": 0,
+        "duplicateRequests": 0,
+        "idempotencyReplays": 0,
+        "outboxEvents": 231,
+        "matchedEvents": 231,
+        "repeatedEvents": 0,
+        "unmatchedRecords": 0,
+        "campaignOffsets": {
+          "requested": 124,
+          "retry": 0,
+          "dlq": 0
+        },
+        "realtimeOffsets": {
+          "requested": 107,
+          "retry": 0,
+          "dlq": 0
+        },
+        "lag": 0,
+        "partitions": 19,
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "checksums": {
+        "report": "b04a76715d90fa62a5800a51d5436ea11f5aeb0586a8b39090f5135298cd9b70",
+        "checkpoint": "cf305c9de0a152f3b00b42ee8f0b5363db62b05018e825f596279a7f6798286d",
+        "httpDurations": "4a9512ec98953820751527e15b1b829440aeb09cd9f4cef5dad08e83e74ba5e2",
+        "workerTraces": {
+          "campaign-a": "2ca34b24da1e883eebbc2260a1fcff49126f420e5f3533ee65d509b2e85b7596",
+          "campaign-b": "14516c25784e661c3ff5de43c96a6bdca70dbeeebd284852ad86b13d2d618cf4"
+        }
+      },
+      "precheckBatchEnabled": true,
+      "workers": {
+        "campaign-a": {
+          "completed": 5000,
+          "providerCalls": 5000,
+          "redisAllowed": 5000,
+          "commits": {
+            "INITIAL": 1010,
+            "ADMITTED": 1009,
+            "RESULT": 1009
+          }
+        },
+        "campaign-b": {
+          "completed": 5000,
+          "providerCalls": 5000,
+          "redisAllowed": 5000,
+          "commits": {
+            "INITIAL": 1014,
+            "ADMITTED": 1014,
+            "RESULT": 1014
+          }
+        }
+      },
+      "database": {
+        "INITIAL": {
+          "CALL": {
+            "count": 2024,
+            "totalMs": 1064.689809,
+            "msPerTarget": 0.1064689809,
+            "meanMs": 0.5260325143280632,
+            "p95Ms": 0.9315,
+            "maxMs": 7.367625,
+            "failures": 0
+          },
+          "SQL": {
+            "count": 2024,
+            "totalMs": 440.427034,
+            "msPerTarget": 0.0440427034,
+            "meanMs": 0.2176022895256917,
+            "p95Ms": 0.333958,
+            "maxMs": 1.341458,
+            "failures": 0
+          },
+          "COMMIT": {
+            "count": 2024,
+            "totalMs": 106.97424,
+            "msPerTarget": 0.010697424,
+            "meanMs": 0.05285288537549407,
+            "p95Ms": 0.096041,
+            "maxMs": 3.131708,
+            "failures": 0
+          }
+        },
+        "ADMITTED": {
+          "CALL": {
+            "count": 2023,
+            "totalMs": 7199.754717,
+            "msPerTarget": 0.7199754717,
+            "meanMs": 3.5589494399406822,
+            "p95Ms": 5.92225,
+            "maxMs": 19.323292,
+            "failures": 0
+          },
+          "SQL": {
+            "count": 52023,
+            "totalMs": 3534.791902,
+            "msPerTarget": 0.3534791902,
+            "meanMs": 0.0679467139918882,
+            "p95Ms": 0.120125,
+            "maxMs": 13.617125,
+            "failures": 0
+          },
+          "COMMIT": {
+            "count": 2023,
+            "totalMs": 2770.840287,
+            "msPerTarget": 0.2770840287,
+            "meanMs": 1.3696689505684627,
+            "p95Ms": 2.633333,
+            "maxMs": 14.111083,
+            "failures": 0
+          }
+        },
+        "RESULT": {
+          "CALL": {
+            "count": 2023,
+            "totalMs": 6802.569202,
+            "msPerTarget": 0.6802569202,
+            "meanMs": 3.362614533860603,
+            "p95Ms": 6.127833,
+            "maxMs": 21.347541,
+            "failures": 0
+          },
+          "SQL": {
+            "count": 40000,
+            "totalMs": 3067.919921,
+            "msPerTarget": 0.3067919921,
+            "meanMs": 0.076697998025,
+            "p95Ms": 0.137292,
+            "maxMs": 7.20875,
+            "failures": 0
+          },
+          "COMMIT": {
+            "count": 2023,
+            "totalMs": 2621.877605,
+            "msPerTarget": 0.2621877605,
+            "meanMs": 1.2960344068215521,
+            "p95Ms": 2.583458,
+            "maxMs": 11.948875,
+            "failures": 0
+          }
+        }
+      }
+    },
+    {
+      "run": "04",
+      "startedUtc": "2026-12-04T15:47:34.176426+00:00",
+      "acceptanceMs": {
+        "first": 153.485459,
+        "p95": 11785.959132,
+        "last": 12689.132632
+      },
+      "acceptedPerSecond": 788.0759300112893,
+      "mixedRealtimeApi": {
+        "p99": 30.910542,
+        "p50": 5.380583000000001,
+        "count": 61,
+        "p95": 17.357375,
+        "max": 30.910542
+      },
+      "verified": {
+        "dbByCohort": {
+          "measured": 10000,
+          "realtime": 111,
+          "warm": 2400
+        },
+        "matchedReceipts": 12511,
+        "attempts": 12511,
+        "priorAttemptErrors": {},
+        "mockRequests": 12511,
+        "nonAccepted": 0,
+        "duplicateRequests": 0,
+        "idempotencyReplays": 0,
+        "outboxEvents": 235,
+        "matchedEvents": 235,
+        "repeatedEvents": 0,
+        "unmatchedRecords": 0,
+        "campaignOffsets": {
+          "requested": 124,
+          "retry": 0,
+          "dlq": 0
+        },
+        "realtimeOffsets": {
+          "requested": 111,
+          "retry": 0,
+          "dlq": 0
+        },
+        "lag": 0,
+        "partitions": 19,
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "checksums": {
+        "report": "6312544d1d8e2442fc2c10c49244a5cb8105fd02272c9a69002a32773f30eca7",
+        "checkpoint": "8c769c8b0f6f55ebe04772fbf11451e712a52b5d35cedcabebd04bd0fb1f9dd4",
+        "httpDurations": "6da706fe675f76f0bfe7cd87b9c29a5060d702ed14e62bcd041bba67761dd705",
+        "workerTraces": {
+          "campaign-a": "7da32cdbcb61543a67a1bd2bbdd916e6933a87357f0ce9304f4cf42d9a25bffa",
+          "campaign-b": "abddfc7f62c43487adaaf258748ccba4941c09361b1a668c71056b3cd1faa086"
+        }
+      },
+      "precheckBatchEnabled": false,
+      "workers": {
+        "campaign-a": {
+          "completed": 5000,
+          "providerCalls": 5000,
+          "redisAllowed": 5000,
+          "commits": {
+            "INITIAL": 5008,
+            "ADMITTED": 1007,
+            "RESULT": 1007
+          }
+        },
+        "campaign-b": {
+          "completed": 5000,
+          "providerCalls": 5000,
+          "redisAllowed": 5000,
+          "commits": {
+            "INITIAL": 5005,
+            "ADMITTED": 1005,
+            "RESULT": 1005
+          }
+        }
+      },
+      "database": {
+        "INITIAL": {
+          "CALL": {
+            "count": 10013,
+            "totalMs": 3940.439276,
+            "msPerTarget": 0.3940439276,
+            "meanMs": 0.3935323355637671,
+            "p95Ms": 0.761917,
+            "maxMs": 24.122375,
+            "failures": 0
+          },
+          "SQL": {
+            "count": 30039,
+            "totalMs": 2035.727448,
+            "msPerTarget": 0.2035727448,
+            "meanMs": 0.06776948127434336,
+            "p95Ms": 0.126125,
+            "maxMs": 5.373916,
+            "failures": 0
+          },
+          "COMMIT": {
+            "count": 10013,
+            "totalMs": 398.547571,
+            "msPerTarget": 0.0398547571,
+            "meanMs": 0.03980301318286228,
+            "p95Ms": 0.079792,
+            "maxMs": 3.228333,
+            "failures": 0
+          }
+        },
+        "ADMITTED": {
+          "CALL": {
+            "count": 2012,
+            "totalMs": 7330.760467,
+            "msPerTarget": 0.7330760467,
+            "meanMs": 3.6435191187872764,
+            "p95Ms": 6.5165,
+            "maxMs": 32.785125,
+            "failures": 0
+          },
+          "SQL": {
+            "count": 52012,
+            "totalMs": 3616.612016,
+            "msPerTarget": 0.3616612016,
+            "meanMs": 0.06953418472660156,
+            "p95Ms": 0.131542,
+            "maxMs": 12.590584,
+            "failures": 0
+          },
+          "COMMIT": {
+            "count": 2012,
+            "totalMs": 2841.228305,
+            "msPerTarget": 0.2841228305,
+            "meanMs": 1.4121413046719682,
+            "p95Ms": 2.827834,
+            "maxMs": 11.005708,
+            "failures": 0
+          }
+        },
+        "RESULT": {
+          "CALL": {
+            "count": 2012,
+            "totalMs": 7383.258293,
+            "msPerTarget": 0.7383258293,
+            "meanMs": 3.669611477634195,
+            "p95Ms": 6.994042,
+            "maxMs": 39.095667,
+            "failures": 0
+          },
+          "SQL": {
+            "count": 40000,
+            "totalMs": 3324.540795,
+            "msPerTarget": 0.3324540795,
+            "meanMs": 0.083113519875,
+            "p95Ms": 0.157958,
+            "maxMs": 13.796,
+            "failures": 0
+          },
+          "COMMIT": {
+            "count": 2012,
+            "totalMs": 2811.608442,
+            "msPerTarget": 0.2811608442,
+            "meanMs": 1.3974197027833002,
+            "p95Ms": 2.927792,
+            "maxMs": 12.926416,
+            "failures": 0
+          }
+        }
+      }
+    }
+  ],
+  "byPrecheckBatchEnabled": {
+    "false": {
+      "measured": 20000,
+      "acceptedPerSecond": 802.0834513557356,
+      "mixedCount": 120,
+      "mixedP95Ms": 17.357375,
+      "matchedReceipts": 25020,
+      "attempts": 25020,
+      "runsMeetingBoth": [],
+      "initialCommits": 20030,
+      "initialStatements": 60090
+    },
+    "true": {
+      "measured": 20000,
+      "acceptedPerSecond": 813.8345451852465,
+      "mixedCount": 118,
+      "mixedP95Ms": 15.401833,
+      "matchedReceipts": 25018,
+      "attempts": 25018,
+      "runsMeetingBoth": [
+        "03"
+      ],
+      "initialCommits": 4037,
+      "initialStatements": 4037
+    }
+  }
+}

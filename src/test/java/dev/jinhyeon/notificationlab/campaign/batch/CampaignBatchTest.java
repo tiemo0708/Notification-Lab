@@ -39,6 +39,10 @@ import org.junit.jupiter.api.AfterAll;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.aopalliance.intercept.MethodInterceptor;
+import org.springframework.aop.framework.Advised;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.common.TopicPartition;
@@ -266,6 +270,161 @@ class CampaignBatchTest {
         assertThat(run(campaign).getId()).isEqualTo(resumed.getId());
         assertThat(db().queryForObject("SELECT COUNT(*) FROM delivery_task", Integer.class)).isEqualTo(101);
         assertThat(endOffset()).isZero();
+    }
+
+    private void assertMockReceiptsMatch(Path ledger, int expected) throws Exception {
+        try (var connection = DriverManager.getConnection("jdbc:h2:file:" + ledger + ";WRITE_DELAY=0", "sa", "");
+             var query = connection.createStatement();
+             var rows = query.executeQuery("SELECT notification_id, provider_id FROM mock_acceptance")) {
+            int matched = 0;
+            while (rows.next()) {
+                assertThat(db().queryForObject("SELECT provider_message_id FROM notification WHERE notification_id=?",
+                        String.class, rows.getString(1))).isEqualTo("http-mock-" + rows.getString(2));
+                matched++;
+            }
+            assertThat(matched).isEqualTo(expected);
+        }
+    }
+
+    private Campaign publishSevenTargets() throws Exception {
+        app.close();
+        app = application(false, "--app.campaign.batch.grouped-outbox=true");
+        var campaign = requested(7);
+        assertThat(run(campaign).getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        relay(template()).relay();
+        assertThat(endOffset()).isOne();
+        return campaign;
+    }
+
+    private ConfigurableApplicationContext precheckWorker(int port) {
+        return application(false, "--spring.profiles.active=campaign-flexible", "--app.provider.mode=HTTP",
+                "--app.provider.http.base-url=http://127.0.0.1:" + port, "--app.worker.campaign-claim-batch-enabled=true",
+                "--app.worker.campaign-precheck-batch-enabled=true");
+    }
+
+    @Test
+    void permitPrecheckValidatesBoundedEventMembershipWithoutStartingAttempts() throws Exception {
+        var campaign = publishSevenTargets();
+        var chunk = new CampaignChunk(campaign.campaignId(), 1, 7);
+        var store = app.getBean(WorkerStore.class);
+        var targets = store.campaignTargets(chunk);
+        var five = targets.subList(0, 5);
+        assertThat(store.campaignTargetsNeedPermits(chunk.eventId(), five)).isTrue();
+        assertThat(store.campaignTargetsNeedPermits(UUID.randomUUID(), five)).isFalse();
+        var duplicate = new ArrayList<>(targets.subList(0, 1));
+        duplicate.addAll(targets.subList(0, 1));
+        assertThat(store.campaignTargetsNeedPermits(chunk.eventId(), duplicate)).isFalse();
+        assertThatThrownBy(() -> store.campaignTargetsNeedPermits(chunk.eventId(), List.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> store.campaignTargetsNeedPermits(chunk.eventId(), targets.subList(0, 6)))
+                .isInstanceOf(IllegalArgumentException.class);
+        var third = CampaignTargetIds.of(campaign.campaignId(), 3);
+        assertThat(db().update("UPDATE delivery_task SET retry_generation=1, attempt_count=1 WHERE task_id=?",
+                third.taskId().toString())).isOne();
+        assertThat(store.campaignTargetsNeedPermits(chunk.eventId(), five)).isFalse();
+        assertThat(count("SELECT COUNT(*) FROM delivery_attempt")).isZero();
+        assertThat(committedOffset(app)).isZero();
+    }
+
+    @Test
+    void permitPrecheckFallsBackForAnExhaustedLease(@TempDir Path dir) throws Exception {
+        var campaign = publishSevenTargets();
+        var event = new CampaignChunk(campaign.campaignId(), 1, 7).eventId();
+        var target = CampaignTargetIds.of(campaign.campaignId(), 2);
+        assertThat(db().update("UPDATE delivery_task SET max_attempts=1 WHERE task_id=?",
+                target.taskId().toString())).isOne();
+        var previous = app.getBean(WorkerStore.class).claim(target.notificationId(), event, UUID.randomUUID().toString(),
+                target.taskId(), true, true);
+        assertThat(previous.orElseThrow().send()).isTrue();
+        assertThat(db().update("UPDATE notification SET worker_lease_until=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE notification_id=?",
+                target.notificationId().toString())).isOne();
+        var ledger = dir.resolve("receipts");
+        try (var mock = startHttpMock(ledger.toString()); var worker = precheckWorker(mock.getWebServer().getPort())) {
+            var sizes = new CopyOnWriteArrayList<Integer>();
+            var eligible = new CopyOnWriteArrayList<Boolean>();
+            ((Advised) worker.getBean(WorkerStore.class)).addAdvice(0, (MethodInterceptor) call -> {
+                var result = call.proceed();
+                if (call.getMethod().getName().equals("campaignTargetsNeedPermits")) {
+                    sizes.add(((List<?>) call.getArguments()[1]).size());
+                    eligible.add((Boolean) result);
+                }
+                return result;
+            });
+            worker.getBean(KafkaListenerEndpointRegistry.class).getListenerContainer("notification-worker").start();
+            await().atMost(Duration.ofSeconds(30)).until(() -> committedOffset(app) == 1);
+            assertThat(sizes).containsExactly(5, 2);
+            assertThat(eligible).containsExactly(false, true);
+            var meters = worker.getBean(MeterRegistry.class);
+            assertThat(meters.get("notification.rate.limit.decisions").tag("outcome", "allowed").counter().count()).isEqualTo(6);
+            assertThat(count("SELECT COUNT(*) FROM delivery_attempt WHERE outcome='UNKNOWN'")).isOne();
+            assertThat(count("SELECT COUNT(*) FROM outbox_event WHERE event_type='NOTIFICATION_DEAD_LETTER'")).isOne();
+            assertThat(count("SELECT COUNT(*) FROM delivery_attempt WHERE outcome='PROVIDER_ACCEPTED'")).isEqualTo(6);
+            assertThat(mock.getBean(MockPushEndpoint.class).stats().requests()).isEqualTo(6);
+            assertMockReceiptsMatch(ledger, 6);
+        }
+    }
+
+    @Test
+    void permitPrecheckRevalidatesAfterAConcurrentCompletion(@TempDir Path dir) throws Exception {
+        var campaign = publishSevenTargets();
+        var first = CampaignTargetIds.of(campaign.campaignId(), 1);
+        var ledger = dir.resolve("receipts");
+        try (var mock = startHttpMock(ledger.toString()); var worker = precheckWorker(mock.getWebServer().getPort())) {
+            var priorOwner = app.getBean(WorkerStore.class);
+            var checks = new AtomicInteger();
+            ((Advised) worker.getBean(WorkerStore.class)).addAdvice(0, (MethodInterceptor) call -> {
+                var result = call.proceed();
+                if (call.getMethod().getName().equals("campaignTargetsNeedPermits") && checks.getAndIncrement() == 0) {
+                    assertThat(result).isEqualTo(true);
+                    String token = UUID.randomUUID().toString();
+                    var claim = priorOwner.claim(first.notificationId(), (UUID) call.getArguments()[0], token,
+                            first.taskId(), true, true).orElseThrow();
+                    var accepted = worker.getBean(NotificationService.class).attempt(claim.notification());
+                    assertThat(priorOwner.complete(accepted, token)).isFalse();
+                }
+                return result;
+            });
+            worker.getBean(KafkaListenerEndpointRegistry.class).getListenerContainer("notification-worker").start();
+            await().atMost(Duration.ofSeconds(30)).until(() -> committedOffset(app) == 1);
+            assertThat(checks.get()).isEqualTo(2);
+            assertThat(mock.getBean(MockPushEndpoint.class).stats().requests()).isEqualTo(7);
+            assertThat(count("SELECT COUNT(*) FROM delivery_attempt")).isEqualTo(7);
+            assertThat(count("SELECT COUNT(*) FROM delivery_attempt WHERE attempt_no=1 AND outcome='PROVIDER_ACCEPTED'")).isEqualTo(7);
+            assertMockReceiptsMatch(ledger, 7);
+        }
+    }
+
+    @Test
+    void permitPrecheckWaitsForRedisBeforeAnyAttempt(@TempDir Path dir) throws Exception {
+        publishSevenTargets();
+        var ledger = dir.resolve("receipts");
+        try (var mock = startHttpMock(ledger.toString()); var worker = precheckWorker(mock.getWebServer().getPort());
+             var redis = new Jedis("127.0.0.1", REDIS.getMappedPort(6379), 3000)) {
+            var checks = new AtomicInteger();
+            ((Advised) worker.getBean(WorkerStore.class)).addAdvice(0, (MethodInterceptor) call -> {
+                var result = call.proceed();
+                if (call.getMethod().getName().equals("campaignTargetsNeedPermits") && checks.getAndIncrement() == 0) {
+                    assertThat(result).isEqualTo(true);
+                    try (var client = new Jedis("127.0.0.1", REDIS.getMappedPort(6379), 3000)) {
+                        assertThat(client.del(quotaKey)).isOne();
+                    }
+                }
+                return result;
+            });
+            var listener = worker.getBean(KafkaListenerEndpointRegistry.class).getListenerContainer("notification-worker");
+            listener.start();
+            await().atMost(Duration.ofSeconds(25)).until(() -> checks.get() > 0 && !listener.isRunning());
+            assertThat(committedOffset(app)).isZero();
+            assertThat(count("SELECT COUNT(*) FROM delivery_attempt")).isZero();
+            assertThat(mock.getBean(MockPushEndpoint.class).stats().requests()).isZero();
+            redis.eval(new ClassPathResource("redis/initialize-split-quota.lua").getContentAsString(StandardCharsets.UTF_8),
+                    List.of(quotaKey), List.of("100", "100", "50", "50"));
+            listener.start();
+            await().atMost(Duration.ofSeconds(30)).until(() -> committedOffset(app) == 1);
+            assertThat(count("SELECT COUNT(*) FROM delivery_attempt")).isEqualTo(7);
+            assertThat(mock.getBean(MockPushEndpoint.class).stats().requests()).isEqualTo(7);
+            assertMockReceiptsMatch(ledger, 7);
+        }
     }
 
     @Test

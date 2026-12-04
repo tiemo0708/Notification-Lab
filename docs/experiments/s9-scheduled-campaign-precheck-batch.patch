@@ -1,0 +1,156 @@
+--- a/src/main/java/dev/jinhyeon/notificationlab/worker/NotificationWorker.java
++++ b/src/main/java/dev/jinhyeon/notificationlab/worker/NotificationWorker.java
+@@ -14,6 +14,7 @@
+ import java.util.Optional;
+ import java.util.UUID;
+ import java.util.concurrent.TimeUnit;
++import java.util.function.IntPredicate;
+ import org.apache.kafka.clients.consumer.ConsumerRecord;
+ import org.springframework.beans.factory.annotation.Value;
+ import org.springframework.context.annotation.Profile;
+@@ -38,15 +39,18 @@
+     private final Timer providerTime;
+     private final Timer completionTime;
+     private final long chunkBudgetNanos;
++    private final CampaignPermitPrecheck permitPrecheck;
+     private final CampaignClaimBatches claimBatches;
+     private final CampaignCompletionBatch.Factory completionBatches;
+
+     public NotificationWorker(WorkerStore store, NotificationService service,
+                               ObjectMapper mapper, MeterRegistry registry, WorkerAdmission admission,
+                               WorkerQuota quota, ProviderCircuitBreaker circuit,
++                              Optional<CampaignPermitPrecheck> permitPrecheck,
+                               Optional<CampaignCompletionBatch.Factory> completionBatches,
+                               Optional<CampaignClaimBatches> claimBatches,
+                               @Value("${spring.kafka.consumer.properties.max.poll.interval.ms:60000}") long pollIntervalMs) {
++        this.permitPrecheck = permitPrecheck.orElse(null);
+         this.completionBatches = completionBatches.orElse(null);
+         this.claimBatches = claimBatches.orElse(null);
+         this.circuit = circuit;
+@@ -102,7 +106,7 @@
+         UUID taskId = version == 2 ? UUID.fromString(event.path("taskId").asText()) : null;
+         UUID id = UUID.fromString(event.path("notificationId").asText());
+         if (!id.toString().equals(record.key())) throw new IllegalArgumentException();
+-        processTarget(id, eventId, taskId, false, null);
++        processTarget(id, eventId, taskId, false, null, false);
+     }
+
+     private void processChunk(UUID eventId, CampaignChunk chunk) {
+@@ -115,20 +119,23 @@
+             if (WorkerDatabaseUnavailable.isConnectionFailure(failure)) throw new WorkerDatabaseUnavailable();
+             throw failure;
+         }
++        IntPredicate needsPermit = permitPrecheck != null && quota.enabled()
++                ? permitPrecheck.forChunk(eventId, targets, initialClaimTime) : index -> false;
+         var batch = completionBatches == null ? null : completionBatches.open();
+         try {
+             if (claimBatches != null) {
+-                processClaimBatches(targets, eventId, start, batch);
++                processClaimBatches(targets, eventId, start, batch, needsPermit);
+                 return;
+             }
+             boolean processed = false;
+-            for (var target : targets) {
++            for (int i = 0; i < targets.size(); i++) {
++                var target = targets.get(i);
+                 if (!target.pending()) continue;
+                 if (batch != null) batch.check();
+                 if (admission.isStopping() || (processed && System.nanoTime() - start >= chunkBudgetNanos)) {
+                     throw new ChunkDeferred();
+                 }
+-                processTarget(target.notificationId(), eventId, target.taskId(), true, batch);
++                processTarget(target.notificationId(), eventId, target.taskId(), true, batch, needsPermit.test(i));
+                 processed = true;
+             }
+         } finally {
+@@ -138,17 +145,20 @@
+     }
+
+     private void processClaimBatches(List<WorkerStore.ChunkTarget> targets, UUID eventId, long start,
+-            CampaignCompletionBatch batch) {
++            CampaignCompletionBatch batch, IntPredicate needsPermit) {
+         var requests = new ArrayList<WorkerStore.CampaignClaimRequest>(WorkerStore.MAX_CAMPAIGN_CLAIMS);
+-        for (var target : targets) {
++        for (int i = 0; i < targets.size(); i++) {
++            var target = targets.get(i);
+             if (!target.pending()) continue;
+             checkClaimWindow(start, batch);
+             var token = UUID.randomUUID().toString();
+-            var initial = initialClaimTime.record(() -> claim(target.notificationId(), eventId, token,
+-                    target.taskId(), false, true));
+-            if (initial.isEmpty() || !initial.get().needsPermit()) {
+-                dispatch(initial, token, null, batch);
+-                continue;
++            if (!needsPermit.test(i)) {
++                var initial = initialClaimTime.record(() -> claim(target.notificationId(), eventId, token,
++                        target.taskId(), false, true));
++                if (initial.isEmpty() || !initial.get().needsPermit()) {
++                    dispatch(initial, token, null, batch);
++                    continue;
++                }
+             }
+             try {
+                 quota.awaitPermit(); // Each target obtains its own permit outside the claim transaction.
+@@ -189,11 +199,14 @@
+
+     static final class ChunkDeferred extends RuntimeException { }
+
+-    private void processTarget(UUID id, UUID eventId, UUID taskId, boolean grouped, CampaignCompletionBatch batch) {
++    private void processTarget(UUID id, UUID eventId, UUID taskId, boolean grouped, CampaignCompletionBatch batch,
++            boolean prechecked) {
+         String token = UUID.randomUUID().toString();
+-        var claimed = initialClaimTime.record(() -> claim(id, eventId, token, taskId, !quota.enabled() && !circuit.enabled(), grouped));
+-        try (var permit = claimed.isPresent() && claimed.get().needsPermit() ? circuit.acquire() : null) {
+-            if (claimed.isPresent() && claimed.get().needsPermit()) {
++        var claimed = prechecked ? Optional.<WorkerStore.Claim>empty()
++                : initialClaimTime.record(() -> claim(id, eventId, token, taskId, !quota.enabled() && !circuit.enabled(), grouped));
++        boolean needsPermit = prechecked || (claimed.isPresent() && claimed.get().needsPermit());
++        try (var permit = needsPermit ? circuit.acquire() : null) {
++            if (needsPermit) {
+                 quota.awaitPermit();
+                 claimed = admittedClaimTime.record(() -> claim(id, eventId, token, taskId, true, grouped));
+             }
+--- a/src/main/java/dev/jinhyeon/notificationlab/worker/WorkerStore.java
++++ b/src/main/java/dev/jinhyeon/notificationlab/worker/WorkerStore.java
+@@ -117,6 +117,31 @@
+     private record Task(String id, int attempts, int limit, int generation) { }
+
+     record ChunkTarget(long ordinal, UUID notificationId, UUID taskId, boolean pending) { }
++
++    /** A positive snapshot only permits a quota request. The later locking claim authorizes the send. */
++    @Transactional(readOnly = true)
++    public boolean campaignTargetsNeedPermits(UUID eventId, List<ChunkTarget> targets) {
++        if (targets.isEmpty() || targets.size() > CampaignPermitPrecheck.MAX_TARGETS) {
++            throw new IllegalArgumentException("Invalid campaign precheck size");
++        }
++        String pairs = String.join(", ", Collections.nCopies(targets.size(), "(?, ?)"));
++        var params = new ArrayList<String>(1 + 2 * targets.size());
++        params.add(eventId.toString());
++        for (var target : targets) {
++            params.add(target.notificationId().toString());
++            params.add(target.taskId().toString());
++        }
++        int eligible = jdbc.queryForObject("""
++                SELECT COUNT(*) FROM campaign_target c
++                JOIN outbox_event o ON o.event_id = c.event_id AND o.event_type = 'CAMPAIGN_CHUNK_REQUESTED'
++                JOIN notification n ON n.notification_id = c.notification_id AND n.traffic_class = 'CAMPAIGN'
++                JOIN delivery_task t ON t.task_id = c.task_id AND t.notification_id = n.notification_id
++                WHERE c.event_id = ? AND (c.notification_id, c.task_id) IN (%s)
++                  AND n.status = 'QUEUED' AND t.retry_generation = o.retry_generation
++                  AND t.attempt_count < t.max_attempts
++                """.formatted(pairs), Integer.class, params.toArray());
++        return eligible == targets.size();
++    }
+
+     @Transactional(readOnly = true)
+     public List<ChunkTarget> campaignTargets(CampaignChunk chunk) {
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming.java
+@@ -186,6 +186,7 @@
+         // Outside the existing TransactionInterceptor: includes acquisition, commit and release.
+         advised.addAdvice(0, (MethodInterceptor) invocation -> {
+             Phase phase = switch (invocation.getMethod().getName()) {
++                case "campaignTargetsNeedPermits" -> worker ? Phase.WORKER_INITIAL : null;
+                 case "claim" -> worker ? workerClaimPhase(invocation.getArguments()) : Phase.OUTBOX_CLAIM;
+                 case "claimCampaignBatch" -> worker ? Phase.WORKER_ADMITTED : null;
+                 case "published" -> worker ? null : Phase.OUTBOX_PUBLISHED;

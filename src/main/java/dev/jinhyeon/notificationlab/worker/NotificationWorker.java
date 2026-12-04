@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntPredicate;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
@@ -37,13 +38,16 @@ public class NotificationWorker {
     private final Timer providerTime;
     private final Timer completionTime;
     private final long chunkBudgetNanos;
+    private final CampaignPermitPrecheck permitPrecheck;
     private final CampaignCompletionBatch.Factory completionBatches;
 
     public NotificationWorker(WorkerStore store, NotificationService service,
                               ObjectMapper mapper, MeterRegistry registry, WorkerAdmission admission,
                               WorkerQuota quota, ProviderCircuitBreaker circuit,
+                              Optional<CampaignPermitPrecheck> permitPrecheck,
                               Optional<CampaignCompletionBatch.Factory> completionBatches,
                               @Value("${spring.kafka.consumer.properties.max.poll.interval.ms:60000}") long pollIntervalMs) {
+        this.permitPrecheck = permitPrecheck.orElse(null);
         this.completionBatches = completionBatches.orElse(null);
         this.circuit = circuit;
         this.admission = admission;
@@ -98,7 +102,7 @@ public class NotificationWorker {
         UUID taskId = version == 2 ? UUID.fromString(event.path("taskId").asText()) : null;
         UUID id = UUID.fromString(event.path("notificationId").asText());
         if (!id.toString().equals(record.key())) throw new IllegalArgumentException();
-        processTarget(id, eventId, taskId, false, null);
+        processTarget(id, eventId, taskId, false, null, false);
     }
 
     private void processChunk(UUID eventId, CampaignChunk chunk) {
@@ -111,16 +115,19 @@ public class NotificationWorker {
             if (WorkerDatabaseUnavailable.isConnectionFailure(failure)) throw new WorkerDatabaseUnavailable();
             throw failure;
         }
+        IntPredicate needsPermit = permitPrecheck != null && quota.enabled()
+                ? permitPrecheck.forChunk(eventId, targets, initialClaimTime) : index -> false;
         var batch = completionBatches == null ? null : completionBatches.open();
         try {
             boolean processed = false;
-            for (var target : targets) {
+            for (int i = 0; i < targets.size(); i++) {
+                var target = targets.get(i);
                 if (!target.pending()) continue;
                 if (batch != null) batch.check();
                 if (admission.isStopping() || (processed && System.nanoTime() - start >= chunkBudgetNanos)) {
                     throw new ChunkDeferred();
                 }
-                processTarget(target.notificationId(), eventId, target.taskId(), true, batch);
+                processTarget(target.notificationId(), eventId, target.taskId(), true, batch, needsPermit.test(i));
                 processed = true;
             }
         } finally {
@@ -131,11 +138,14 @@ public class NotificationWorker {
 
     static final class ChunkDeferred extends RuntimeException { }
 
-    private void processTarget(UUID id, UUID eventId, UUID taskId, boolean grouped, CampaignCompletionBatch batch) {
+    private void processTarget(UUID id, UUID eventId, UUID taskId, boolean grouped, CampaignCompletionBatch batch,
+            boolean prechecked) {
         String token = UUID.randomUUID().toString();
-        var claimed = initialClaimTime.record(() -> claim(id, eventId, token, taskId, !quota.enabled() && !circuit.enabled(), grouped));
-        try (var permit = claimed.isPresent() && claimed.get().needsPermit() ? circuit.acquire() : null) {
-            if (claimed.isPresent() && claimed.get().needsPermit()) {
+        var claimed = prechecked ? Optional.<WorkerStore.Claim>empty()
+                : initialClaimTime.record(() -> claim(id, eventId, token, taskId, !quota.enabled() && !circuit.enabled(), grouped));
+        boolean needsPermit = prechecked || (claimed.isPresent() && claimed.get().needsPermit());
+        try (var permit = needsPermit ? circuit.acquire() : null) {
+            if (needsPermit) {
                 quota.awaitPermit();
                 claimed = admittedClaimTime.record(() -> claim(id, eventId, token, taskId, true, grouped));
             }
