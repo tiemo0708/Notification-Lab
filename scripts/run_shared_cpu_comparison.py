@@ -16,6 +16,7 @@ For --guarded-result-update, use the result-SQL tracing runtime and apply
 s9-scheduled-campaign-guarded-result-update.patch to its WorkerStore and DeliveryTiming sources.
 For --http-cpu-window, add CampaignCpuWindow.java and s9-scheduled-campaign-http-cpu-window.patch.
 For --isolated-roles, add IsolatedCampaignMock.java and s9-scheduled-campaign-isolated-roles.patch.
+For --mock-memory-profile, add MockMemoryProfile.java and s9-scheduled-campaign-mock-memory.patch.
 All images must be cached.
 """
 import argparse
@@ -112,13 +113,15 @@ exec java "$@" dev.jinhyeon.notificationlab.campaign.batch.CampaignWorkerProcess
 def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=200, compare_rate=False,
              consumers_per_process=None, warm_http=False, routing=None, request_partitions=None,
              delayed_response=False, observe_unforced=False, guarded_result_update=None, http_cpu_window=False,
-             isolated_roles=False, isolated_mock_memory_mib=256):
+             isolated_roles=False, isolated_mock_memory_mib=256, mock_memory_profile=False):
     label_suffix = f"-{campaign_rate}qps" if compare_rate else ""
     flags = [*FLAGS, f"-Dcampaign.delivery.campaignRate={campaign_rate}"]
     if guarded_result_update is not None:
         flags.append(f"-Dapp.worker.campaign-guarded-result-update-enabled={guarded_result_update}")
     if http_cpu_window:
         flags.append("-Dcampaign.delivery.httpCpuWindow=true")
+    if mock_memory_profile:
+        flags.append("-Dcampaign.delivery.mockMemoryProfile=true")
     if isolated_roles:
         flags.append("-Dcampaign.delivery.isolatedRoles=true")
     if consumers_per_process is not None:
@@ -259,6 +262,12 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
                 or report.get("totalCampaignConsumers") != 2 * consumers_per_process
                 or report.get("workerProcessesExitedCleanly") is not True):
             raise RuntimeError(f"Two-process verification failed for {case.name}; inspect its saved reports")
+        if mock_memory_profile:
+            traces = list((case / "reports").rglob("mock-memory-samples.json"))
+            boundaries = report.get("campaignCpuWindow", {})
+            if (len(traces) != 1 or not json.loads(traces[0].read_bytes())
+                    or not all(boundaries.get(side, {}).get("mockMemory") for side in ("start", "end"))):
+                raise RuntimeError(f"Missing Mock memory measurements in {case.name}")
         if warm_http and (report.get("warmVerifiedMappings") != 2400 or (not (delayed_response or observe_unforced) and
                           report.get("campaignHttpTiming", {}).get("CLIENT_LEASE", {}).get("count") != 10_000)):
             raise RuntimeError(f"Missing warm-up or HTTP timing evidence in {case.name}")
@@ -316,7 +325,11 @@ def main():
                         help="Place the Mock and both campaign worker JVMs in separate cgroups on the same four CPUs")
     parser.add_argument("--isolated-mock-memory-mib", type=int, choices=(256, 384),
                         help="Allocate this share of the existing 2 GiB to the isolated Mock (default: 256)")
+    parser.add_argument("--mock-memory-profile", action="store_true",
+                        help="Sample the isolated Mock cgroup and bracket the drain with JVM memory readings")
     args = parser.parse_args()
+    if args.mock_memory_profile and not args.isolated_roles:
+        parser.error("--mock-memory-profile requires --isolated-roles")
     if args.isolated_mock_memory_mib is not None and not args.isolated_roles:
         parser.error("--isolated-mock-memory-mib requires --isolated-roles")
     if args.isolated_roles and not (args.http_cpu_window and args.request_partitions == 4 and args.guarded_result_update == "false"):
@@ -352,6 +365,8 @@ def main():
     campaign_id = str(uuid.UUID(args.synthetic_campaign_id_file.read_text().strip()))
     if args.http_cpu_window and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignCpuWindow.class").is_file():
         parser.error("The HTTP and CPU timing overlay is required")
+    if args.mock_memory_profile and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/MockMemoryProfile.class").is_file():
+        parser.error("The Mock memory measurement overlay is required")
     if args.isolated_roles and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/IsolatedCampaignMock.class").is_file():
         parser.error("The isolated campaign role overlay is required")
     small, large = cpu_ids(args.two_cpus), cpu_ids(args.four_cpus)
@@ -367,7 +382,8 @@ def main():
                  request_partitions=args.request_partitions or 6,
                  delayed_response=args.compare == "response-retry", observe_unforced=args.compare == "unforced-retry",
                  guarded_result_update=args.guarded_result_update, http_cpu_window=args.http_cpu_window,
-                 isolated_roles=args.isolated_roles, isolated_mock_memory_mib=args.isolated_mock_memory_mib or 256)
+                 isolated_roles=args.isolated_roles, isolated_mock_memory_mib=args.isolated_mock_memory_mib or 256,
+                 mock_memory_profile=args.mock_memory_profile)
         return
     if args.compare == "warm-partitions":
         failures = []

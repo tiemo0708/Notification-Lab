@@ -1,0 +1,67 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -617,6 +617,7 @@
+         var jdbc = realtime.getBean(JdbcTemplate.class);
+         try (var campaign = application("CAMPAIGN", true);
+              var workers = CampaignWorkerProcesses.start(output, mockUrl, quotaKey, perProcess);
++             var memory = MockMemoryProfile.enabled() ? new MockMemoryProfile.Timeline(output) : null;
+              AutoCloseable failureEvidence = () -> {
+                  if ((observeUnforced || delayedReply != null) && !report.containsKey("retryEvidence")) {
+                      saveRetryEvidence(output, admin, realtime, campaign, workers, audit, mock, campaignId, scheduledAt);
+@@ -705,7 +706,9 @@
+             if (isolated) {
+                 IsolatedCampaignMock.post("arm", new IsolatedCampaignMock.Arm(scheduledAt.toString(), ProcessHandle.current().pid(),
+                         before.get("campaign-a").required("pid").asLong(), before.get("campaign-b").required("pid").asLong()));
+-                report.put("roleCgroups", IsolatedCampaignMock.receive("armed", com.fasterxml.jackson.databind.JsonNode.class, Duration.ofSeconds(15)));
++                var groups = IsolatedCampaignMock.receive("armed", com.fasterxml.jackson.databind.JsonNode.class, Duration.ofSeconds(15));
++                report.put("roleCgroups", groups);
++                if (memory != null) memory.start(groups.required("mock").required("pid").asLong(), scheduledAt);
+             }
+             var window = httpCpuWindow && !isolated ? new CampaignCpuWindow() : null;
+             while (Instant.now().isBefore(scheduledAt)) Thread.sleep(5);
+@@ -745,6 +748,7 @@
+                 Thread.sleep(200);
+             }
+             assertThat(done).isEqualTo(targets);
++            if (memory != null) memory.close();
+             samples.add(twoProcessSample(campaign, realtime, drainStart, done));
+             int mixed = probes.size() - BASELINE_PROBES;
+             assertThat(mixed).isGreaterThanOrEqualTo(10);
+--- a/scripts/experiments/CampaignCpuWindow.java
++++ b/scripts/experiments/CampaignCpuWindow.java
+@@ -14,9 +14,12 @@
+             "usage_usec", "user_usec", "system_usec", "nr_periods", "nr_throttled", "throttled_usec");
+
+     record Sample(String fromUtc, String toUtc, long fromNanos, long toNanos,
+-                  Map<String, Map<String, Long>> groups) { }
++                  Map<String, Map<String, Long>> groups,
++                  @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
++                  Map<String, Long> mockMemory) { }
+
+     private final Map<String, Path> groups;
++    private final MockMemoryProfile memory;
+     private Sample start;
+     private Sample end;
+     private IOException endFailure;
+@@ -25,8 +28,9 @@
+         this(Map.of("app", SharedCpuSystem.group("app"), "mysql", SharedCpuSystem.group("mysql")));
+     }
+
+-    CampaignCpuWindow(Map<String, Path> groups) {
++    CampaignCpuWindow(Map<String, Path> groups) throws IOException {
+         this.groups = Map.copyOf(groups);
++        memory = groups.containsKey("mock") && MockMemoryProfile.enabled() ? new MockMemoryProfile() : null;
+     }
+
+     void start() throws IOException {
+@@ -53,8 +57,9 @@
+         long fromNanos = System.nanoTime();
+         var values = new LinkedHashMap<String, Map<String, Long>>();
+         for (var entry : groups.entrySet()) values.put(entry.getKey(), counters(entry.getValue()));
++        var mockMemory = memory == null ? null : memory.boundary(groups.get("mock"));
+         long toNanos = System.nanoTime();
+-        return new Sample(fromUtc.toString(), Instant.now().toString(), fromNanos, toNanos, values);
++        return new Sample(fromUtc.toString(), Instant.now().toString(), fromNanos, toNanos, values, mockMemory);
+     }
+
+     private static Map<String, Long> counters(Path group) throws IOException {
