@@ -1,0 +1,281 @@
+{
+  "localRunDateKst": "2026-12-05",
+  "order": [
+    "single",
+    "grouped"
+  ],
+  "targetsPerTrial": 100000,
+  "realtimeTimeoutInjected": false,
+  "clientTimeoutMs": 5000,
+  "kafkaRequestPartitions": 4,
+  "workerProcesses": 2,
+  "campaignConsumersPerProcess": 2,
+  "campaignProfile": "campaign-flexible",
+  "campaignRatePerSecond": 1000,
+  "requestRouting": "ordinal-round-robin",
+  "sharedCpuSet": "0-3",
+  "mysqlCpuLimit": 2,
+  "mockMemoryMiB": 384,
+  "mockResponseDelayMs": 1,
+  "warmTargetsPerTrial": 2400,
+  "commitSizeForSuccessfulResults": 5,
+  "docker": {
+    "vcpus": 10,
+    "memoryBytes": 8319438848,
+    "cgroup": "2",
+    "architecture": "aarch64"
+  },
+  "imageIds": {
+    "mysql": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+    "kafka": "sha256:d6d91fc218402c6de180183ec7bab31599ecf316810a6e232ac880db00812900",
+    "redis": "sha256:ec4f171e9ff071bb2a1c936057d3be00206069b028b6c0d61df2477e1dd02c42",
+    "app": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0"
+  },
+  "images": {
+    "mysql": "mysql:8.4.8",
+    "kafka": "apache/kafka:4.0.2",
+    "redis": "redis:7.4.11-alpine",
+    "app": "eclipse-temurin:21-jre"
+  },
+  "runtime": {
+    "lib": {
+      "files": 121,
+      "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+    },
+    "classes": {
+      "files": 380,
+      "sha256": "a41c6da7d5d13edcbc695f933c2099c66ecac1a15378ab3341b75e44bd4a0a4c"
+    }
+  },
+  "thresholds": {
+    "lastAcceptanceMs": 120000,
+    "mixedRealtimeP95Ms": 50
+  },
+  "trials": [
+    {
+      "mode": "single",
+      "targets": 100000,
+      "startedUtc": "2026-12-04T18:07:36.159726+00:00",
+      "finishedUtc": "2026-12-04T18:13:04.686479+00:00",
+      "scheduledUtc": "2026-12-04T18:10:11Z",
+      "result": "PASS",
+      "exitCode": 0,
+      "oomKilled": false,
+      "rawReportSha256": "5c6e9b02d45931fbd01689f08b6322c959ce207f98821553312310d9f3ff7e38",
+      "consoleSha256": "8fd85170a6c7799bfba387d6246013684e870a6d019b8b495bc600664ffd4de3",
+      "apiStartedByLastAcceptance": {
+        "count": 799,
+        "p95Ms": 15.755624999999998
+      },
+      "acceptanceMs": {
+        "first": 174.911506,
+        "p95": 147164.101754,
+        "last": 167223.716583
+      },
+      "acceptedPerSecond": 598.0013005533572,
+      "mixedRealtimeApi": {
+        "p50": 6.421375,
+        "p99": 29.864458,
+        "max": 230.132417,
+        "p95": 15.755624999999998,
+        "count": 799
+      },
+      "precheckCommits": 100001,
+      "uniqueCampaignAccepted": 100000,
+      "lastAcceptanceMs": 167223.716583,
+      "fullRunMixedApiP95Ms": 15.755624999999998,
+      "meetsLastAcceptance": false,
+      "meetsRealtimeP95": true,
+      "meetsBoth": false,
+      "partialMockAcceptance": null,
+      "checkpointSha256": "1f8d70ced8f7999eaba8123af65cc04a3005f13d59ad5ac76b752cc264c558e4",
+      "junit": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "verification": {
+        "warm": 2400,
+        "realtime": 849,
+        "dbByCohort": {
+          "measured": 100000,
+          "realtime": 849,
+          "warm": 2400
+        },
+        "matchedReceipts": 103249,
+        "nonAccepted": 0,
+        "h2WithoutNotification": 0,
+        "invalidAttemptHistories": 0,
+        "attempts": 103249,
+        "idempotencyReplays": 0,
+        "kafkaRecords": 1873,
+        "matchedOutbox": 1873,
+        "repeatedEvents": 0,
+        "lag": 0,
+        "partitions": 19,
+        "deadletters": 0
+      },
+      "workers": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 50000,
+          "providerCalls": 50000
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 50000,
+          "providerCalls": 50000
+        }
+      }
+    },
+    {
+      "mode": "grouped",
+      "targets": 100000,
+      "startedUtc": "2026-12-04T18:13:26.359194+00:00",
+      "finishedUtc": "2026-12-04T18:18:23.234988+00:00",
+      "scheduledUtc": "2026-12-04T18:15:59Z",
+      "result": "PASS",
+      "exitCode": 0,
+      "oomKilled": false,
+      "rawReportSha256": "aefc8ee811e93c19c7f6fb060ecdd1b8b194c15ef8ff00c646d38b81f83b2221",
+      "consoleSha256": "bfe6a52791b032cc4ca2e927b8f54569d7fc8705133536579342e1d3e315460a",
+      "apiStartedByLastAcceptance": {
+        "count": 665,
+        "p95Ms": 13.669958
+      },
+      "acceptanceMs": {
+        "first": 147.607917,
+        "p95": 127256.650337,
+        "last": 138289.259759
+      },
+      "acceptedPerSecond": 723.1219559224801,
+      "mixedRealtimeApi": {
+        "p95": 13.669958,
+        "count": 665,
+        "p50": 5.72375,
+        "p99": 21.972749999999998,
+        "max": 206.68683299999998
+      },
+      "precheckCommits": 20019,
+      "uniqueCampaignAccepted": 100000,
+      "lastAcceptanceMs": 138289.259759,
+      "fullRunMixedApiP95Ms": 13.669958,
+      "meetsLastAcceptance": false,
+      "meetsRealtimeP95": true,
+      "meetsBoth": false,
+      "partialMockAcceptance": null,
+      "checkpointSha256": "82a1b3efbe89dffdf5da9bc9e8b17bba66fcf552d0f17c8ba4698bdf9cd20ade",
+      "junit": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "verification": {
+        "warm": 2400,
+        "realtime": 715,
+        "dbByCohort": {
+          "measured": 100000,
+          "realtime": 715,
+          "warm": 2400
+        },
+        "matchedReceipts": 103115,
+        "nonAccepted": 0,
+        "h2WithoutNotification": 0,
+        "invalidAttemptHistories": 0,
+        "attempts": 103115,
+        "idempotencyReplays": 0,
+        "kafkaRecords": 1739,
+        "matchedOutbox": 1739,
+        "repeatedEvents": 0,
+        "lag": 0,
+        "partitions": 19,
+        "deadletters": 0
+      },
+      "workers": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 50000,
+          "providerCalls": 50000
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 50000,
+          "providerCalls": 50000
+        }
+      }
+    }
+  ],
+  "previousRuns": {
+    "evidence": [
+      {
+        "file": "s9-local-campaign-precheck-100k-2026-12-05.json",
+        "sha256": "289256d79efbebfa58872d4c1f3b7323353a3c913ff78888e81a0efeef602c38"
+      },
+      {
+        "file": "s9-local-campaign-precheck-reverse-100k-2026-12-05.json",
+        "sha256": "5dff839d916a44cf00906e8b9d228008d846241e7279ce13fcb8aef10c5b0369"
+      }
+    ],
+    "criteria": "historical complete runs plus these trials, excluding interrupted attempts from the completion denominator",
+    "byMode": {
+      "single": {
+        "previousLastAcceptanceMs": [
+          120479.952513,
+          252264.157637
+        ],
+        "previousMixedApiP95Ms": [
+          9.467459,
+          28.195083
+        ],
+        "qualifyingCompletedRuns": 0,
+        "completedRuns": 3,
+        "interruptedAttempts": 1
+      },
+      "grouped": {
+        "previousLastAcceptanceMs": [
+          129598.175796,
+          115782.398875
+        ],
+        "previousMixedApiP95Ms": [
+          11.003125,
+          8.369042
+        ],
+        "qualifyingCompletedRuns": 1,
+        "completedRuns": 3,
+        "interruptedAttempts": 0
+      }
+    }
+  },
+  "checks": {
+    "freshLoadJUnit": {
+      "started": 2,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0
+    },
+    "pythonTestsPassed": 35,
+    "gradleTest": "UP-TO-DATE",
+    "remainingExperimentResources": {
+      "containers": 0,
+      "networks": 0,
+      "volumes": 0
+    }
+  },
+  "measuredDifference": {
+    "lastAcceptanceReductionMs": 28934.456823999994,
+    "groupedOverDeadlineMs": 18289.259759000004,
+    "precheckCommitReductionFraction": 0.7998120018799812
+  }
+}
