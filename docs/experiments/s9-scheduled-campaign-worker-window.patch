@@ -1,0 +1,95 @@
+--- a/scripts/experiments/WarmHttpTimings.java
++++ b/scripts/experiments/WarmHttpTimings.java
+@@ -31,7 +31,11 @@
+
+     public static void elapsed(Stage stage, long start) {
+         var row = ACTIVE.get();
+-        if (row != null) row[stage.ordinal()] = System.nanoTime() - start;
++        if (row != null) {
++            long end = System.nanoTime();
++            row[stage.ordinal()] = end - start;
++            if (stage == Stage.CLIENT_TOTAL) WorkerWindowTrace.http(start, end);
++        }
+     }
+
+     public static synchronized void finish(Stage first, Stage last) {
+--- a/scripts/experiments/CampaignWorkerProcesses.java
++++ b/scripts/experiments/CampaignWorkerProcesses.java
+@@ -1,5 +1,6 @@
+ package dev.jinhyeon.notificationlab.campaign.batch;
+
++import dev.jinhyeon.notificationlab.experiments.WorkerWindowTrace;
+ import com.fasterxml.jackson.databind.JsonNode;
+ import com.fasterxml.jackson.databind.ObjectMapper;
+ import dev.jinhyeon.notificationlab.config.TrafficRouting;
+@@ -52,6 +53,7 @@
+                         name, Integer.toString(listener.getLocalPort()), Integer.toString(perProcess)));
+                 var builder = new ProcessBuilder(command).redirectErrorStream(true)
+                         .redirectOutput(reportDir.resolve(name + ".log").toFile());
++                builder.environment().put("LAB_WORKER_WINDOW_DIR", reportDir.toAbsolutePath().toString());
+                 builder.environment().put("LAB_WORKER_MOCK", mockUrl);
+                 builder.environment().put("LAB_WORKER_QUOTA_KEY", quotaKey);
+                 workers.processes.put(name, builder.start());
+@@ -147,7 +149,11 @@
+             for (String command; (command = channel.reader.readLine()) != null;) {
+                 switch (command) {
+                     case "count" -> channel.reply(count.get());
+-                    case "snapshot" -> channel.reply(snapshot.get());
++                    case "snapshot" -> {
++                        var state = snapshot.get();
++                        WorkerWindowTrace.checkpoint(Path.of(System.getenv("LAB_WORKER_WINDOW_DIR")), name);
++                        channel.reply(state);
++                    }
+                     default -> throw new IOException("Unknown worker control request");
+                 }
+             }
+--- a/src/main/java/dev/jinhyeon/notificationlab/worker/CampaignCompletionBatches.java
++++ b/src/main/java/dev/jinhyeon/notificationlab/worker/CampaignCompletionBatches.java
+@@ -1,5 +1,6 @@
+ package dev.jinhyeon.notificationlab.worker;
+
++import dev.jinhyeon.notificationlab.experiments.WorkerWindowTrace;
+ import dev.jinhyeon.notificationlab.notification.Notification;
+ import dev.jinhyeon.notificationlab.notification.NotificationService;
+ import dev.jinhyeon.notificationlab.notification.NotificationStatus;
+@@ -90,10 +91,10 @@
+                 deadline = null;
+             }
+             try {
+-                completionTime.record(() -> transactions.executeWithoutResult(transaction -> {
++                completionTime.record(() -> WorkerWindowTrace.groupedResult(pending.size(), () -> transactions.executeWithoutResult(transaction -> {
+                     if (!transaction.isNewTransaction()) throw new IllegalStateException("Expected an independent result commit");
+                     for (var accepted : pending) store.complete(accepted.result(), accepted.token());
+-                }));
++                })));
+                 commits[pending.size() - 1].increment();
+                 for (var accepted : pending) service.recordCompletion(accepted.result(), accepted.processing());
+             } catch (RuntimeException | Error problem) {
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming.java
+@@ -1,5 +1,6 @@
+ package dev.jinhyeon.notificationlab.campaign.batch;
+
++import dev.jinhyeon.notificationlab.experiments.WorkerWindowTrace;
+ import com.zaxxer.hikari.HikariDataSource;
+ import dev.jinhyeon.notificationlab.outbox.OutboxStore;
+ import dev.jinhyeon.notificationlab.outbox.SubmissionService;
+@@ -115,7 +116,9 @@
+             failed = false;
+             return value;
+         } finally {
+-            long nanos = System.nanoTime() - start;
++            long end = System.nanoTime();
++            long nanos = end - start;
++            WorkerWindowTrace.jdbc(phase.name(), part.name(), start, end, failed);
+             stats[phase.ordinal()][part.ordinal()].record(nanos, failed);
+             if (sqlStats != null) sqlStats.record(nanos, failed);
+             active.decrementAndGet();
+@@ -195,6 +198,7 @@
+         }
+         private Connection acquire(Action<Connection, SQLException> action) throws SQLException {
+             Phase phase = current.get();
++            if (phase == null && WorkerWindowTrace.inGroupedResult()) phase = Phase.WORKER_COMPLETE;
+             if (phase == null) return action.run();
+             Connection connection = measure(phase, Part.ACQUIRE, action);
+             try {
