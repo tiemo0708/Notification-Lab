@@ -1,0 +1,138 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming.java
+@@ -39,6 +39,22 @@
+         OUTBOX_CLAIM, OUTBOX_PUBLISHED, OUTBOX_FAILED, WORKER_INITIAL, WORKER_ADMITTED, WORKER_COMPLETE, CONSUMER, API_SUBMIT
+     }
+     enum Part { STORE_CALL, ACQUIRE, PREPARE, EXECUTE, COMMIT, ROLLBACK, AUTOCOMMIT_STATE, ISOLATION_STATE, READ_ONLY_STATE, CONNECTION_STATE, RELEASE, STATEMENT_CLOSE, COMMIT_SYNC, COMMIT_ASYNC_SUBMIT }
++    // NLW2 codes. Only the kind reaches the trace. Bound values and SQL text are never retained.
++    enum ResultSql {
++        OTHER, OWNER_LOCK, TASK_LOCK, NOTIFICATION_UPDATE, ATTEMPT_UPDATE;
++
++        static ResultSql from(String sql) {
++            if (sql.startsWith("SELECT worker_token FROM notification ")
++                    && sql.contains("status = 'PROCESSING' FOR UPDATE")) return OWNER_LOCK;
++            if (sql.startsWith("SELECT task_id, attempt_count, max_attempts, retry_generation")
++                    && sql.contains("FROM delivery_task WHERE notification_id = ? FOR UPDATE")) return TASK_LOCK;
++            if (sql.startsWith("UPDATE notification SET status = ?, provider_message_id = ?")
++                    && sql.contains("AND worker_token = ?")) return NOTIFICATION_UPDATE;
++            if (sql.startsWith("UPDATE delivery_attempt SET outcome = ?")
++                    && sql.contains("AND lease_token = ? AND outcome = 'STARTED'")) return ATTEMPT_UPDATE;
++            return OTHER;
++        }
++    }
+     enum ClaimSql {
+         LOCK_NOTIFICATION, CHECK_EVENT, LOCK_TASK, MARK_PROCESSING, INCREMENT_ATTEMPT,
+         INSERT_ATTEMPT, READ_NOTIFICATION, OTHER;
+@@ -103,10 +119,10 @@
+     }
+
+     <T, E extends Throwable> T measure(Phase phase, Part part, Action<T, E> action) throws E {
+-        return measure(phase, part, null, action);
+-    }
+-
+-    private <T, E extends Throwable> T measure(Phase phase, Part part, Stats sqlStats, Action<T, E> action) throws E {
++        return measure(phase, part, null, ResultSql.OTHER, action);
++    }
++
++    private <T, E extends Throwable> T measure(Phase phase, Part part, Stats sqlStats, ResultSql resultSql, Action<T, E> action) throws E {
+         long start = System.nanoTime();
+         active.incrementAndGet();
+         boolean failed = true;
+@@ -118,7 +134,7 @@
+         } finally {
+             long end = System.nanoTime();
+             long nanos = end - start;
+-            WorkerWindowTrace.jdbc(phase.name(), part.name(), start, end, failed);
++            WorkerWindowTrace.jdbc(phase.name(), part.name(), start, end, failed, resultSql.ordinal());
+             stats[phase.ordinal()][part.ordinal()].record(nanos, failed);
+             if (sqlStats != null) sqlStats.record(nanos, failed);
+             active.decrementAndGet();
+@@ -253,7 +269,10 @@
+                         ? ClaimSql.from(sql) : ClaimSql.OTHER;
+                 sqlStats = admittedSql.get(kind);
+             }
+-            return wrapStatement(statement, (Connection) proxy, phase, boundary, sqlStats);
++            ResultSql resultSql = phase == Phase.WORKER_COMPLETE
++                    && args != null && args.length > 0 && args[0] instanceof String sql
++                    ? ResultSql.from(sql) : ResultSql.OTHER;
++            return wrapStatement(statement, (Connection) proxy, phase, boundary, sqlStats, resultSql);
+         });
+     }
+
+@@ -261,7 +280,8 @@
+         ApiConnectionTiming.Boundary value = ApiConnectionTiming.Boundary.BEFORE_FIRST_SQL;
+     }
+
+-    private Statement wrapStatement(Statement target, Connection connection, Phase phase, ConnectionBoundary boundary, Stats sqlStats) {
++    private Statement wrapStatement(Statement target, Connection connection, Phase phase,
++                                    ConnectionBoundary boundary, Stats sqlStats, ResultSql resultSql) {
+         Class<?> type = target instanceof CallableStatement ? CallableStatement.class : target instanceof PreparedStatement ? PreparedStatement.class : Statement.class;
+         return (Statement) Proxy.newProxyInstance(Statement.class.getClassLoader(), new Class<?>[] {type}, (proxy, method, args) -> {
+             if (method.getDeclaringClass() == Object.class) return objectMethod(proxy, method, args);
+@@ -273,7 +293,7 @@
+             };
+             if (part == Part.EXECUTE && boundary != null) boundary.value = ApiConnectionTiming.Boundary.BEFORE_COMPLETION;
+             return part == null ? invoke(target, method, args)
+-                    : measure(phase, part, part == Part.EXECUTE ? sqlStats : null, () -> invoke(target, method, args));
++                    : measure(phase, part, part == Part.EXECUTE ? sqlStats : null, resultSql, () -> invoke(target, method, args));
+         });
+     }
+
+--- a/scripts/experiments/WorkerWindowTrace.java
++++ b/scripts/experiments/WorkerWindowTrace.java
+@@ -19,7 +19,7 @@
+     private static boolean finished;
+     private final byte[] phases = new byte[LIMIT];
+     private final byte[] parts = new byte[LIMIT];
+-    private final byte[] sizes = new byte[LIMIT];
++    private final byte[] details = new byte[LIMIT];
+     private final boolean[] failures = new boolean[LIMIT];
+     private final long[] starts = new long[LIMIT];
+     private final long[] ends = new long[LIMIT];
+@@ -71,7 +71,7 @@
+         if (trace != null) trace.add(Phase.HTTP, Part.CALL, 0, false, start, end);
+     }
+
+-    public static void jdbc(String phaseName, String partName, long start, long end, boolean failed) {
++    public static void jdbc(String phaseName, String partName, long start, long end, boolean failed, int resultSqlKind) {
+         var trace = active;
+         if (trace == null) return;
+         Phase phase = switch (phaseName) {
+@@ -91,15 +91,16 @@
+         // Single-target completions inside one TransactionTemplate share its physical commit.
+         if (phase == Phase.RESULT && part == Part.CALL && inGroupedResult()) return;
+         int targets = phase == Phase.RESULT && part == Part.CALL ? 1 : 0;
+-        trace.add(phase, part, targets, failed, start, end);
++        int detail = phase == Phase.RESULT && part == Part.SQL ? resultSqlKind : targets;
++        trace.add(phase, part, detail, failed, start, end);
+     }
+
+-    private synchronized void add(Phase phase, Part part, int batchSize, boolean failed, long start, long end) {
++    private synchronized void add(Phase phase, Part part, int detail, boolean failed, long start, long end) {
+         if (count == LIMIT) { dropped++; return; }
+         if ((count % 4096) == 0) clocks.add(ClockAnchor.sample());
+         phases[count] = (byte) phase.ordinal();
+         parts[count] = (byte) part.ordinal();
+-        sizes[count] = (byte) batchSize;
++        details[count] = (byte) detail;
+         failures[count] = failed;
+         starts[count] = start;
+         ends[count] = end;
+@@ -121,7 +122,7 @@
+     private synchronized void write(Path file) throws IOException {
+         clocks.add(ClockAnchor.sample());
+         try (var out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(file)))) {
+-            out.writeInt(0x4e4c5731); // NLW1
++            out.writeInt(0x4e4c5732); // NLW2: result SQL intervals carry a statement kind
+             out.writeInt(count);
+             out.writeInt(dropped);
+             out.writeInt(clocks.size());
+@@ -133,7 +134,7 @@
+             for (int i = 0; i < count; i++) {
+                 out.writeByte(phases[i]);
+                 out.writeByte(parts[i]);
+-                out.writeByte(sizes[i]);
++                out.writeByte(details[i]);
+                 out.writeBoolean(failures[i]);
+                 out.writeLong(starts[i]);
+                 out.writeLong(ends[i]);

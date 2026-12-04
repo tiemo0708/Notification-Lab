@@ -20,6 +20,7 @@ from .verify_unforced_campaign import summarize as reconcile_campaign
 
 PHASES = ("HTTP", "INITIAL", "ADMITTED", "RESULT")
 PARTS = ("CALL", "ACQUIRE", "SQL", "COMMIT")
+RESULT_SQL_KINDS = ("OTHER", "OWNER_LOCK", "TASK_LOCK", "NOTIFICATION_UPDATE", "ATTEMPT_UPDATE")
 DB = PHASES[1:]
 HEADER = struct.Struct(">4sIII")
 ANCHOR = struct.Struct(">qqq")
@@ -34,6 +35,7 @@ class Span(NamedTuple):
     end: int
     batch: int = 0
     failed: bool = False
+    sql_kind: str | None = None
 
 
 def epoch_ns(value):
@@ -70,18 +72,27 @@ class CommonClock:
 def load_trace(path):
     data = path.read_bytes()
     magic, count, dropped, anchors = HEADER.unpack_from(data)
-    assert magic == b"NLW1" and 0 < count <= 180000 and dropped == 0
+    assert magic in (b"NLW1", b"NLW2") and 0 < count <= 180000 and dropped == 0
     offset = HEADER.size + anchors * ANCHOR.size
     assert len(data) == offset + count * RECORD.size
     clock = CommonClock(list(ANCHOR.iter_unpack(data[HEADER.size : offset])), warm_checkpoint=True)
     spans, alternate_http = [], []
     fixed_offset = median_low(clock.capture_offsets)
-    for phase, part, batch, failed, start, end in RECORD.iter_unpack(memoryview(data)[offset:]):
+    for phase, part, detail, failed, start, end in RECORD.iter_unpack(memoryview(data)[offset:]):
         assert phase < len(PHASES) and part < len(PARTS) and failed in (0, 1) and end >= start
-        assert 1 <= batch <= 5 if (phase, part) == (3, 0) else batch == 0
         assert phase != 0 or part == 0
+        phase_name, part_name = PHASES[phase], PARTS[part]
+        batch, kind = 0, None
+        if (phase_name, part_name) == ("RESULT", "CALL"):
+            assert 1 <= detail <= 5
+            batch = detail
+        elif magic == b"NLW2" and (phase_name, part_name) == ("RESULT", "SQL"):
+            assert detail < len(RESULT_SQL_KINDS), "Unknown result SQL trace code"
+            kind = RESULT_SQL_KINDS[detail]
+        else:
+            assert detail == 0
         spans.append(
-            Span(PHASES[phase], PARTS[part], clock.epoch(start), clock.epoch(end), batch, bool(failed))
+            Span(phase_name, part_name, clock.epoch(start), clock.epoch(end), batch, bool(failed), kind)
         )
         if phase == 0:
             alternate_http.append(Span("HTTP", "CALL", start + fixed_offset, end + fixed_offset))
@@ -103,10 +114,10 @@ def load_trace(path):
 def sweep(spans, start, end):
     assert end > start
     changes = []
-    for phase, part, left, right, _, _ in spans:
-        left, right = max(start, left), min(end, right)
+    for span in spans:
+        left, right = max(start, span.start), min(end, span.end)
         if left < right:
-            changes.extend(((left, phase, part, 1), (right, phase, part, -1)))
+            changes.extend(((left, span.phase, span.part, 1), (right, span.phase, span.part, -1)))
     active = {(p, k): 0 for p in PHASES for k in PARTS}
     bins = [Counter(duration=0) for _ in range(5)]
 
@@ -165,7 +176,7 @@ def sweep(spans, start, end):
     )
 
 
-def distribution(spans, start, end, targets):
+def distribution(spans, start, end, targets, *, include_tails=False):
     durations = sorted(s.end - s.start for s in spans)
     clipped = sum(max(0, min(s.end, end) - max(s.start, start)) for s in spans)
     count, total = len(durations), sum(durations)
@@ -182,7 +193,36 @@ def distribution(spans, start, end, targets):
     # HTTP intervals measure client duration. Response outcomes come from the independent receipt audit.
     if spans[0].phase != "HTTP":
         result["failures"] = sum(s.failed for s in spans)
+    if include_tails:
+        for percentile in (50, 99):
+            result[f"p{percentile}Ms"] = durations[ceil(percentile * count / 100) - 1] / MS
     return result
+
+
+def result_sql_breakdown(spans, start, end, targets):
+    by_kind = defaultdict(list)
+    for span in spans:
+        if (span.phase, span.part) == ("RESULT", "SQL"):
+            by_kind[span.sql_kind].append(span)
+    if not by_kind or set(by_kind) == {None}:
+        return None  # The NLW1 capture only recorded aggregate SQL duration.
+    assert None not in by_kind, "Mixed tagged and untagged result SQL"
+    total_ns = sum(s.end - s.start for group in by_kind.values() for s in group)
+    grouped = {}
+    for kind in RESULT_SQL_KINDS:
+        if kind in by_kind:
+            values = distribution(by_kind[kind], start, end, targets, include_tails=True)
+            values["shareOfResultSqlPercent"] = (
+                values["totalMs"] * MS * 100 / total_ns if total_ns else 0.0
+            )
+            grouped[kind] = values
+    assert sum(row["count"] for row in grouped.values()) == sum(map(len, by_kind.values()))
+    return dict(
+        statements=grouped,
+        otherCalls=len(by_kind.get("OTHER", ())),
+        matchesFourStatementBaseline=set(by_kind) == set(RESULT_SQL_KINDS[1:])
+        and all(len(group) == targets for group in by_kind.values()),
+    )
 
 
 def analyze(case, runtime):
@@ -249,6 +289,9 @@ def analyze(case, runtime):
             claimCommitsBySize=admitted,
             resultCommitsBySize=dict(sorted(result_sizes.items())),
         )
+        per_worker_sql = result_sql_breakdown(spans, start, end, work["completed"])
+        if per_worker_sql is not None:
+            workers[name]["resultSql"] = per_worker_sql
     grouped = defaultdict(list)
     for span in all_spans:
         grouped[span.phase, span.part].append(span)
@@ -297,7 +340,7 @@ def analyze(case, runtime):
         "checkpointSha256",
         "junit",
     )
-    return dict(
+    summary = dict(
         scope="Local scheduled 10k, campaign client HTTP calls and worker database transactions across two JVMs",
         verified={k: proof[k] for k in proof_keys},
         partitions=proof["campaignRequestPartitions"],
@@ -315,6 +358,18 @@ def analyze(case, runtime):
         lastClientReturnAfterLastAcceptanceMs=(max(s.end for s in http) - end) / MS,
         lastResultTransactionEndAfterLastAcceptanceMs=(max(result_ends) - end) / MS,
     )
+    details = result_sql_breakdown(grouped["RESULT", "SQL"], start, end, targets)
+    if details is not None:
+        statements = details["statements"].values()
+        result_sql = grouped_stats["RESULT"]["SQL"]
+        assert sum(row["count"] for row in statements) == result_sql["count"]
+        for field in ("totalMs", "insideWindowMs"):
+            assert isclose(
+                sum(row[field] for row in statements), result_sql[field], rel_tol=0, abs_tol=1e-6
+            )
+        summary["traceFormat"] = "NLW2"
+        summary["resultSql"] = details
+    return summary
 
 
 if __name__ == "__main__":
