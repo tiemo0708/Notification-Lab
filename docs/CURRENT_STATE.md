@@ -4,7 +4,9 @@
 
 ## 현재 구현과 다음 작업
 
-- **Mock 메모리를 768MiB로 늘린 로컬 10만 건 캠페인에서 두 목표를 1/2회 충족했다.** 384MiB 대조는 0/2회였다. 같은 768MiB에서도 마지막 수락이 117.232초와 193.631초로 갈렸고 실시간 API p95는 네 회차 모두 50ms 이내였다. 다음은 H2 영수증 동기화와 워커 DB 커밋 시간을 1만 건 구간별로 대조하는 것이다. [실험 기록](S9_SEPARATE_HOST_PREPARATION.md#mock-메모리-상한과-예약-캠페인-10만-건-수락-시간) · [측정 자료](experiments/s9-local-campaign-mock-memory-100k-2026-12-06.json)
+- **Mock 768MiB·4파티션·4컨슈머에서 캠페인 10만 건을 다시 보내자 4만 건 이후부터 느려졌다.** 첫 4만 건은 초당 840건, 뒤 6만 건은 391건이었다. Mock의 직렬 영수증 쓰기가 건당 0.750→2.181ms로 늘었고 MySQL 결과 커밋도 회당 1.093→4.260ms로 길어졌다. 마지막 수락 201.196초, 실시간 API p95 18.70ms였다. 다음 측정에서는 같은 부하에서 Mock과 MySQL의 파일 I/O 대기를 구간별로 대조한다. [실험 기록](S9_SEPARATE_HOST_PREPARATION.md#예약-캠페인-10만-건의-구간별-영수증-쓰기와-워커-커밋) · [구간별 측정 자료](experiments/s9-local-campaign-receipt-commit-segments-100k-2026-12-06.json)
+
+- **Mock 메모리를 768MiB로 늘린 로컬 10만 건 캠페인에서 두 목표를 1/2회 충족했다.** 384MiB 대조는 0/2회였다. 같은 768MiB에서도 마지막 수락이 117.232초와 193.631초로 갈렸고 실시간 API p95는 네 회차 모두 50ms 이내였다. [실험 기록](S9_SEPARATE_HOST_PREPARATION.md#mock-메모리-상한과-예약-캠페인-10만-건-수락-시간) · [측정 자료](experiments/s9-local-campaign-mock-memory-100k-2026-12-06.json)
 
 - **타임아웃 주입 없이 로컬 10만 건을 다시 비교했다.** 단건의 마지막 수락은 167.224초, 실시간 API p95는 15.76ms였다. 최대 5건 묶음의 마지막 수락은 138.289초, 실시간 API p95는 13.67ms였다. 두 회차 모두 완주했고 두 기준을 함께 충족한 회차는 0/2회였다. [실험 기록](S9_SEPARATE_HOST_PREPARATION.md#타임아웃-주입-없이-재측정한-예약-캠페인-10만-건) · [측정 자료](experiments/s9-local-campaign-precheck-repeat-100k-2026-12-05.json)
 

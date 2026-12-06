@@ -1,0 +1,1591 @@
+{
+  "conditions": {
+    "campaignTargets": 100000,
+    "windowSize": 10000,
+    "partitions": 4,
+    "workers": 2,
+    "consumersPerWorker": 2,
+    "mockRamMiB": 768,
+    "mockSwapMiB": 384,
+    "cpuSet": "0-3",
+    "redisQuota": {
+      "realtimeBurst": 80,
+      "campaignBurst": 20,
+      "totalBurst": 100,
+      "totalRate": 1800,
+      "realtimeRate": 800,
+      "campaignRate": 1000
+    },
+    "mysqlDurability": {
+      "campaign": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      },
+      "realtime": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      }
+    },
+    "profile": "campaign-flexible",
+    "routing": "ordinal-round-robin",
+    "mock": {
+      "mode": "SUCCESS",
+      "delayMs": 1,
+      "delayedResponses": 0
+    },
+    "precheckBatch": true,
+    "maxTargetsPerResultCommit": 5
+  },
+  "run": {
+    "run": "run-01",
+    "mockRamMiB": 768,
+    "mockSwapMiB": 384,
+    "startedUtc": "2026-12-06T08:27:23.412670+00:00",
+    "finishedUtc": "2026-12-06T08:33:27.353510+00:00",
+    "exitCode": 0,
+    "scheduledUtc": "2026-12-06T08:29:59Z",
+    "rawReportSha256": "599a67fd482bbda574cfa4309a355ecf18e835d6703678df76e0d0f2e31dfd0f",
+    "status": "completed",
+    "acceptanceMs": {
+      "first": 95.401387,
+      "p95": 184830.828958,
+      "last": 201195.522258
+    },
+    "acceptedPerSecond": 497.02895411244054,
+    "mixedRealtimeApi": {
+      "p50": 6.313917,
+      "count": 942,
+      "p95": 18.695458000000002,
+      "max": 1169.024501,
+      "p99": 94.101792
+    },
+    "meetsLastAcceptance": false,
+    "meetsRealtimeP95": true,
+    "meetsBoth": false,
+    "mockMemory": {
+      "limitEvents": 11286,
+      "fileRefaults": 77070,
+      "pagesScanned": 710503,
+      "reclaimedMiB": 2773.8203125,
+      "pressureSomePercent": 0.06895159188971542,
+      "oomKills": 0,
+      "heapMaxBytes": 129761280,
+      "fileCacheAtEndBytes": 435372032,
+      "h2FileAtEndBytes": 1083486208
+    },
+    "roleUtilization": {
+      "campaign-b": {
+        "averageCores": 0.1421593092647704,
+        "cpuSomePercent": 0.8193464181042027,
+        "ioSomePercent": 1.9882235262317017e-05
+      },
+      "app": {
+        "averageCores": 0.07800672232367337,
+        "cpuSomePercent": 0.5714179267183989,
+        "ioSomePercent": 4.970558815579254e-07
+      },
+      "campaign-a": {
+        "averageCores": 0.14404507963269542,
+        "cpuSomePercent": 0.8290216108387277,
+        "ioSomePercent": 0.00018490478793954825
+      },
+      "mysql": {
+        "averageCores": 0.36955722060802954,
+        "cpuSomePercent": 2.7438374392025473,
+        "ioSomePercent": 11.171152494952894
+      },
+      "mock": {
+        "averageCores": 0.2403140028661593,
+        "cpuSomePercent": 0.9997995735685181,
+        "ioSomePercent": 9.450008526167542
+      }
+    },
+    "workerStages": {
+      "worker.claim.initial": {
+        "calls": 20197,
+        "meanMs": 0.5026676796553944
+      },
+      "worker.claim.admitted": {
+        "calls": 20191,
+        "meanMs": 4.872985157743549
+      },
+      "worker.provider": {
+        "calls": 100002,
+        "meanMs": 5.497742485800284
+      },
+      "worker.complete": {
+        "calls": 20351,
+        "meanMs": 4.922852569947422
+      }
+    },
+    "measuredWorkByProcess": {
+      "campaign-a": {
+        "requestPartitions": [
+          0,
+          1
+        ],
+        "completed": 50000,
+        "providerCalls": 50002
+      },
+      "campaign-b": {
+        "requestPartitions": [
+          2,
+          3
+        ],
+        "completed": 50000,
+        "providerCalls": 50000
+      }
+    },
+    "precheckCommits": 20197,
+    "peakMockActiveRequests": 4,
+    "campaignAccepted": 100000,
+    "warmAccepted": 2400,
+    "realtimeAccepted": 992,
+    "matchedReceipts": 103392,
+    "missingCampaignAcceptances": 0,
+    "extraStoredAcceptances": 0,
+    "attempts": 103394,
+    "idempotencyReplays": 2,
+    "matchedOutbox": 2018,
+    "kafkaReplays": 0,
+    "endLag": 0,
+    "partitionsChecked": 19,
+    "dlq": 0,
+    "checkpointSha256": "6998185bd83cd8a450072cae00bab4dea1691d235e3a2a1ff533adfefaa47bf2",
+    "junit": {
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "runtime": {
+    "lib": {
+      "files": 121,
+      "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+    },
+    "classes": {
+      "files": 382,
+      "sha256": "7366a72a3e396ab7430285582174d5d9cf7f2f3761fa77029f047b10e6a0f147"
+    }
+  },
+  "campaignRetries": {
+    "targetsWithRetries": 2,
+    "extraAttempts": 2,
+    "previousAttemptErrorCodes": {
+      "HTTP_UNKNOWN_TIMEOUT": 2
+    }
+  },
+  "windowBasis": "First observed unique campaign HTTP 202, sorted by UTC; worker operations bucketed by end UTC. Durations use the measuring JVM's monotonic clock.",
+  "receiptTraceSha256": "f7293006b528f9b845a24ac958ce77642707aaf7ac6c2d2ed1d207e744eea756",
+  "workerTraces": {
+    "campaign-a": {
+      "format": "NLW2",
+      "dropped": 0,
+      "records": 60722,
+      "sha256": "780fe85fcffe77cb6f3d42f4aa6c665fef364ac38af13c465b47c20081dcf3ac",
+      "anchors": 17,
+      "maxClockBracketNs": 83,
+      "clockOffsetEnvelopeNs": 3761835,
+      "ambiguousAtBoundary": {
+        "RESULT.COMMIT": 3,
+        "RESULT.CALL": 3,
+        "INITIAL.COMMIT": 4,
+        "INITIAL.CALL": 4
+      },
+      "counts": {
+        "INITIAL.COMMIT": 10097,
+        "INITIAL.CALL": 10097,
+        "ADMITTED.COMMIT": 10094,
+        "ADMITTED.CALL": 10094,
+        "RESULT.COMMIT": 10170,
+        "RESULT.CALL": 10170
+      },
+      "completedTargets": 50000,
+      "resultAttempts": 50002,
+      "groupedClaims": 10092,
+      "resultCommitsBySize": {
+        "1": 81,
+        "2": 65,
+        "3": 99,
+        "4": 131,
+        "5": 9794
+      }
+    },
+    "campaign-b": {
+      "format": "NLW2",
+      "dropped": 0,
+      "records": 60756,
+      "sha256": "0657db752a24bb3e0b7e79d94b7eea02496120c5ceb3562daf1d067465fdcff8",
+      "anchors": 17,
+      "maxClockBracketNs": 83,
+      "clockOffsetEnvelopeNs": 3761877,
+      "ambiguousAtBoundary": {
+        "RESULT.COMMIT": 2,
+        "RESULT.CALL": 2,
+        "INITIAL.COMMIT": 1,
+        "INITIAL.CALL": 1
+      },
+      "counts": {
+        "INITIAL.COMMIT": 10100,
+        "INITIAL.CALL": 10100,
+        "ADMITTED.COMMIT": 10097,
+        "ADMITTED.CALL": 10097,
+        "RESULT.COMMIT": 10181,
+        "RESULT.CALL": 10181
+      },
+      "completedTargets": 50000,
+      "resultAttempts": 50000,
+      "groupedClaims": 10097,
+      "resultCommitsBySize": {
+        "1": 90,
+        "2": 69,
+        "3": 87,
+        "4": 164,
+        "5": 9771
+      }
+    }
+  },
+  "windows": [
+    {
+      "acceptedThrough": 10000,
+      "windowMs": 13072.174795,
+      "elapsedMs": 13072.174795,
+      "perSecond": 764.9836509090223,
+      "longestAcceptanceGapMs": 95.401387,
+      "mockLockWait": {
+        "count": 10000,
+        "sumMs": 5283.187027,
+        "meanMs": 0.5283187027,
+        "p95Ms": 1.974459,
+        "p99Ms": 4.753083,
+        "maxMs": 131.38525
+      },
+      "receiptInsert": {
+        "count": 10000,
+        "sumMs": 1609.23023,
+        "meanMs": 0.160923023,
+        "p95Ms": 0.263417,
+        "p99Ms": 0.713792,
+        "maxMs": 24.915458
+      },
+      "receiptCheckpointSync": {
+        "count": 10000,
+        "sumMs": 7274.929703,
+        "meanMs": 0.7274929702999999,
+        "p95Ms": 1.400584,
+        "p99Ms": 3.285625,
+        "maxMs": 80.594083
+      },
+      "receiptWrite": {
+        "count": 10000,
+        "sumMs": 8884.159933,
+        "meanMs": 0.8884159933000001,
+        "p95Ms": 1.701,
+        "p99Ms": 3.813959,
+        "maxMs": 80.732916
+      },
+      "worker": {
+        "ADMITTED.CALL": {
+          "count": 2016,
+          "sumMs": 8379.277514,
+          "meanMs": 4.156387655753968,
+          "p95Ms": 7.819875,
+          "p99Ms": 15.743834,
+          "maxMs": 160.743875,
+          "clockSensitivity": {
+            "minCount": 2016,
+            "maxCount": 2016,
+            "minMeanMs": 4.156387655753968,
+            "maxMeanMs": 4.156387655753968
+          }
+        },
+        "ADMITTED.COMMIT": {
+          "count": 2016,
+          "sumMs": 3205.634151,
+          "meanMs": 1.5900963050595238,
+          "p95Ms": 3.444625,
+          "p99Ms": 6.08475,
+          "maxMs": 138.599416,
+          "clockSensitivity": {
+            "minCount": 2016,
+            "maxCount": 2016,
+            "minMeanMs": 1.5900963050595238,
+            "maxMeanMs": 1.5900963050595238
+          }
+        },
+        "INITIAL.CALL": {
+          "count": 2016,
+          "sumMs": 1289.23196,
+          "meanMs": 0.6394999801587302,
+          "p95Ms": 1.267667,
+          "p99Ms": 3.577834,
+          "maxMs": 15.128542,
+          "clockSensitivity": {
+            "minCount": 2016,
+            "maxCount": 2016,
+            "minMeanMs": 0.6394999801587301,
+            "maxMeanMs": 0.6394999801587301
+          }
+        },
+        "INITIAL.COMMIT": {
+          "count": 2016,
+          "sumMs": 116.189569,
+          "meanMs": 0.05763371478174603,
+          "p95Ms": 0.150583,
+          "p99Ms": 0.482,
+          "maxMs": 1.950583,
+          "clockSensitivity": {
+            "minCount": 2016,
+            "maxCount": 2016,
+            "minMeanMs": 0.05763371478174603,
+            "maxMeanMs": 0.05763371478174603
+          }
+        },
+        "RESULT.CALL": {
+          "count": 2015,
+          "sumMs": 7932.899961,
+          "meanMs": 3.9369230575682383,
+          "p95Ms": 7.542875,
+          "p99Ms": 16.062625,
+          "maxMs": 78.781625,
+          "clockSensitivity": {
+            "minCount": 2015,
+            "maxCount": 2015,
+            "minMeanMs": 3.9369230575682383,
+            "maxMeanMs": 3.9369230575682383
+          }
+        },
+        "RESULT.COMMIT": {
+          "count": 2015,
+          "sumMs": 2885.749148,
+          "meanMs": 1.4321335722084367,
+          "p95Ms": 3.154583,
+          "p99Ms": 5.999333,
+          "maxMs": 20.287125,
+          "clockSensitivity": {
+            "minCount": 2015,
+            "maxCount": 2015,
+            "minMeanMs": 1.4321335722084367,
+            "maxMeanMs": 1.4321335722084367
+          }
+        }
+      }
+    },
+    {
+      "acceptedThrough": 20000,
+      "windowMs": 11525.020339,
+      "elapsedMs": 24597.195134,
+      "perSecond": 867.677427532217,
+      "longestAcceptanceGapMs": 76.274042,
+      "mockLockWait": {
+        "count": 10000,
+        "sumMs": 2712.4995,
+        "meanMs": 0.27124995,
+        "p95Ms": 1.142875,
+        "p99Ms": 2.344667,
+        "maxMs": 80.572125
+      },
+      "receiptInsert": {
+        "count": 10000,
+        "sumMs": 1545.42535,
+        "meanMs": 0.154542535,
+        "p95Ms": 0.217209,
+        "p99Ms": 0.392625,
+        "maxMs": 75.403291
+      },
+      "receiptCheckpointSync": {
+        "count": 10000,
+        "sumMs": 5324.151529,
+        "meanMs": 0.5324151529,
+        "p95Ms": 0.852583,
+        "p99Ms": 1.937416,
+        "maxMs": 30.185417
+      },
+      "receiptWrite": {
+        "count": 10000,
+        "sumMs": 6869.576879,
+        "meanMs": 0.6869576879,
+        "p95Ms": 1.054583,
+        "p99Ms": 2.558,
+        "maxMs": 76.072332
+      },
+      "worker": {
+        "ADMITTED.CALL": {
+          "count": 2054,
+          "sumMs": 6182.183943,
+          "meanMs": 3.009826651898734,
+          "p95Ms": 4.84925,
+          "p99Ms": 7.659625,
+          "maxMs": 37.964666,
+          "clockSensitivity": {
+            "minCount": 2054,
+            "maxCount": 2054,
+            "minMeanMs": 3.009826651898734,
+            "maxMeanMs": 3.009826651898734
+          }
+        },
+        "ADMITTED.COMMIT": {
+          "count": 2054,
+          "sumMs": 2072.591967,
+          "meanMs": 1.0090515905550146,
+          "p95Ms": 1.856791,
+          "p99Ms": 3.110875,
+          "maxMs": 23.403792,
+          "clockSensitivity": {
+            "minCount": 2054,
+            "maxCount": 2054,
+            "minMeanMs": 1.0090515905550146,
+            "maxMeanMs": 1.0090515905550146
+          }
+        },
+        "INITIAL.CALL": {
+          "count": 2057,
+          "sumMs": 954.67617,
+          "meanMs": 0.4641109236752552,
+          "p95Ms": 0.72425,
+          "p99Ms": 1.346333,
+          "maxMs": 15.419125,
+          "clockSensitivity": {
+            "minCount": 2056,
+            "maxCount": 2057,
+            "minMeanMs": 0.46387111229946526,
+            "maxMeanMs": 0.4643366585603113
+          }
+        },
+        "INITIAL.COMMIT": {
+          "count": 2057,
+          "sumMs": 90.563581,
+          "meanMs": 0.04402702041808459,
+          "p95Ms": 0.079542,
+          "p99Ms": 0.2605,
+          "maxMs": 0.855833,
+          "clockSensitivity": {
+            "minCount": 2056,
+            "maxCount": 2057,
+            "minMeanMs": 0.044010673796791445,
+            "maxMeanMs": 0.0440484343385214
+          }
+        },
+        "RESULT.CALL": {
+          "count": 2054,
+          "sumMs": 5639.937668,
+          "meanMs": 2.745831386562804,
+          "p95Ms": 4.317542,
+          "p99Ms": 7.768583,
+          "maxMs": 101.187125,
+          "clockSensitivity": {
+            "minCount": 2053,
+            "maxCount": 2054,
+            "minMeanMs": 2.7444082283349562,
+            "maxMeanMs": 2.7471688592303947
+          }
+        },
+        "RESULT.COMMIT": {
+          "count": 2054,
+          "sumMs": 1979.180505,
+          "meanMs": 0.9635737609542356,
+          "p95Ms": 1.775458,
+          "p99Ms": 3.831625,
+          "maxMs": 12.364792,
+          "clockSensitivity": {
+            "minCount": 2053,
+            "maxCount": 2054,
+            "minMeanMs": 0.9631209250243428,
+            "maxMeanMs": 0.9640431100828056
+          }
+        }
+      }
+    },
+    {
+      "acceptedThrough": 30000,
+      "windowMs": 11398.324825,
+      "elapsedMs": 35995.519959,
+      "perSecond": 877.3219006767514,
+      "longestAcceptanceGapMs": 106.497625,
+      "mockLockWait": {
+        "count": 10000,
+        "sumMs": 2271.414895,
+        "meanMs": 0.2271414895,
+        "p95Ms": 1.051667,
+        "p99Ms": 2.088125,
+        "maxMs": 15.991917
+      },
+      "receiptInsert": {
+        "count": 10000,
+        "sumMs": 1555.382693,
+        "meanMs": 0.1555382693,
+        "p95Ms": 0.227917,
+        "p99Ms": 0.368042,
+        "maxMs": 10.109708
+      },
+      "receiptCheckpointSync": {
+        "count": 10000,
+        "sumMs": 4945.853929,
+        "meanMs": 0.4945853929,
+        "p95Ms": 0.795625,
+        "p99Ms": 1.470167,
+        "maxMs": 6.892791
+      },
+      "receiptWrite": {
+        "count": 10000,
+        "sumMs": 6501.236622,
+        "meanMs": 0.6501236622000001,
+        "p95Ms": 0.978749,
+        "p99Ms": 1.926791,
+        "maxMs": 10.528416
+      },
+      "worker": {
+        "ADMITTED.CALL": {
+          "count": 2066,
+          "sumMs": 5803.938144,
+          "meanMs": 2.8092633804453047,
+          "p95Ms": 4.052666,
+          "p99Ms": 7.813834,
+          "maxMs": 16.411625,
+          "clockSensitivity": {
+            "minCount": 2066,
+            "maxCount": 2066,
+            "minMeanMs": 2.809263380445305,
+            "maxMeanMs": 2.809263380445305
+          }
+        },
+        "ADMITTED.COMMIT": {
+          "count": 2066,
+          "sumMs": 1951.605651,
+          "meanMs": 0.9446300343659245,
+          "p95Ms": 1.661916,
+          "p99Ms": 3.297708,
+          "maxMs": 14.29925,
+          "clockSensitivity": {
+            "minCount": 2066,
+            "maxCount": 2066,
+            "minMeanMs": 0.9446300343659245,
+            "maxMeanMs": 0.9446300343659245
+          }
+        },
+        "INITIAL.CALL": {
+          "count": 2067,
+          "sumMs": 848.085043,
+          "meanMs": 0.4102975534591195,
+          "p95Ms": 0.561083,
+          "p99Ms": 1.055792,
+          "maxMs": 6.601625,
+          "clockSensitivity": {
+            "minCount": 2067,
+            "maxCount": 2069,
+            "minMeanMs": 0.409900939101015,
+            "maxMeanMs": 0.4107217590711176
+          }
+        },
+        "INITIAL.COMMIT": {
+          "count": 2067,
+          "sumMs": 79.299589,
+          "meanMs": 0.03836458103531688,
+          "p95Ms": 0.060542,
+          "p99Ms": 0.100375,
+          "maxMs": 1.548833,
+          "clockSensitivity": {
+            "minCount": 2067,
+            "maxCount": 2069,
+            "minMeanMs": 0.03832749589173514,
+            "maxMeanMs": 0.03839632994678278
+          }
+        },
+        "RESULT.CALL": {
+          "count": 2065,
+          "sumMs": 5201.267766,
+          "meanMs": 2.5187737365617435,
+          "p95Ms": 3.677459,
+          "p99Ms": 8.112667,
+          "maxMs": 16.265083,
+          "clockSensitivity": {
+            "minCount": 2065,
+            "maxCount": 2067,
+            "minMeanMs": 2.5163366066763424,
+            "maxMeanMs": 2.5214516217917677
+          }
+        },
+        "RESULT.COMMIT": {
+          "count": 2065,
+          "sumMs": 1853.397827,
+          "meanMs": 0.8975292140435835,
+          "p95Ms": 1.529709,
+          "p99Ms": 3.412125,
+          "maxMs": 12.712084,
+          "clockSensitivity": {
+            "minCount": 2065,
+            "maxCount": 2067,
+            "minMeanMs": 0.8966607774552492,
+            "maxMeanMs": 0.8984825636803874
+          }
+        }
+      }
+    },
+    {
+      "acceptedThrough": 40000,
+      "windowMs": 11622.259797,
+      "elapsedMs": 47617.779756,
+      "perSecond": 860.417868354763,
+      "longestAcceptanceGapMs": 76.099042,
+      "mockLockWait": {
+        "count": 10000,
+        "sumMs": 4089.405889,
+        "meanMs": 0.4089405889,
+        "p95Ms": 1.513375,
+        "p99Ms": 3.482833,
+        "maxMs": 88.903042
+      },
+      "receiptInsert": {
+        "count": 10000,
+        "sumMs": 1979.143471,
+        "meanMs": 0.1979143471,
+        "p95Ms": 0.32425,
+        "p99Ms": 0.627709,
+        "maxMs": 73.788917
+      },
+      "receiptCheckpointSync": {
+        "count": 10000,
+        "sumMs": 5753.315519,
+        "meanMs": 0.5753315519,
+        "p95Ms": 1.003375,
+        "p99Ms": 2.277583,
+        "maxMs": 35.634292
+      },
+      "receiptWrite": {
+        "count": 10000,
+        "sumMs": 7732.45899,
+        "meanMs": 0.773245899,
+        "p95Ms": 1.272875,
+        "p99Ms": 3.141042,
+        "maxMs": 74.434583
+      },
+      "worker": {
+        "ADMITTED.CALL": {
+          "count": 2043,
+          "sumMs": 6800.109031,
+          "meanMs": 3.3284919388154672,
+          "p95Ms": 5.718583,
+          "p99Ms": 11.379667,
+          "maxMs": 45.941833,
+          "clockSensitivity": {
+            "minCount": 2043,
+            "maxCount": 2043,
+            "minMeanMs": 3.3284919388154672,
+            "maxMeanMs": 3.3284919388154672
+          }
+        },
+        "ADMITTED.COMMIT": {
+          "count": 2043,
+          "sumMs": 2352.943841,
+          "meanMs": 1.151710152227117,
+          "p95Ms": 2.22225,
+          "p99Ms": 5.878583,
+          "maxMs": 19.203792,
+          "clockSensitivity": {
+            "minCount": 2043,
+            "maxCount": 2043,
+            "minMeanMs": 1.151710152227117,
+            "maxMeanMs": 1.151710152227117
+          }
+        },
+        "INITIAL.CALL": {
+          "count": 2045,
+          "sumMs": 975.597839,
+          "meanMs": 0.4770649579462103,
+          "p95Ms": 0.797292,
+          "p99Ms": 1.730667,
+          "maxMs": 9.977334,
+          "clockSensitivity": {
+            "minCount": 2044,
+            "maxCount": 2045,
+            "minMeanMs": 0.4768774073349633,
+            "maxMeanMs": 0.4772983556751468
+          }
+        },
+        "INITIAL.COMMIT": {
+          "count": 2045,
+          "sumMs": 93.457141,
+          "meanMs": 0.04570031344743276,
+          "p95Ms": 0.081209,
+          "p99Ms": 0.2045,
+          "maxMs": 5.408917,
+          "clockSensitivity": {
+            "minCount": 2044,
+            "maxCount": 2045,
+            "minMeanMs": 0.04568466552567237,
+            "maxMeanMs": 0.0457226717221135
+          }
+        },
+        "RESULT.CALL": {
+          "count": 2046,
+          "sumMs": 6049.932154,
+          "meanMs": 2.9569560869990226,
+          "p95Ms": 5.122625,
+          "p99Ms": 10.671375,
+          "maxMs": 39.267,
+          "clockSensitivity": {
+            "minCount": 2045,
+            "maxCount": 2047,
+            "minMeanMs": 2.954238147532975,
+            "maxMeanMs": 2.9593608533007334
+          }
+        },
+        "RESULT.COMMIT": {
+          "count": 2046,
+          "sumMs": 2222.372817,
+          "meanMs": 1.0862037228739003,
+          "p95Ms": 2.030458,
+          "p99Ms": 6.006709,
+          "maxMs": 27.802625,
+          "clockSensitivity": {
+            "minCount": 2045,
+            "maxCount": 2047,
+            "minMeanMs": 1.0851657425500734,
+            "maxMeanMs": 1.0869939608801955
+          }
+        }
+      }
+    },
+    {
+      "acceptedThrough": 50000,
+      "windowMs": 19902.967037,
+      "elapsedMs": 67520.746793,
+      "perSecond": 502.4376506985017,
+      "longestAcceptanceGapMs": 82.646084,
+      "mockLockWait": {
+        "count": 10000,
+        "sumMs": 25558.643127,
+        "meanMs": 2.5558643127,
+        "p95Ms": 11.189542,
+        "p99Ms": 21.239333,
+        "maxMs": 88.592666
+      },
+      "receiptInsert": {
+        "count": 10000,
+        "sumMs": 3651.144239,
+        "meanMs": 0.36511442390000004,
+        "p95Ms": 1.264083,
+        "p99Ms": 4.827625,
+        "maxMs": 76.403626
+      },
+      "receiptCheckpointSync": {
+        "count": 10000,
+        "sumMs": 13966.665694,
+        "meanMs": 1.3966665694,
+        "p95Ms": 4.142458,
+        "p99Ms": 5.847834,
+        "maxMs": 53.571834
+      },
+      "receiptWrite": {
+        "count": 10000,
+        "sumMs": 17617.809933,
+        "meanMs": 1.7617809933000002,
+        "p95Ms": 4.571666,
+        "p99Ms": 9.032791,
+        "maxMs": 76.943418
+      },
+      "worker": {
+        "ADMITTED.CALL": {
+          "count": 2012,
+          "sumMs": 10220.417209,
+          "meanMs": 5.079730223161033,
+          "p95Ms": 10.689542,
+          "p99Ms": 15.682041,
+          "maxMs": 61.958791,
+          "clockSensitivity": {
+            "minCount": 2012,
+            "maxCount": 2012,
+            "minMeanMs": 5.079730223161034,
+            "maxMeanMs": 5.079730223161034
+          }
+        },
+        "ADMITTED.COMMIT": {
+          "count": 2012,
+          "sumMs": 6112.535243,
+          "meanMs": 3.038039385188867,
+          "p95Ms": 8.539709,
+          "p99Ms": 11.934208,
+          "maxMs": 59.685041,
+          "clockSensitivity": {
+            "minCount": 2012,
+            "maxCount": 2012,
+            "minMeanMs": 3.038039385188867,
+            "maxMeanMs": 3.038039385188867
+          }
+        },
+        "INITIAL.CALL": {
+          "count": 2012,
+          "sumMs": 923.857614,
+          "meanMs": 0.45917376441351887,
+          "p95Ms": 0.723167,
+          "p99Ms": 1.407958,
+          "maxMs": 21.829417,
+          "clockSensitivity": {
+            "minCount": 2012,
+            "maxCount": 2012,
+            "minMeanMs": 0.45917376441351887,
+            "maxMeanMs": 0.45917376441351887
+          }
+        },
+        "INITIAL.COMMIT": {
+          "count": 2012,
+          "sumMs": 87.180157,
+          "meanMs": 0.043330097912524845,
+          "p95Ms": 0.069959,
+          "p99Ms": 0.1515,
+          "maxMs": 3.784,
+          "clockSensitivity": {
+            "minCount": 2012,
+            "maxCount": 2012,
+            "minMeanMs": 0.04333009791252485,
+            "maxMeanMs": 0.04333009791252485
+          }
+        },
+        "RESULT.CALL": {
+          "count": 2019,
+          "sumMs": 9473.781733,
+          "meanMs": 4.692313884596334,
+          "p95Ms": 10.178,
+          "p99Ms": 14.418084,
+          "maxMs": 61.777625,
+          "clockSensitivity": {
+            "minCount": 2018,
+            "maxCount": 2019,
+            "minMeanMs": 4.691342715205547,
+            "maxMeanMs": 4.694639114469772
+          }
+        },
+        "RESULT.COMMIT": {
+          "count": 2019,
+          "sumMs": 5920.001846,
+          "meanMs": 2.932145540366518,
+          "p95Ms": 8.38375,
+          "p99Ms": 11.379791,
+          "maxMs": 59.741125,
+          "clockSensitivity": {
+            "minCount": 2018,
+            "maxCount": 2019,
+            "minMeanMs": 2.931883116889549,
+            "maxMeanMs": 2.93359853617443
+          }
+        }
+      }
+    },
+    {
+      "acceptedThrough": 60000,
+      "windowMs": 24400.996595,
+      "elapsedMs": 91921.743388,
+      "perSecond": 409.8193268896688,
+      "longestAcceptanceGapMs": 107.757833,
+      "mockLockWait": {
+        "count": 10000,
+        "sumMs": 36171.072859,
+        "meanMs": 3.6171072859,
+        "p95Ms": 13.157625,
+        "p99Ms": 21.27175,
+        "maxMs": 115.541917
+      },
+      "receiptInsert": {
+        "count": 10000,
+        "sumMs": 4317.771622,
+        "meanMs": 0.4317771622,
+        "p95Ms": 1.358417,
+        "p99Ms": 6.078042,
+        "maxMs": 77.230166
+      },
+      "receiptCheckpointSync": {
+        "count": 10000,
+        "sumMs": 18063.790522,
+        "meanMs": 1.8063790521999998,
+        "p95Ms": 4.32525,
+        "p99Ms": 6.656125,
+        "maxMs": 107.653292
+      },
+      "receiptWrite": {
+        "count": 10000,
+        "sumMs": 22381.562144,
+        "meanMs": 2.2381562144,
+        "p95Ms": 5.559375,
+        "p99Ms": 10.159,
+        "maxMs": 107.804334
+      },
+      "worker": {
+        "ADMITTED.CALL": {
+          "count": 2000,
+          "sumMs": 11898.548994,
+          "meanMs": 5.949274497,
+          "p95Ms": 11.50425,
+          "p99Ms": 17.5475,
+          "maxMs": 27.686625,
+          "clockSensitivity": {
+            "minCount": 2000,
+            "maxCount": 2000,
+            "minMeanMs": 5.949274497,
+            "maxMeanMs": 5.949274497
+          }
+        },
+        "ADMITTED.COMMIT": {
+          "count": 2000,
+          "sumMs": 7687.359003,
+          "meanMs": 3.8436795014999996,
+          "p95Ms": 9.143584,
+          "p99Ms": 12.981584,
+          "maxMs": 23.845125,
+          "clockSensitivity": {
+            "minCount": 2000,
+            "maxCount": 2000,
+            "minMeanMs": 3.8436795015,
+            "maxMeanMs": 3.8436795015
+          }
+        },
+        "INITIAL.CALL": {
+          "count": 2000,
+          "sumMs": 947.606751,
+          "meanMs": 0.4738033755,
+          "p95Ms": 0.743833,
+          "p99Ms": 1.42075,
+          "maxMs": 5.065917,
+          "clockSensitivity": {
+            "minCount": 2000,
+            "maxCount": 2000,
+            "minMeanMs": 0.4738033755,
+            "maxMeanMs": 0.4738033755
+          }
+        },
+        "INITIAL.COMMIT": {
+          "count": 2000,
+          "sumMs": 78.092331,
+          "meanMs": 0.0390461655,
+          "p95Ms": 0.065458,
+          "p99Ms": 0.130875,
+          "maxMs": 0.941917,
+          "clockSensitivity": {
+            "minCount": 2000,
+            "maxCount": 2000,
+            "minMeanMs": 0.0390461655,
+            "maxMeanMs": 0.0390461655
+          }
+        },
+        "RESULT.CALL": {
+          "count": 2013,
+          "sumMs": 11155.114238,
+          "meanMs": 5.541537127670144,
+          "p95Ms": 11.226084,
+          "p99Ms": 15.104416,
+          "maxMs": 39.637167,
+          "clockSensitivity": {
+            "minCount": 2013,
+            "maxCount": 2013,
+            "minMeanMs": 5.541537127670144,
+            "maxMeanMs": 5.541537127670144
+          }
+        },
+        "RESULT.COMMIT": {
+          "count": 2013,
+          "sumMs": 7429.807222,
+          "meanMs": 3.6909126785891706,
+          "p95Ms": 9.055916,
+          "p99Ms": 11.709875,
+          "maxMs": 18.775458,
+          "clockSensitivity": {
+            "minCount": 2013,
+            "maxCount": 2013,
+            "minMeanMs": 3.6909126785891706,
+            "maxMeanMs": 3.6909126785891706
+          }
+        }
+      }
+    },
+    {
+      "acceptedThrough": 70000,
+      "windowMs": 26270.566373,
+      "elapsedMs": 118192.309761,
+      "perSecond": 380.6541457087755,
+      "longestAcceptanceGapMs": 83.608125,
+      "mockLockWait": {
+        "count": 10000,
+        "sumMs": 40642.53567,
+        "meanMs": 4.064253567,
+        "p95Ms": 14.824208,
+        "p99Ms": 22.070291,
+        "maxMs": 112.585625
+      },
+      "receiptInsert": {
+        "count": 10000,
+        "sumMs": 3971.919276,
+        "meanMs": 0.3971919276,
+        "p95Ms": 1.294333,
+        "p99Ms": 4.042208,
+        "maxMs": 71.907167
+      },
+      "receiptCheckpointSync": {
+        "count": 10000,
+        "sumMs": 19774.437012,
+        "meanMs": 1.9774437012,
+        "p95Ms": 5.17075,
+        "p99Ms": 7.022208,
+        "maxMs": 83.3995
+      },
+      "receiptWrite": {
+        "count": 10000,
+        "sumMs": 23746.356288,
+        "meanMs": 2.3746356288,
+        "p95Ms": 5.751667,
+        "p99Ms": 9.112876,
+        "maxMs": 83.542375
+      },
+      "worker": {
+        "ADMITTED.CALL": {
+          "count": 2000,
+          "sumMs": 12448.799606,
+          "meanMs": 6.224399803,
+          "p95Ms": 12.463583,
+          "p99Ms": 17.66425,
+          "maxMs": 34.042209,
+          "clockSensitivity": {
+            "minCount": 2000,
+            "maxCount": 2000,
+            "minMeanMs": 6.224399803,
+            "maxMeanMs": 6.224399803
+          }
+        },
+        "ADMITTED.COMMIT": {
+          "count": 2000,
+          "sumMs": 8134.362625,
+          "meanMs": 4.0671813125,
+          "p95Ms": 9.922625,
+          "p99Ms": 13.781167,
+          "maxMs": 26.42825,
+          "clockSensitivity": {
+            "minCount": 2000,
+            "maxCount": 2000,
+            "minMeanMs": 4.0671813125,
+            "maxMeanMs": 4.0671813125
+          }
+        },
+        "INITIAL.CALL": {
+          "count": 2000,
+          "sumMs": 946.024225,
+          "meanMs": 0.4730121125,
+          "p95Ms": 0.701667,
+          "p99Ms": 1.512667,
+          "maxMs": 19.212833,
+          "clockSensitivity": {
+            "minCount": 2000,
+            "maxCount": 2000,
+            "minMeanMs": 0.4730121125,
+            "maxMeanMs": 0.4730121125
+          }
+        },
+        "INITIAL.COMMIT": {
+          "count": 2000,
+          "sumMs": 80.028417,
+          "meanMs": 0.0400142085,
+          "p95Ms": 0.060666,
+          "p99Ms": 0.130084,
+          "maxMs": 4.444584,
+          "clockSensitivity": {
+            "minCount": 2000,
+            "maxCount": 2000,
+            "minMeanMs": 0.0400142085,
+            "maxMeanMs": 0.0400142085
+          }
+        },
+        "RESULT.CALL": {
+          "count": 2007,
+          "sumMs": 11864.514096,
+          "meanMs": 5.911566565022422,
+          "p95Ms": 12.11825,
+          "p99Ms": 17.920251,
+          "maxMs": 68.397959,
+          "clockSensitivity": {
+            "minCount": 2007,
+            "maxCount": 2007,
+            "minMeanMs": 5.911566565022421,
+            "maxMeanMs": 5.911566565022421
+          }
+        },
+        "RESULT.COMMIT": {
+          "count": 2007,
+          "sumMs": 8219.622464,
+          "meanMs": 4.095477062282013,
+          "p95Ms": 10.08775,
+          "p99Ms": 13.718458,
+          "maxMs": 66.95425,
+          "clockSensitivity": {
+            "minCount": 2007,
+            "maxCount": 2007,
+            "minMeanMs": 4.095477062282013,
+            "maxMeanMs": 4.095477062282013
+          }
+        }
+      }
+    },
+    {
+      "acceptedThrough": 80000,
+      "windowMs": 21060.182912,
+      "elapsedMs": 139252.492673,
+      "perSecond": 474.8296841383103,
+      "longestAcceptanceGapMs": 98.44725,
+      "mockLockWait": {
+        "count": 10000,
+        "sumMs": 30479.815244,
+        "meanMs": 3.0479815244,
+        "p95Ms": 14.277,
+        "p99Ms": 23.268209,
+        "maxMs": 138.800666
+      },
+      "receiptInsert": {
+        "count": 10000,
+        "sumMs": 3924.697356,
+        "meanMs": 0.39246973560000004,
+        "p95Ms": 1.302416,
+        "p99Ms": 3.868042,
+        "maxMs": 81.772
+      },
+      "receiptCheckpointSync": {
+        "count": 10000,
+        "sumMs": 13651.191594,
+        "meanMs": 1.3651191594,
+        "p95Ms": 4.328917,
+        "p99Ms": 6.464375,
+        "maxMs": 51.93725
+      },
+      "receiptWrite": {
+        "count": 10000,
+        "sumMs": 17575.88895,
+        "meanMs": 1.757588895,
+        "p95Ms": 5.237542,
+        "p99Ms": 8.819083,
+        "maxMs": 98.004625
+      },
+      "worker": {
+        "ADMITTED.CALL": {
+          "count": 2000,
+          "sumMs": 9817.244376,
+          "meanMs": 4.908622188000001,
+          "p95Ms": 10.658208,
+          "p99Ms": 16.357083,
+          "maxMs": 44.899917,
+          "clockSensitivity": {
+            "minCount": 2000,
+            "maxCount": 2000,
+            "minMeanMs": 4.908622188,
+            "maxMeanMs": 4.908622188
+          }
+        },
+        "ADMITTED.COMMIT": {
+          "count": 2000,
+          "sumMs": 5829.684263,
+          "meanMs": 2.9148421315,
+          "p95Ms": 8.573625,
+          "p99Ms": 12.298791,
+          "maxMs": 33.709458,
+          "clockSensitivity": {
+            "minCount": 2000,
+            "maxCount": 2000,
+            "minMeanMs": 2.9148421315,
+            "maxMeanMs": 2.9148421315
+          }
+        },
+        "INITIAL.CALL": {
+          "count": 2000,
+          "sumMs": 906.644743,
+          "meanMs": 0.4533223715,
+          "p95Ms": 0.620709,
+          "p99Ms": 0.947333,
+          "maxMs": 38.095542,
+          "clockSensitivity": {
+            "minCount": 2000,
+            "maxCount": 2000,
+            "minMeanMs": 0.4533223715,
+            "maxMeanMs": 0.4533223715
+          }
+        },
+        "INITIAL.COMMIT": {
+          "count": 2000,
+          "sumMs": 76.624891,
+          "meanMs": 0.0383124455,
+          "p95Ms": 0.060417,
+          "p99Ms": 0.103292,
+          "maxMs": 1.749166,
+          "clockSensitivity": {
+            "minCount": 2000,
+            "maxCount": 2000,
+            "minMeanMs": 0.0383124455,
+            "maxMeanMs": 0.0383124455
+          }
+        },
+        "RESULT.CALL": {
+          "count": 2014,
+          "sumMs": 9548.687611,
+          "meanMs": 4.7411557154915585,
+          "p95Ms": 10.332291,
+          "p99Ms": 17.099125,
+          "maxMs": 135.02175,
+          "clockSensitivity": {
+            "minCount": 2014,
+            "maxCount": 2014,
+            "minMeanMs": 4.741155715491559,
+            "maxMeanMs": 4.741155715491559
+          }
+        },
+        "RESULT.COMMIT": {
+          "count": 2014,
+          "sumMs": 5962.339208,
+          "meanMs": 2.960446478649454,
+          "p95Ms": 8.672958,
+          "p99Ms": 13.774833,
+          "maxMs": 49.66675,
+          "clockSensitivity": {
+            "minCount": 2014,
+            "maxCount": 2014,
+            "minMeanMs": 2.960446478649454,
+            "maxMeanMs": 2.960446478649454
+          }
+        }
+      }
+    },
+    {
+      "acceptedThrough": 90000,
+      "windowMs": 29512.639417,
+      "elapsedMs": 168765.13209,
+      "perSecond": 338.83787412927074,
+      "longestAcceptanceGapMs": 114.913083,
+      "mockLockWait": {
+        "count": 10000,
+        "sumMs": 50548.067375,
+        "meanMs": 5.0548067375,
+        "p95Ms": 18.595583,
+        "p99Ms": 28.294375,
+        "maxMs": 113.554
+      },
+      "receiptInsert": {
+        "count": 10000,
+        "sumMs": 4759.581144,
+        "meanMs": 0.47595811439999997,
+        "p95Ms": 1.587791,
+        "p99Ms": 5.208042,
+        "maxMs": 73.741167
+      },
+      "receiptCheckpointSync": {
+        "count": 10000,
+        "sumMs": 19489.304783,
+        "meanMs": 1.9489304782999999,
+        "p95Ms": 4.982084,
+        "p99Ms": 7.094042,
+        "maxMs": 113.47325
+      },
+      "receiptWrite": {
+        "count": 10000,
+        "sumMs": 24248.885927,
+        "meanMs": 2.4248885927,
+        "p95Ms": 5.960625,
+        "p99Ms": 10.003083,
+        "maxMs": 113.617833
+      },
+      "worker": {
+        "ADMITTED.CALL": {
+          "count": 1998,
+          "sumMs": 12227.221436,
+          "meanMs": 6.119730448448449,
+          "p95Ms": 11.628959,
+          "p99Ms": 17.759125,
+          "maxMs": 120.092125,
+          "clockSensitivity": {
+            "minCount": 1998,
+            "maxCount": 1998,
+            "minMeanMs": 6.119730448448449,
+            "maxMeanMs": 6.119730448448449
+          }
+        },
+        "ADMITTED.COMMIT": {
+          "count": 1998,
+          "sumMs": 7844.295071,
+          "meanMs": 3.926073609109109,
+          "p95Ms": 9.201333,
+          "p99Ms": 13.533959,
+          "maxMs": 118.136208,
+          "clockSensitivity": {
+            "minCount": 1998,
+            "maxCount": 1998,
+            "minMeanMs": 3.926073609109109,
+            "maxMeanMs": 3.926073609109109
+          }
+        },
+        "INITIAL.CALL": {
+          "count": 2000,
+          "sumMs": 1023.235248,
+          "meanMs": 0.511617624,
+          "p95Ms": 0.81475,
+          "p99Ms": 1.972542,
+          "maxMs": 30.519,
+          "clockSensitivity": {
+            "minCount": 1998,
+            "maxCount": 2001,
+            "minMeanMs": 0.5109629340329835,
+            "maxMeanMs": 0.5123069724724725
+          }
+        },
+        "INITIAL.COMMIT": {
+          "count": 2000,
+          "sumMs": 82.04045,
+          "meanMs": 0.041020225,
+          "p95Ms": 0.069125,
+          "p99Ms": 0.1865,
+          "maxMs": 1.0435,
+          "clockSensitivity": {
+            "minCount": 1998,
+            "maxCount": 2001,
+            "minMeanMs": 0.040970073463268364,
+            "maxMeanMs": 0.04107598848848849
+          }
+        },
+        "RESULT.CALL": {
+          "count": 2038,
+          "sumMs": 11938.448884,
+          "meanMs": 5.8579238881256135,
+          "p95Ms": 11.489667,
+          "p99Ms": 18.548541,
+          "maxMs": 86.575333,
+          "clockSensitivity": {
+            "minCount": 2037,
+            "maxCount": 2039,
+            "minMeanMs": 5.853806302599313,
+            "maxMeanMs": 5.862562760432008
+          }
+        },
+        "RESULT.COMMIT": {
+          "count": 2038,
+          "sumMs": 8072.557718,
+          "meanMs": 3.961019488714426,
+          "p95Ms": 9.084667,
+          "p99Ms": 13.251375,
+          "maxMs": 84.580417,
+          "clockSensitivity": {
+            "minCount": 2037,
+            "maxCount": 2039,
+            "minMeanMs": 3.958612437469348,
+            "maxMeanMs": 3.963888239077074
+          }
+        }
+      }
+    },
+    {
+      "acceptedThrough": 100000,
+      "windowMs": 32430.390168,
+      "elapsedMs": 201195.522258,
+      "perSecond": 308.3527502505131,
+      "longestAcceptanceGapMs": 1298.165918,
+      "mockLockWait": {
+        "count": 10000,
+        "sumMs": 45118.850369,
+        "meanMs": 4.5118850369,
+        "p95Ms": 17.28175,
+        "p99Ms": 36.458917,
+        "maxMs": 775.933084
+      },
+      "receiptInsert": {
+        "count": 10000,
+        "sumMs": 6965.357767,
+        "meanMs": 0.6965357767,
+        "p95Ms": 1.531833,
+        "p99Ms": 5.30375,
+        "maxMs": 571.257084
+      },
+      "receiptCheckpointSync": {
+        "count": 10000,
+        "sumMs": 18307.609994,
+        "meanMs": 1.8307609993999998,
+        "p95Ms": 5.475042,
+        "p99Ms": 9.353,
+        "maxMs": 616.116292
+      },
+      "receiptWrite": {
+        "count": 10000,
+        "sumMs": 25272.967761,
+        "meanMs": 2.5272967761,
+        "p95Ms": 6.408375,
+        "p99Ms": 13.438792,
+        "maxMs": 1026.52825
+      },
+      "worker": {
+        "ADMITTED.CALL": {
+          "count": 2001,
+          "sumMs": 14515.342493,
+          "meanMs": 7.2540442243878065,
+          "p95Ms": 14.438208,
+          "p99Ms": 29.675667,
+          "maxMs": 731.369875,
+          "clockSensitivity": {
+            "minCount": 2001,
+            "maxCount": 2001,
+            "minMeanMs": 7.2540442243878065,
+            "maxMeanMs": 7.2540442243878065
+          }
+        },
+        "ADMITTED.COMMIT": {
+          "count": 2001,
+          "sumMs": 9050.928911,
+          "meanMs": 4.523202854072964,
+          "p95Ms": 10.840875,
+          "p99Ms": 20.912125,
+          "maxMs": 729.513126,
+          "clockSensitivity": {
+            "minCount": 2001,
+            "maxCount": 2001,
+            "minMeanMs": 4.523202854072964,
+            "maxMeanMs": 4.523202854072964
+          }
+        },
+        "INITIAL.CALL": {
+          "count": 1999,
+          "sumMs": 1277.775157,
+          "meanMs": 0.6392071820910455,
+          "p95Ms": 1.170834,
+          "p99Ms": 2.218042,
+          "maxMs": 116.545208,
+          "clockSensitivity": {
+            "minCount": 1998,
+            "maxCount": 2001,
+            "minMeanMs": 0.6383913413293353,
+            "maxMeanMs": 0.6399267137137137
+          }
+        },
+        "INITIAL.COMMIT": {
+          "count": 1999,
+          "sumMs": 103.555439,
+          "meanMs": 0.05180362131065533,
+          "p95Ms": 0.109334,
+          "p99Ms": 0.23275,
+          "maxMs": 7.946167,
+          "clockSensitivity": {
+            "minCount": 1998,
+            "maxCount": 2001,
+            "minMeanMs": 0.051737163418290856,
+            "maxMeanMs": 0.051859245245245246
+          }
+        },
+        "RESULT.CALL": {
+          "count": 2078,
+          "sumMs": 21335.121245,
+          "meanMs": 10.267142081328199,
+          "p95Ms": 17.988917,
+          "p99Ms": 114.44175,
+          "maxMs": 853.812334,
+          "clockSensitivity": {
+            "minCount": 2077,
+            "maxCount": 2079,
+            "minMeanMs": 10.260476087542088,
+            "maxMeanMs": 10.273307211362543
+          }
+        },
+        "RESULT.COMMIT": {
+          "count": 2078,
+          "sumMs": 16236.679897,
+          "meanMs": 7.813609190086622,
+          "p95Ms": 13.459708,
+          "p99Ms": 96.568917,
+          "maxMs": 850.758125,
+          "clockSensitivity": {
+            "minCount": 2077,
+            "maxCount": 2079,
+            "minMeanMs": 7.8089452967772965,
+            "maxMeanMs": 7.817827084737602
+          }
+        }
+      }
+    }
+  ],
+  "workerBeforeSchedule": {},
+  "workerAfterLastAcceptance": {
+    "ADMITTED.CALL": {
+      "count": 1,
+      "sumMs": 1.457625,
+      "meanMs": 1.457625,
+      "p95Ms": 1.457625,
+      "p99Ms": 1.457625,
+      "maxMs": 1.457625,
+      "clockSensitivity": {
+        "minCount": 1,
+        "maxCount": 1,
+        "minMeanMs": 1.457625,
+        "maxMeanMs": 1.457625
+      }
+    },
+    "ADMITTED.COMMIT": {
+      "count": 1,
+      "sumMs": 0.661875,
+      "meanMs": 0.661875,
+      "p95Ms": 0.661875,
+      "p99Ms": 0.661875,
+      "maxMs": 0.661875,
+      "clockSensitivity": {
+        "minCount": 1,
+        "maxCount": 1,
+        "minMeanMs": 0.661875,
+        "maxMeanMs": 0.661875
+      }
+    },
+    "INITIAL.CALL": {
+      "count": 1,
+      "sumMs": 0.943292,
+      "meanMs": 0.943292,
+      "p95Ms": 0.943292,
+      "p99Ms": 0.943292,
+      "maxMs": 0.943292,
+      "clockSensitivity": {
+        "minCount": 1,
+        "maxCount": 1,
+        "minMeanMs": 0.943292,
+        "maxMeanMs": 0.943292
+      }
+    },
+    "INITIAL.COMMIT": {
+      "count": 1,
+      "sumMs": 0.048375,
+      "meanMs": 0.048375,
+      "p95Ms": 0.048375,
+      "p99Ms": 0.048375,
+      "maxMs": 0.048375,
+      "clockSensitivity": {
+        "minCount": 1,
+        "maxCount": 1,
+        "minMeanMs": 0.048375,
+        "maxMeanMs": 0.048375
+      }
+    },
+    "RESULT.CALL": {
+      "count": 2,
+      "sumMs": 5.512125,
+      "meanMs": 2.7560625,
+      "p95Ms": 2.940333,
+      "p99Ms": 2.940333,
+      "maxMs": 2.940333,
+      "clockSensitivity": {
+        "minCount": 2,
+        "maxCount": 2,
+        "minMeanMs": 2.7560625,
+        "maxMeanMs": 2.7560625
+      }
+    },
+    "RESULT.COMMIT": {
+      "count": 2,
+      "sumMs": 3.169416,
+      "meanMs": 1.584708,
+      "p95Ms": 2.295458,
+      "p99Ms": 2.295458,
+      "maxMs": 2.295458,
+      "clockSensitivity": {
+        "minCount": 2,
+        "maxCount": 2,
+        "minMeanMs": 1.584708,
+        "maxMeanMs": 1.584708
+      }
+    }
+  }
+}

@@ -1,0 +1,102 @@
+--- a/src/mockServer/java/dev/jinhyeon/notificationmock/MockPushEndpoint.java
++++ b/src/mockServer/java/dev/jinhyeon/notificationmock/MockPushEndpoint.java
+@@ -1,5 +1,6 @@
+ package dev.jinhyeon.notificationmock;
+
++import dev.jinhyeon.notificationlab.experiments.CampaignReceiptSegments;
+ import dev.jinhyeon.notificationlab.experiments.WarmHttpTimings;
+ import static dev.jinhyeon.notificationlab.experiments.WarmHttpTimings.Stage.*;
+ import com.fasterxml.jackson.databind.ObjectMapper;
+@@ -65,6 +66,7 @@
+             return error(400, "MOCK_INVALID_REQUEST");
+         }
+         if (payload == null || !validator.validate(payload).isEmpty()) return error(400, "MOCK_INVALID_REQUEST");
++        if (CampaignReceiptSegments.ENABLED) CampaignReceiptSegments.begin(payload.title(), payload.recipientId());
+         WarmHttpTimings.begin(payload.title());
+         var keys = request.getHeaders("Idempotency-Key");
+         UUID key = null;
+@@ -96,6 +98,7 @@
+     private Reply begin(UUID key, byte[] fingerprint) {
+         long requested = System.nanoTime();
+         synchronized (this) {
++            if (CampaignReceiptSegments.ENABLED) CampaignReceiptSegments.lockAcquired(requested);
+             WarmHttpTimings.elapsed(SERVER_LOCK_WAIT, requested);
+             long entered = System.nanoTime();
+             try { return beginLocked(key, fingerprint); }
+--- a/src/mockServer/java/dev/jinhyeon/notificationmock/MockAcceptanceStore.java
++++ b/src/mockServer/java/dev/jinhyeon/notificationmock/MockAcceptanceStore.java
+@@ -1,5 +1,6 @@
+ package dev.jinhyeon.notificationmock;
+
++import dev.jinhyeon.notificationlab.experiments.CampaignReceiptSegments;
+ import dev.jinhyeon.notificationlab.experiments.WarmHttpTimings;
+ import static dev.jinhyeon.notificationlab.experiments.WarmHttpTimings.Stage.*;
+ import jakarta.annotation.PreDestroy;
+@@ -72,12 +73,14 @@
+             insert.setObject(3, providerId);
+             insert.executeUpdate();
+         }
++        if (CampaignReceiptSegments.ENABLED) CampaignReceiptSegments.inserted(insertStart);
+         WarmHttpTimings.elapsed(SERVER_INSERT, insertStart);
+         if (persistent) {
+             long syncStart = System.nanoTime();
+             try (var sync = connection.createStatement()) {
+                 sync.execute("CHECKPOINT SYNC");
+             }
++            if (CampaignReceiptSegments.ENABLED) CampaignReceiptSegments.synced(syncStart);
+             WarmHttpTimings.elapsed(SERVER_CHECKPOINT, syncStart);
+         }
+         count++;
+--- a/scripts/experiments/WorkerWindowTrace.java
++++ b/scripts/experiments/WorkerWindowTrace.java
+@@ -74,6 +74,7 @@
+     public static void jdbc(String phaseName, String partName, long start, long end, boolean failed, int resultSqlKind) {
+         var trace = active;
+         if (trace == null) return;
++        if (CampaignReceiptSegments.ENABLED && !partName.equals("COMMIT") && !partName.equals("STORE_CALL")) return;
+         Phase phase = switch (phaseName) {
+             case "WORKER_INITIAL" -> Phase.INITIAL;
+             case "WORKER_ADMITTED" -> Phase.ADMITTED;
+--- a/scripts/experiments/CampaignWorkerProcesses.java
++++ b/scripts/experiments/CampaignWorkerProcesses.java
+@@ -1,5 +1,6 @@
+ package dev.jinhyeon.notificationlab.campaign.batch;
+
++import dev.jinhyeon.notificationlab.experiments.CampaignReceiptSegments;
+ import dev.jinhyeon.notificationlab.experiments.WorkerWindowTrace;
+ import com.fasterxml.jackson.databind.JsonNode;
+ import com.fasterxml.jackson.databind.ObjectMapper;
+@@ -161,7 +162,7 @@
+                     case "count" -> channel.reply(count.get());
+                     case "snapshot" -> {
+                         var state = snapshot.get();
+-                        if (!Boolean.getBoolean("campaign.delivery.precheck100k")) {
++                        if (CampaignReceiptSegments.ENABLED || !Boolean.getBoolean("campaign.delivery.precheck100k")) {
+                             WorkerWindowTrace.checkpoint(Path.of(System.getenv("LAB_WORKER_WINDOW_DIR")), name);
+                         }
+                         channel.reply(state);
+--- a/scripts/experiments/IsolatedCampaignMock.java
++++ b/scripts/experiments/IsolatedCampaignMock.java
+@@ -2,6 +2,7 @@
+
+ import com.fasterxml.jackson.databind.ObjectMapper;
+ import dev.jinhyeon.notificationexperiment.DelayedCampaignResponse;
++import dev.jinhyeon.notificationlab.experiments.CampaignReceiptSegments;
+ import dev.jinhyeon.notificationlab.experiments.WarmHttpTimings;
+ import dev.jinhyeon.notificationmock.MockPushEndpoint;
+ import dev.jinhyeon.notificationmock.MockServerApplication;
+@@ -147,10 +148,14 @@
+                 throw new IOException("Campaign already started");
+             }
+             var window = new CampaignCpuWindow(groups);
++            if (CampaignReceiptSegments.ENABLED) CampaignReceiptSegments.arm(targets);
+             post("armed", topology);
+             while (Instant.now().isBefore(scheduled)) Thread.sleep(5);
+             audit.startCpuWindow(window);
+             if (!receivedControl("checkpoint", Duration.ofMinutes(8), audit, endpoint, campaignId)) return;
++            if (CampaignReceiptSegments.ENABLED) {
++                CampaignReceiptSegments.export(CONTROL.resolve("receipt-segments.bin"), audit.campaignAcceptanceTimes());
++            }
+             var receipts = Map.<String, String>of();
+             if (Boolean.getBoolean("campaign.delivery.precheck100k")) {
+                 UnforcedCampaignEvidence.exportReceipts(endpoint, CONTROL.resolve("receipts.tsv"));
