@@ -37,6 +37,7 @@ from pathlib import Path
 IMAGES = {"mysql": "mysql:8.4.8", "kafka": "apache/kafka:4.0.2",
           "redis": "redis:7.4.11-alpine", "app": "eclipse-temurin:21-jre"}
 MEMORY_PROFILE_FLAG = "-Dcampaign.delivery.mockMemoryProfile=true"
+COORDINATOR_MIB_BY_MOCK_MIB = {256: 896, 384: 768, 768: 768}
 FLAGS = [
     "-Xms128m", "-Xmx768m", "-XX:ActiveProcessorCount=4",
     "-Djunit.jupiter.execution.timeout.test.method.default=10m",
@@ -211,8 +212,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         wait_ready(names["mysql"], "sh", "-ec", 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u notification_test notification_lab -Nse "SELECT 1"')
         wait_ready(names["kafka"], "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9094", "--list")
         wait_ready(names["redis"], "redis-cli", "PING")
-        # The coordinator, Mock and two 448 MiB workers together retain the original 2 GiB.
-        app_memory = f"{2048 - 2 * 448 - isolated_mock_memory_mib}m" if isolated_roles else "2g"
+        # The 768 MiB Mock adds RAM to the 384 MiB layout without taking RAM from the coordinator.
+        app_memory = f"{COORDINATOR_MIB_BY_MOCK_MIB[isolated_mock_memory_mib]}m" if isolated_roles else "2g"
         app_options = ["--memory=" + app_memory, "--workdir=/lab", "-e", "MYSQL_PASSWORD", "-e", "MYSQL_ROOT_PASSWORD",
                        "-e", "CAMPAIGN_EXPERIMENT_FIXED_ID"]
         db_cgroups = []
@@ -227,6 +228,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
             for role in peers:
                 if role == "mock":
                     options = [f"--memory={isolated_mock_memory_mib}m", "-e", "CAMPAIGN_EXPERIMENT_FIXED_ID", *db_cgroups]
+                    if isolated_mock_memory_mib == 768:
+                        options.append("--memory-swap=1152m")  # Same 384 MiB swap allowance as the 384 MiB control.
                     command = ["java", "-Xms64m", "-Xmx128m", "-XX:ActiveProcessorCount=4", *forwarded, *shared,
                                "dev.jinhyeon.notificationlab.campaign.batch.IsolatedCampaignMock"]
                 else:
@@ -239,6 +242,13 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
                 docker("start", peer, stdout=subprocess.DEVNULL)
                 group = output("exec", peer, "cat", "/proc/self/cgroup")
                 app_options.extend(["-e", "LAB_CGROUP_" + role.upper().replace("-", "_") + "=" + group])
+                if role == "mock" and precheck_100k and measure_mock_memory:
+                    cgroup = "/sys/fs/cgroup" + group.removeprefix("0::")
+                    limits = output("exec", peer, "sh", "-c",
+                                    'cat "$1/memory.max" && { cat "$1/memory.swap.max" 2>/dev/null || echo unavailable; }',
+                                    "read-mock-limits", cgroup).splitlines()
+                    memory_max, swap_max = limits
+                    write_json(case / "mock-memory-limits.json", {"memory.max": memory_max, "memory.swap.max": swap_max})
         if mock_memory_boundaries_only:
             # The Mock reads both boundaries. The coordinator owns the optional sampling thread.
             flags.remove(MEMORY_PROFILE_FLAG)
@@ -347,8 +357,8 @@ def main():
                         help="Save campaign HTTP durations and app/MySQL CPU counters during unforced-retry")
     parser.add_argument("--isolated-roles", action="store_true",
                         help="Place the Mock and both campaign worker JVMs in separate cgroups on the same four CPUs")
-    parser.add_argument("--isolated-mock-memory-mib", type=int, choices=(256, 384),
-                        help="Allocate this share of the existing 2 GiB to the isolated Mock (default: 256)")
+    parser.add_argument("--isolated-mock-memory-mib", type=int, choices=tuple(COORDINATOR_MIB_BY_MOCK_MIB),
+                        help="Mock RAM cap in MiB (default 256). At 384 and 768 the coordinator stays at 768 MiB")
     memory = parser.add_mutually_exclusive_group()
     memory.add_argument("--mock-memory-profile", action="store_true",
                         help="Sample the isolated Mock cgroup and bracket the drain with JVM memory readings")

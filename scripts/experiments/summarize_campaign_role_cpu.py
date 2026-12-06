@@ -17,8 +17,10 @@ MIB = 1024**2
 MEMORY = {"app": 896, "mock": 256, "campaign-a": 448, "campaign-b": 448, "mysql": 2048}
 
 
-def validate_topology(settings, worker_pids, coordinator_pid, exits, mock_mib=256):
-    allocation = {**MEMORY, "mock": mock_mib, "app": MEMORY["app"] + MEMORY["mock"] - mock_mib}
+def validate_topology(settings, worker_pids, coordinator_pid, exits, mock_mib=256, *, coordinator_mib=None):
+    if coordinator_mib is None:
+        coordinator_mib = MEMORY["app"] + MEMORY["mock"] - mock_mib
+    allocation = {**MEMORY, "mock": mock_mib, "app": coordinator_mib}
     assert set(settings) == set(ROLES)
     assert len({s["inode"] for s in settings.values()}) == len(ROLES), "Roles overlap"
     pids = {role: s["pid"] for role, s in settings.items() if role != "mysql"}

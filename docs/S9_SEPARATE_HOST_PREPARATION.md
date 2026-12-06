@@ -1296,6 +1296,52 @@ python3 -m scripts.experiments.verify_campaign_timeout mixed-run
 
 10만 건 정순 실행 명령의 `runtime`에 타임아웃 기록 기능이 포함된 런타임을 지정하고 출력 폴더를 새로 만든다. 각 모드의 원본은 `build/reports/s9-local-campaign-precheck-repeat-100k-20261205/` 아래 `single`과 `grouped`에 보관했다. [실행 명령](#허가-전-db-확인-방식별-예약-캠페인-10만-건) · [회차 비교 검증기](../scripts/experiments/compare_campaign_prechecks.py)
 
+## Mock 메모리 상한과 예약 캠페인 10만 건 수락 시간
+
+직전 최대 5건 묶음의 115.782초와 138.289초 회차를 비교하면 마지막 수락 차이 22.507초 중 18.994초(84.4%)가 이미 95,000번째 수락까지 발생했다. 138.289초 회차의 Mock cgroup에 메모리 상한 도달 이벤트가 18,724회 기록되어, 메모리 추가로 10만 건 수락을 앞당길 수 있는지 확인했다. [직전 정순](experiments/s9-local-campaign-precheck-repeat-100k-2026-12-05.json) · [직전 역순](experiments/s9-local-campaign-precheck-reverse-100k-2026-12-05.json)
+
+2026-12-06 로컬 Docker Linux에서 회차마다 새 MySQL·Kafka·Redis·HTTP Mock을 띄우고 미리 준비한 합성 캠페인 100,000건을 예약 발송했다. 요청 4파티션, 워커 JVM 두 개에 컨슈머 각 2개, 순번 균등 배정, CPU 0–3, `campaign-flexible`, 캠페인 예산 초당 1,000건, 허가 전 DB 확인과 결과 커밋 각각 최대 5건을 고정했다. 같은 런타임에서 Mock RAM 상한만 384 → 768 → 768 → 384MiB로 바꿨다. 코디네이터는 768MiB, 워커는 각각 448MiB, Mock JVM은 `-Xms64m -Xmx128m`였다. Mock은 정상 응답 지연 1ms를 적용하고 새 수락을 H2 파일에 쓴 뒤 `CHECKPOINT SYNC`를 수행했다. [수락 원장 코드](../src/mockServer/java/dev/jinhyeon/notificationmock/MockAcceptanceStore.java)
+
+768MiB 회차에서는 Docker의 RAM·스왑 합산 상한을 1,152MiB로 설정해 스왑 한도를 두 조건 모두 384MiB로 맞췄다. 시작 전 Mock cgroup에서 실제 `memory.max`와 `memory.swap.max`를 읽었다. 발송 중 자원 지표는 시작·종료 경계에서 측정했다. `memory.events:max`는 회수 과정에서 메모리 상한에 닿은 이벤트 수이고, `pgscan`은 스캔한 페이지 수, `workingset_refault_file`은 내보낸 파일 페이지를 다시 참조한 횟수다. [Docker 메모리·스왑](https://docs.docker.com/engine/containers/resource_constraints/#--memory-swap-details) · [Linux cgroup v2 메모리 지표](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory)
+
+마지막 수락은 예약 시각부터 100,000번째 고유 HTTP 202를 관측할 때까지다. 실시간 API p95는 캠페인 발송 중 보낸 `POST /notifications`의 응답 시간을 사용했다. 목표는 마지막 수락 ≤120초, 실시간 API p95 ≤50ms이며 반올림 전 값으로 판정했다. [측정 JSON](experiments/s9-local-campaign-mock-memory-100k-2026-12-06.json)
+
+| 회차 | Mock 메모리 | 95,000번째 수락 | 마지막 수락 | 평균 건/초 | 실시간 API p95 | 두 목표 |
+| ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 1 | 384MiB | 172.840초 | 196.752초 | 508.25 | 16.16ms (939건) | 미충족 |
+| 2 | 768MiB | 172.881초 | 193.631초 | 516.45 | 21.03ms (917건) | 미충족 |
+| 3 | 768MiB | 109.635초 | 117.232초 | 853.01 | 11.55ms (567건) | 충족 |
+| 4 | 384MiB | 133.817초 | 141.337초 | 707.53 | 23.81ms (668건) | 미충족 |
+
+완주한 회차에서 두 목표를 함께 충족한 횟수는 384MiB 0/2회, 768MiB 1/2회였다. 인접한 384MiB 대조 회차와 비교하면 768MiB의 마지막 수락은 정순에서 3.121초, 역순에서 24.105초 빨랐다. 두 비교 모두 상한 도달 이벤트와 페이지 스캔이 줄었고 종료 시 파일 캐시는 늘었다. 768MiB도 2회 중 1회는 120초를 73.631초 초과했다.
+
+| 회차 | 상한 도달 이벤트 | 스캔한 페이지 | 파일 페이지 재참조 | 종료 시 파일 캐시(MiB) | 워커 HTTP 평균(ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 18,397 | 949,853 | 147,796 | 51.4 | 5.333 |
+| 2 | 10,680 | 673,582 | 144,463 | 417.5 | 5.059 |
+| 3 | 12,895 | 807,924 | 168,516 | 403.7 | 2.605 |
+| 4 | 18,560 | 904,745 | 175,755 | 59.4 | 3.455 |
+
+같은 768MiB였던 2→3회에서도 마지막 수락이 193.631초에서 117.232초로 76.399초 빨라졌다. 더 빠른 3회의 상한 이벤트는 오히려 2,215회 많았다. 같은 두 회차에서 워커의 공급자 호출 평균은 5.059→2.605ms였고, 허가 후 DB 선점 평균은 5.014→3.354ms, 결과 저장 평균은 4.732→2.945ms였다. 공급자 호출은 호출 한 건, DB는 최대 5건을 처리하는 호출 한 번을 단위로 계산했다. Mock의 I/O 대기 비율(PSI some)은 8.11→3.38%, MySQL은 9.39→5.56%였다. 이 지표들은 같은 구간에서 함께 변했다. H2 동기화와 MySQL 커밋이 각각 지연을 몇 초 만들었는지는 이번 집계로 분리할 수 없다.
+
+완주 회차에서 캠페인 400,000건, 예열 9,600건, 실시간 3,291건의 MySQL 발송 ID·공급자 수락 ID가 H2 영수증 412,891쌍과 일치했다. 발송 시도 412,891회, 멱등성 키에 대한 기존 수락 ID 재응답 0회, 캠페인 유실 0건, 중복 저장된 수락 0건이었다. Outbox 이벤트 7,387개를 Kafka와 대조했고 재발행은 0회였다. 매 완주 회차의 파티션 19개에서 최종 lag는 0이었고 DLQ는 총 0건이었다. 네 회차 모두 타임아웃 주입을 끄고 완주했다. 중단 시 부분 수락 기록이 필요한 회차는 0회였다.
+
+부하 JUnit 4회와 Python 검증 테스트 38개를 새로 실행해 모두 통과했다. 기본 Gradle `test`는 `UP-TO-DATE`였고 실험 라벨이 붙은 Docker 컨테이너·네트워크·볼륨은 종료 후 각각 0개였다. 측정에 사용한 클래스 디렉터리(380개 파일)와 의존 JAR 121개의 체크섬을 직전 10만 건 런타임과 대조했다.
+
+다음 실험은 768MiB와 4컨슈머를 고정하고, 10만 건을 1만 건 구간으로 나눠 Mock 잠금 대기·H2 INSERT·CHECKPOINT SYNC와 워커의 MySQL 선점·결과 커밋 시간을 같은 구간에서 집계한다. 202 응답 전 영수증 동기화를 유지한 상태에서 느린 구간이 어느 쪽과 겹치는지 확인한다.
+
+재실행에는 [타임아웃 기록이 포함된 실험 런타임](#실시간-api-타임아웃-시점의-캠페인-수락-기록), 합성 캠페인 UUID 파일, 새 출력 폴더가 필요하다. 아래에서 `runtime`과 `synthetic-id.txt`는 해당 로컬 경로다. 비교기는 회차별 실행 옵션과 시간 겹침 여부, 원본과 체크포인트, cgroup 상한, 정합성을 검사한 뒤 결과 JSON을 생성한다. [실행기](../scripts/run_shared_cpu_comparison.py) · [비교 검증기](../scripts/experiments/compare_campaign_mock_memory.py)
+
+```sh
+for run in 01-384 02-768 03-768 04-384; do
+  python3 scripts/run_shared_cpu_comparison.py runtime "runs/$run" synthetic-id.txt \
+    --compare unforced-retry --request-partitions 4 --guarded-result-update false \
+    --http-cpu-window --isolated-roles --isolated-mock-memory-mib "${run#*-}" \
+    --mock-memory-boundaries-only --campaign-precheck-batch true --precheck-100k
+done
+python3 -m scripts.experiments.compare_campaign_mock_memory runs runtime result.json
+```
+
 ## AWS가 필요한가
 
 별도 PC/서버가 있으면 AWS 없이도 부하 발생기와 앱을 다른 머신에 배치할 수 있다.

@@ -17,12 +17,12 @@ class RoleCpuComparisonTest(unittest.TestCase):
             for i, (k, limit) in enumerate(MEMORY.items(), 1)
         }
 
-    def check(self, topology, mock_mib=256):
+    def check(self, topology, mock_mib=256, **options):
         exits = {
             k: {"Status": "exited", "ExitCode": 0, "OOMKilled": False}
             for k in ("mock", "campaign-a", "campaign-b")
         }
-        validate_topology(topology, {"campaign-a": 3, "campaign-b": 4}, 1, exits, mock_mib)
+        validate_topology(topology, {"campaign-a": 3, "campaign-b": 4}, 1, exits, mock_mib, **options)
 
     def test_role_cpu_requires_distinct_cgroups_and_the_actual_worker_pids(self):
         roles = self.topology()
@@ -50,6 +50,15 @@ class RoleCpuComparisonTest(unittest.TestCase):
             self.check(roles, 384)
         roles["app"]["memoryMax"] = str(768 * MIB)
         self.check(roles, 384)
+
+    def test_adding_mock_memory_retains_the_fixed_coordinator_limit(self):
+        roles = self.topology()
+        roles["mock"]["memoryMax"] = str(768 * MIB)
+        roles["app"]["memoryMax"] = str(384 * MIB)
+        with self.assertRaises(AssertionError):
+            self.check(roles, 768, coordinator_mib=768)
+        roles["app"]["memoryMax"] = str(768 * MIB)
+        self.check(roles, 768, coordinator_mib=768)
 
     def test_pool_uses_total_time_and_raw_api_samples(self):
         trials = [
