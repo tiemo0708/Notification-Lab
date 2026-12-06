@@ -1,0 +1,95 @@
+--- a/src/mockServer/java/dev/jinhyeon/notificationmock/MockPushEndpoint.java
++++ b/src/mockServer/java/dev/jinhyeon/notificationmock/MockPushEndpoint.java
+@@ -1,5 +1,6 @@
+ package dev.jinhyeon.notificationmock;
+
++import dev.jinhyeon.notificationlab.experiments.ReceiptGroupTiming;
+ import com.fasterxml.jackson.databind.ObjectMapper;
+ import com.fasterxml.jackson.databind.DeserializationFeature;
+ import jakarta.servlet.http.HttpServletRequest;
+@@ -73,6 +74,7 @@
+             fingerprint = fingerprint(payload);
+         }
+         requests.increment();
++        if (ReceiptGroupTiming.ENABLED) ReceiptGroupTiming.arriving(payload.title(), payload.recipientId());
+         Reply reply = begin(key, fingerprint);
+         if (!reply.acquiredSlot()) return reply.response();
+         try {
+@@ -89,6 +91,7 @@
+
+     private Reply begin(UUID key, byte[] fingerprint) {
+         synchronized (acceptances) {
++            if (ReceiptGroupTiming.ENABLED) ReceiptGroupTiming.acquired();
+             return admit(key, fingerprint);
+         }
+     }
+--- a/src/mockServer/java/dev/jinhyeon/notificationmock/MockAcceptanceStore.java
++++ b/src/mockServer/java/dev/jinhyeon/notificationmock/MockAcceptanceStore.java
+@@ -1,5 +1,6 @@
+ package dev.jinhyeon.notificationmock;
+
++import dev.jinhyeon.notificationlab.experiments.ReceiptGroupTiming;
+ import jakarta.annotation.PreDestroy;
+ import java.io.IOException;
+ import java.nio.file.Files;
+@@ -88,7 +89,9 @@
+         if (pending.isEmpty()) deadline = System.nanoTime() + waitNanos;
+         var receipt = new Acceptance(fingerprint, providerId);
+         pending.put(key, receipt);
++        int index = ReceiptGroupTiming.ENABLED ? ReceiptGroupTiming.staged() : -1;
+         awaitDurable(key, receipt);
++        if (ReceiptGroupTiming.ENABLED) ReceiptGroupTiming.released(index);
+     }
+
+     private void awaitDurable(UUID key, Acceptance receipt) throws SQLException {
+@@ -113,6 +116,7 @@
+     }
+
+     private void persistGroup() throws SQLException {
++        long writeStart = ReceiptGroupTiming.ENABLED ? System.nanoTime() : 0;
+         int size = pending.size();
+         String values = String.join(", ", Collections.nCopies(size, "(?, ?, ?)"));
+         try (var insert = connection.prepareStatement(
+@@ -125,7 +129,9 @@
+             }
+             if (insert.executeUpdate() != size) throw new SQLException("Incomplete receipt group");
+             if (persistent) {
++                long syncStart = ReceiptGroupTiming.ENABLED ? System.nanoTime() : 0;
+                 checkpoint();
++                if (ReceiptGroupTiming.ENABLED) ReceiptGroupTiming.durable(size, writeStart, syncStart, System.nanoTime());
+                 syncCounts[size]++;
+             }
+         } catch (SQLException writeFailure) {
+--- a/scripts/experiments/IsolatedCampaignMock.java
++++ b/scripts/experiments/IsolatedCampaignMock.java
+@@ -1,5 +1,6 @@
+ package dev.jinhyeon.notificationlab.campaign.batch;
+
++import dev.jinhyeon.notificationlab.experiments.ReceiptGroupTiming;
+ import com.fasterxml.jackson.databind.ObjectMapper;
+ import dev.jinhyeon.notificationexperiment.DelayedCampaignResponse;
+ import dev.jinhyeon.notificationlab.experiments.CampaignReceiptSegments;
+@@ -153,13 +154,21 @@
+             var beforeSync = measureSync ? endpoint.receiptSyncs() : Map.<Integer, Long>of();
+             try (var fileIo = CampaignFileIo.open(groups)) {
+                 var window = new CampaignCpuWindow(groups);
+-                if (CampaignReceiptSegments.ENABLED) CampaignReceiptSegments.arm(targets);
++                if (ReceiptGroupTiming.ENABLED) {
++                    ReceiptGroupTiming.arm(targets, CampaignDeliveryBounds.forRun(true, targets).maxRealtimeProbes());
++                } else if (CampaignReceiptSegments.ENABLED) {
++                    CampaignReceiptSegments.arm(targets);
++                }
+                 post("armed", topology);
+                 while (Instant.now().isBefore(scheduled)) Thread.sleep(5);
+                 if (fileIo != null) CampaignFileIo.boundary(0, scheduled);
+                 audit.startCpuWindow(window);
+                 if (!receivedControl("checkpoint", Duration.ofMinutes(8), audit, endpoint, campaignId)) return;
+-                if (CampaignReceiptSegments.ENABLED) {
++                if (ReceiptGroupTiming.ENABLED) {
++                    // Establish visibility of the last writes before exporting the quiescent store.
++                    endpoint.receiptSyncs();
++                    ReceiptGroupTiming.export(CONTROL.resolve("receipt-groups.bin"), audit.campaignAcceptanceTimes());
++                } else if (CampaignReceiptSegments.ENABLED) {
+                     CampaignReceiptSegments.export(CONTROL.resolve("receipt-segments.bin"), audit.campaignAcceptanceTimes());
+                 }
+                 if (fileIo != null) fileIo.finish(CONTROL);
