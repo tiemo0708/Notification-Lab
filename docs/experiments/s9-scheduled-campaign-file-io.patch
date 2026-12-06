@@ -1,0 +1,39 @@
+--- a/scripts/experiments/IsolatedCampaignMock.java
++++ b/scripts/experiments/IsolatedCampaignMock.java
+@@ -147,14 +147,18 @@
+             if (audit.summary().get("uniqueCampaign") != 0 || !Instant.now().isBefore(scheduled)) {
+                 throw new IOException("Campaign already started");
+             }
+-            var window = new CampaignCpuWindow(groups);
+-            if (CampaignReceiptSegments.ENABLED) CampaignReceiptSegments.arm(targets);
+-            post("armed", topology);
+-            while (Instant.now().isBefore(scheduled)) Thread.sleep(5);
+-            audit.startCpuWindow(window);
+-            if (!receivedControl("checkpoint", Duration.ofMinutes(8), audit, endpoint, campaignId)) return;
+-            if (CampaignReceiptSegments.ENABLED) {
+-                CampaignReceiptSegments.export(CONTROL.resolve("receipt-segments.bin"), audit.campaignAcceptanceTimes());
++            try (var fileIo = CampaignFileIo.open(groups)) {
++                var window = new CampaignCpuWindow(groups);
++                if (CampaignReceiptSegments.ENABLED) CampaignReceiptSegments.arm(targets);
++                post("armed", topology);
++                while (Instant.now().isBefore(scheduled)) Thread.sleep(5);
++                if (fileIo != null) CampaignFileIo.boundary(0, scheduled);
++                audit.startCpuWindow(window);
++                if (!receivedControl("checkpoint", Duration.ofMinutes(8), audit, endpoint, campaignId)) return;
++                if (CampaignReceiptSegments.ENABLED) {
++                    CampaignReceiptSegments.export(CONTROL.resolve("receipt-segments.bin"), audit.campaignAcceptanceTimes());
++                }
++                if (fileIo != null) fileIo.finish(CONTROL);
+             }
+             var receipts = Map.<String, String>of();
+             if (Boolean.getBoolean("campaign.delivery.precheck100k")) {
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -1652,6 +1652,7 @@
+                     if (campaign) {
+                         campaignAcceptances[ordinal] = Instant.now();
+                         if (cpuWindow != null && ++measuredAcceptances == targets) cpuWindow.finish();
++                        if (CampaignFileIo.ENABLED) CampaignFileIo.boundary(measuredAcceptances, campaignAcceptances[ordinal]);
+                     } else realtimeIds[ordinal] = id;
+                 }
+             } catch (Exception failure) { invalid++; }

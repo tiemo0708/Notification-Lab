@@ -4,7 +4,9 @@
 
 ## 현재 구현과 다음 작업
 
-- **Mock 768MiB·4파티션·4컨슈머에서 캠페인 10만 건을 다시 보내자 4만 건 이후부터 느려졌다.** 첫 4만 건은 초당 840건, 뒤 6만 건은 391건이었다. Mock의 직렬 영수증 쓰기가 건당 0.750→2.181ms로 늘었고 MySQL 결과 커밋도 회당 1.093→4.260ms로 길어졌다. 마지막 수락 201.196초, 실시간 API p95 18.70ms였다. 다음 측정에서는 같은 부하에서 Mock과 MySQL의 파일 I/O 대기를 구간별로 대조한다. [실험 기록](S9_SEPARATE_HOST_PREPARATION.md#예약-캠페인-10만-건의-구간별-영수증-쓰기와-워커-커밋) · [구간별 측정 자료](experiments/s9-local-campaign-receipt-commit-segments-100k-2026-12-06.json)
+- **Mock 영수증과 MySQL 로그의 파일 동기화가 캠페인 후반에 함께 느려졌다.** 로컬 10만 건의 첫 4만 건과 뒤 6만 건을 비교하면 H2 동기화는 평균 0.57→1.75ms, MySQL 바이너리 로그 동기화는 0.58→2.14ms였다. 마지막 수락은 201.923초, 실시간 API p95는 16.89ms였다. 다음은 Mock이 영수증을 최대 5건씩 함께 동기화하고 성공한 뒤에만 수락을 응답하는 방식을 단건과 비교하는 것이다. [실험 기록](S9_SEPARATE_HOST_PREPARATION.md#캠페인-10만-건의-구간별-파일-동기화와-i/o-대기) · [구간별 I/O 측정 자료](experiments/s9-local-campaign-file-io-100k-2026-12-06.json)
+
+- **Mock 768MiB·4파티션·4컨슈머에서 캠페인 10만 건을 다시 보내자 4만 건 이후부터 느려졌다.** 첫 4만 건은 초당 840건, 뒤 6만 건은 391건이었다. Mock의 직렬 영수증 쓰기가 건당 0.750→2.181ms로 늘었고 MySQL 결과 커밋도 회당 1.093→4.260ms로 길어졌다. 마지막 수락 201.196초, 실시간 API p95 18.70ms였다. [실험 기록](S9_SEPARATE_HOST_PREPARATION.md#예약-캠페인-10만-건의-구간별-영수증-쓰기와-워커-커밋) · [구간별 측정 자료](experiments/s9-local-campaign-receipt-commit-segments-100k-2026-12-06.json)
 
 - **Mock 메모리를 768MiB로 늘린 로컬 10만 건 캠페인에서 두 목표를 1/2회 충족했다.** 384MiB 대조는 0/2회였다. 같은 768MiB에서도 마지막 수락이 117.232초와 193.631초로 갈렸고 실시간 API p95는 네 회차 모두 50ms 이내였다. [실험 기록](S9_SEPARATE_HOST_PREPARATION.md#mock-메모리-상한과-예약-캠페인-10만-건-수락-시간) · [측정 자료](experiments/s9-local-campaign-mock-memory-100k-2026-12-06.json)
 

@@ -1,0 +1,1073 @@
+{
+  "conditions": {
+    "campaignTargets": 100000,
+    "windowSize": 10000,
+    "partitions": 4,
+    "workers": 2,
+    "consumersPerWorker": 2,
+    "mockRamMiB": 768,
+    "mockSwapMiB": 384,
+    "cpuSet": "0-3",
+    "redisQuota": {
+      "totalRate": 1800,
+      "realtimeRate": 800,
+      "campaignRate": 1000,
+      "realtimeBurst": 80,
+      "campaignBurst": 20,
+      "totalBurst": 100
+    },
+    "mysqlDurability": {
+      "campaign": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      },
+      "realtime": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      }
+    },
+    "profile": "campaign-flexible",
+    "routing": "ordinal-round-robin",
+    "mock": {
+      "mode": "SUCCESS",
+      "delayMs": 1,
+      "delayedResponses": 0
+    },
+    "precheckBatch": true,
+    "maxTargetsPerResultCommit": 5
+  },
+  "runtime": {
+    "lib": {
+      "files": 121,
+      "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+    },
+    "classes": {
+      "files": 385,
+      "sha256": "6ee6d270ed912f42763c59c5bdc04805cc21359af9767b6e6cacf630042fc0fe"
+    }
+  },
+  "run": {
+    "run": "run-01",
+    "mockRamMiB": 768,
+    "mockSwapMiB": 384,
+    "startedUtc": "2026-12-06T09:01:50.777747+00:00",
+    "finishedUtc": "2026-12-06T09:07:52.739550+00:00",
+    "exitCode": 0,
+    "scheduledUtc": "2026-12-06T09:04:25Z",
+    "rawReportSha256": "82ba820299207251a795267d1943713ea89e491dbb3a3213ed983eaf14d6cfc0",
+    "status": "completed",
+    "acceptanceMs": {
+      "first": 197.528928,
+      "p95": 178082.118261,
+      "last": 201923.018633
+    },
+    "acceptedPerSecond": 495.23823820082856,
+    "mixedRealtimeApi": {
+      "max": 1071.991042,
+      "p99": 98.44104200000001,
+      "p50": 6.544666,
+      "count": 947,
+      "p95": 16.886167
+    },
+    "meetsLastAcceptance": false,
+    "meetsRealtimeP95": true,
+    "meetsBoth": false,
+    "mockMemory": {
+      "limitEvents": 10427,
+      "fileRefaults": 54761,
+      "pagesScanned": 661356,
+      "reclaimedMiB": 2582.7578125,
+      "pressureSomePercent": 0.06327922588002788,
+      "oomKills": 0,
+      "heapMaxBytes": 129761280,
+      "fileCacheAtEndBytes": 392933376,
+      "h2FileAtEndBytes": 1210884096
+    },
+    "roleUtilization": {
+      "campaign-a": {
+        "averageCores": 0.1426399685475545,
+        "cpuSomePercent": 0.7821740255928306,
+        "ioSomePercent": 0.00014908458821139944
+      },
+      "app": {
+        "averageCores": 0.07594747330882021,
+        "cpuSomePercent": 0.4982991389234569,
+        "ioSomePercent": 0.010819281544484416
+      },
+      "campaign-b": {
+        "averageCores": 0.13815323567098614,
+        "cpuSomePercent": 0.7854816232010555,
+        "ioSomePercent": 0.0
+      },
+      "mock": {
+        "averageCores": 0.2333784210314088,
+        "cpuSomePercent": 1.1075444528461338,
+        "ioSomePercent": 9.2493831879981
+      },
+      "mysql": {
+        "averageCores": 0.3767843475599779,
+        "cpuSomePercent": 2.6824096540187745,
+        "ioSomePercent": 11.035863313237666
+      }
+    },
+    "workerStages": {
+      "worker.claim.initial": {
+        "calls": 20267,
+        "meanMs": 0.4885310194898111
+      },
+      "worker.claim.admitted": {
+        "calls": 20266,
+        "meanMs": 4.821272876640679
+      },
+      "worker.provider": {
+        "calls": 100002,
+        "meanMs": 5.458621610067799
+      },
+      "worker.complete": {
+        "calls": 20417,
+        "meanMs": 5.1305236618014405
+      }
+    },
+    "measuredWorkByProcess": {
+      "campaign-a": {
+        "requestPartitions": [
+          0,
+          1
+        ],
+        "completed": 50000,
+        "providerCalls": 50001
+      },
+      "campaign-b": {
+        "requestPartitions": [
+          2,
+          3
+        ],
+        "completed": 50000,
+        "providerCalls": 50001
+      }
+    },
+    "precheckCommits": 20267,
+    "peakMockActiveRequests": 4,
+    "campaignAccepted": 100000,
+    "warmAccepted": 2400,
+    "realtimeAccepted": 997,
+    "matchedReceipts": 103397,
+    "missingCampaignAcceptances": 0,
+    "extraStoredAcceptances": 0,
+    "attempts": 103399,
+    "idempotencyReplays": 2,
+    "matchedOutbox": 2023,
+    "kafkaReplays": 0,
+    "endLag": 0,
+    "partitionsChecked": 19,
+    "dlq": 0,
+    "checkpointSha256": "b9d0d9460d85191b120472380b33a5fa1aa32d90a65f7804989c8bc3ceecbc90",
+    "junit": {
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "campaignRetries": {
+    "targetsWithRetries": 2,
+    "extraAttempts": 2,
+    "previousAttemptErrorCodes": {
+      "HTTP_UNKNOWN_TIMEOUT": 2
+    }
+  },
+  "windows": [
+    {
+      "acceptedThrough": 10000,
+      "durationMs": 13264.822462,
+      "h2InsertPlusCheckpointMeanMs": 0.8676254257,
+      "h2CheckpointMeanMs": 0.7083868881000001,
+      "claimCommitMeanMs": 1.440439982178218,
+      "resultCommitMeanMs": 1.3692489703117268,
+      "h2FileForce": {
+        "count": 10064,
+        "totalMs": 7032.286716,
+        "meanMs": 0.698756629173291,
+        "maxMs": 155.838291
+      },
+      "mysqlFileWaits": {
+        "innodb_data_file": {
+          "events": 6613,
+          "syncs": 325,
+          "syncTotalMs": 200.34895752,
+          "syncMeanMs": 0.6164583308307692,
+          "outsideReference": 0
+        },
+        "innodb_log_file": {
+          "events": 37676,
+          "syncs": 13978,
+          "syncTotalMs": 3813.502266,
+          "syncMeanMs": 0.2728217388753756,
+          "outsideReference": 0
+        },
+        "binlog": {
+          "events": 12861,
+          "syncs": 6138,
+          "syncTotalMs": 4145.33756367,
+          "syncMeanMs": 0.6753563968181818,
+          "outsideReference": 0
+        }
+      },
+      "linux": {
+        "mock": {
+          "stallUs": {
+            "some": 247585,
+            "full": 216597
+          },
+          "somePercent": 1.8689187943951602,
+          "fullPercent": 1.6350029448860333,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 0,
+              "rios": 0,
+              "wbytes": 222978048,
+              "wios": 10623
+            }
+          }
+        },
+        "mysql": {
+          "stallUs": {
+            "some": 903855,
+            "full": 737650
+          },
+          "somePercent": 6.822834973475928,
+          "fullPercent": 5.5682208077451785,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 0,
+              "rios": 0,
+              "wbytes": 355995648,
+              "wios": 45283
+            }
+          }
+        }
+      },
+      "linuxIntervalMs": 13247.499075,
+      "maxEndBoundaryLagMs": 45.500542
+    },
+    {
+      "acceptedThrough": 20000,
+      "durationMs": 11432.962214,
+      "h2InsertPlusCheckpointMeanMs": 0.6898414587,
+      "h2CheckpointMeanMs": 0.5626823497000001,
+      "claimCommitMeanMs": 1.1065256990243904,
+      "resultCommitMeanMs": 1.01680435331384,
+      "h2FileForce": {
+        "count": 10055,
+        "totalMs": 5631.099947,
+        "meanMs": 0.5600298306315266,
+        "maxMs": 11.401625
+      },
+      "mysqlFileWaits": {
+        "innodb_data_file": {
+          "events": 8309,
+          "syncs": 378,
+          "syncTotalMs": 227.105202645,
+          "syncMeanMs": 0.6008074144047619,
+          "outsideReference": 0
+        },
+        "innodb_log_file": {
+          "events": 29754,
+          "syncs": 11094,
+          "syncTotalMs": 2377.862505495,
+          "syncMeanMs": 0.2143377055611141,
+          "outsideReference": 0
+        },
+        "binlog": {
+          "events": 9088,
+          "syncs": 4309,
+          "syncTotalMs": 2449.97642313,
+          "syncMeanMs": 0.5685719246066373,
+          "outsideReference": 0
+        }
+      },
+      "linux": {
+        "mock": {
+          "stallUs": {
+            "some": 167423,
+            "full": 159949
+          },
+          "somePercent": 1.4643546407286132,
+          "fullPercent": 1.3989837742120315,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 16384,
+              "rios": 2,
+              "wbytes": 259555328,
+              "wios": 10088
+            }
+          }
+        },
+        "mysql": {
+          "stallUs": {
+            "some": 642931,
+            "full": 558254
+          },
+          "somePercent": 5.623355175324107,
+          "fullPercent": 4.88273317050412,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 0,
+              "rios": 0,
+              "wbytes": 378490880,
+              "wios": 38852
+            }
+          }
+        }
+      },
+      "linuxIntervalMs": 11433.227672,
+      "maxEndBoundaryLagMs": 44.394958
+    },
+    {
+      "acceptedThrough": 30000,
+      "durationMs": 11412.292949,
+      "h2InsertPlusCheckpointMeanMs": 0.6191397242,
+      "h2CheckpointMeanMs": 0.4894557453,
+      "claimCommitMeanMs": 0.9888710839768339,
+      "resultCommitMeanMs": 0.9007877111861138,
+      "h2FileForce": {
+        "count": 10056,
+        "totalMs": 4897.944958,
+        "meanMs": 0.48706692104216387,
+        "maxMs": 7.239708
+      },
+      "mysqlFileWaits": {
+        "innodb_data_file": {
+          "events": 8175,
+          "syncs": 375,
+          "syncTotalMs": 211.58053965,
+          "syncMeanMs": 0.5642147724,
+          "outsideReference": 0
+        },
+        "innodb_log_file": {
+          "events": 29962,
+          "syncs": 11286,
+          "syncTotalMs": 1977.692754825,
+          "syncMeanMs": 0.17523416222089314,
+          "outsideReference": 0
+        },
+        "binlog": {
+          "events": 9227,
+          "syncs": 4383,
+          "syncTotalMs": 2206.11523302,
+          "syncMeanMs": 0.5033345272689937,
+          "outsideReference": 0
+        }
+      },
+      "linux": {
+        "mock": {
+          "stallUs": {
+            "some": 148905,
+            "full": 146310
+          },
+          "somePercent": 1.3048061006478469,
+          "fullPercent": 1.28206695937535,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 196608,
+              "rios": 47,
+              "wbytes": 279060480,
+              "wios": 10087
+            }
+          }
+        },
+        "mysql": {
+          "stallUs": {
+            "some": 544836,
+            "full": 485257
+          },
+          "somePercent": 4.774220722289851,
+          "fullPercent": 4.252149316558022,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 0,
+              "rios": 0,
+              "wbytes": 371335168,
+              "wios": 38975
+            }
+          }
+        }
+      },
+      "linuxIntervalMs": 11412.04045,
+      "maxEndBoundaryLagMs": 51.257459
+    },
+    {
+      "acceptedThrough": 40000,
+      "durationMs": 11323.208797,
+      "h2InsertPlusCheckpointMeanMs": 0.6712999097,
+      "h2CheckpointMeanMs": 0.5262742207000001,
+      "claimCommitMeanMs": 1.0302886408518876,
+      "resultCommitMeanMs": 0.974130114658926,
+      "h2FileForce": {
+        "count": 10055,
+        "totalMs": 5257.874678,
+        "meanMs": 0.5229114547986077,
+        "maxMs": 7.864125
+      },
+      "mysqlFileWaits": {
+        "innodb_data_file": {
+          "events": 9830,
+          "syncs": 439,
+          "syncTotalMs": 252.334770975,
+          "syncMeanMs": 0.5747944669134396,
+          "outsideReference": 0
+        },
+        "innodb_log_file": {
+          "events": 30183,
+          "syncs": 11366,
+          "syncTotalMs": 2113.841690235,
+          "syncMeanMs": 0.18597938502859404,
+          "outsideReference": 0
+        },
+        "binlog": {
+          "events": 9162,
+          "syncs": 4353,
+          "syncTotalMs": 2364.230229435,
+          "syncMeanMs": 0.5431266320778774,
+          "outsideReference": 0
+        }
+      },
+      "linux": {
+        "mock": {
+          "stallUs": {
+            "some": 188143,
+            "full": 185635
+          },
+          "somePercent": 1.6615824768386334,
+          "fullPercent": 1.6394331072000536,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 1474560,
+              "rios": 194,
+              "wbytes": 299565056,
+              "wios": 10444
+            }
+          }
+        },
+        "mysql": {
+          "stallUs": {
+            "some": 609720,
+            "full": 549950
+          },
+          "somePercent": 5.384734312613552,
+          "fullPercent": 4.856876328842457,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 0,
+              "rios": 0,
+              "wbytes": 427720704,
+              "wios": 41014
+            }
+          }
+        }
+      },
+      "linuxIntervalMs": 11323.121339,
+      "maxEndBoundaryLagMs": 42.700959
+    },
+    {
+      "acceptedThrough": 50000,
+      "durationMs": 11280.568006,
+      "h2InsertPlusCheckpointMeanMs": 0.7771367508,
+      "h2CheckpointMeanMs": 0.5981413339,
+      "claimCommitMeanMs": 1.2017227273622049,
+      "resultCommitMeanMs": 1.1592287848350566,
+      "h2FileForce": {
+        "count": 10057,
+        "totalMs": 5986.662139,
+        "meanMs": 0.5952731569056379,
+        "maxMs": 69.532375
+      },
+      "mysqlFileWaits": {
+        "innodb_data_file": {
+          "events": 9596,
+          "syncs": 432,
+          "syncTotalMs": 268.04044962,
+          "syncMeanMs": 0.62046400375,
+          "outsideReference": 0
+        },
+        "innodb_log_file": {
+          "events": 30053,
+          "syncs": 11053,
+          "syncTotalMs": 2413.691480745,
+          "syncMeanMs": 0.21837433101827555,
+          "outsideReference": 0
+        },
+        "binlog": {
+          "events": 9020,
+          "syncs": 4272,
+          "syncTotalMs": 2772.995756985,
+          "syncMeanMs": 0.649109493676264,
+          "outsideReference": 0
+        }
+      },
+      "linux": {
+        "mock": {
+          "stallUs": {
+            "some": 448582,
+            "full": 439624
+          },
+          "somePercent": 3.976587204611974,
+          "fullPercent": 3.8971763763154437,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 4526080,
+              "rios": 532,
+              "wbytes": 326107136,
+              "wios": 15535
+            }
+          }
+        },
+        "mysql": {
+          "stallUs": {
+            "some": 697305,
+            "full": 619932
+          },
+          "somePercent": 6.181465463866032,
+          "fullPercent": 5.495569726225105,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 0,
+              "rios": 0,
+              "wbytes": 416464896,
+              "wios": 40039
+            }
+          }
+        }
+      },
+      "linuxIntervalMs": 11280.577463,
+      "maxEndBoundaryLagMs": 42.126458
+    },
+    {
+      "acceptedThrough": 60000,
+      "durationMs": 15906.13666,
+      "h2InsertPlusCheckpointMeanMs": 1.265593525,
+      "h2CheckpointMeanMs": 0.9867589913,
+      "claimCommitMeanMs": 2.1219889190922547,
+      "resultCommitMeanMs": 2.2277412770137524,
+      "h2FileForce": {
+        "count": 10075,
+        "totalMs": 9954.304989,
+        "meanMs": 0.9880203463027295,
+        "maxMs": 97.991542
+      },
+      "mysqlFileWaits": {
+        "innodb_data_file": {
+          "events": 14345,
+          "syncs": 634,
+          "syncTotalMs": 577.15782336,
+          "syncMeanMs": 0.9103435699684542,
+          "outsideReference": 0
+        },
+        "innodb_log_file": {
+          "events": 30896,
+          "syncs": 11350,
+          "syncTotalMs": 4121.74675134,
+          "syncMeanMs": 0.36314949351013215,
+          "outsideReference": 0
+        },
+        "binlog": {
+          "events": 9184,
+          "syncs": 4333,
+          "syncTotalMs": 5141.09930328,
+          "syncMeanMs": 1.1864988006646664,
+          "outsideReference": 0
+        }
+      },
+      "linux": {
+        "mock": {
+          "stallUs": {
+            "some": 1212265,
+            "full": 1195725
+          },
+          "somePercent": 7.621298265620337,
+          "fullPercent": 7.517314175249535,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 6684672,
+              "rios": 806,
+              "wbytes": 334135296,
+              "wios": 15166
+            }
+          }
+        },
+        "mysql": {
+          "stallUs": {
+            "some": 1419470,
+            "full": 1311227
+          },
+          "somePercent": 8.923959900764354,
+          "fullPercent": 8.243455070413281,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 0,
+              "rios": 0,
+              "wbytes": 570814464,
+              "wios": 45564
+            }
+          }
+        }
+      },
+      "linuxIntervalMs": 15906.279452,
+      "maxEndBoundaryLagMs": 62.744083
+    },
+    {
+      "acceptedThrough": 70000,
+      "durationMs": 31256.972708,
+      "h2InsertPlusCheckpointMeanMs": 2.8326235763,
+      "h2CheckpointMeanMs": 2.2897800460999997,
+      "claimCommitMeanMs": 4.922891017008504,
+      "resultCommitMeanMs": 4.9621681723625555,
+      "h2FileForce": {
+        "count": 10146,
+        "totalMs": 23248.017651,
+        "meanMs": 2.291348083086931,
+        "maxMs": 78.169916
+      },
+      "mysqlFileWaits": {
+        "innodb_data_file": {
+          "events": 24842,
+          "syncs": 1137,
+          "syncTotalMs": 1094.44662261,
+          "syncMeanMs": 0.96257398646438,
+          "outsideReference": 0
+        },
+        "innodb_log_file": {
+          "events": 35110,
+          "syncs": 12361,
+          "syncTotalMs": 9975.85198461,
+          "syncMeanMs": 0.8070424710468409,
+          "outsideReference": 0
+        },
+        "binlog": {
+          "events": 9721,
+          "syncs": 4565,
+          "syncTotalMs": 12507.371693955,
+          "syncMeanMs": 2.7398404586977,
+          "outsideReference": 0
+        }
+      },
+      "linux": {
+        "mock": {
+          "stallUs": {
+            "some": 3602157,
+            "full": 3565534
+          },
+          "somePercent": 11.524349633383956,
+          "fullPercent": 11.407181987269858,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 14880768,
+              "rios": 1995,
+              "wbytes": 402722816,
+              "wios": 13567
+            }
+          }
+        },
+        "mysql": {
+          "stallUs": {
+            "some": 3628337,
+            "full": 3403173
+          },
+          "somePercent": 11.608107080214284,
+          "fullPercent": 10.887741848812304,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 0,
+              "rios": 0,
+              "wbytes": 898998272,
+              "wios": 58764
+            }
+          }
+        }
+      },
+      "linuxIntervalMs": 31256.922209,
+      "maxEndBoundaryLagMs": 44.990667
+    },
+    {
+      "acceptedThrough": 80000,
+      "durationMs": 35832.166712,
+      "h2InsertPlusCheckpointMeanMs": 3.0861002107,
+      "h2CheckpointMeanMs": 2.6282845736,
+      "claimCommitMeanMs": 5.440637579000001,
+      "resultCommitMeanMs": 5.456005841662543,
+      "h2FileForce": {
+        "count": 10170,
+        "totalMs": 26752.645053,
+        "meanMs": 2.630545236283186,
+        "maxMs": 75.240666
+      },
+      "mysqlFileWaits": {
+        "innodb_data_file": {
+          "events": 28039,
+          "syncs": 1265,
+          "syncTotalMs": 1270.53095481,
+          "syncMeanMs": 1.0043722962924901,
+          "outsideReference": 0
+        },
+        "innodb_log_file": {
+          "events": 36512,
+          "syncs": 12910,
+          "syncTotalMs": 10999.165685715,
+          "syncMeanMs": 0.8519880469182803,
+          "outsideReference": 0
+        },
+        "binlog": {
+          "events": 9977,
+          "syncs": 4708,
+          "syncTotalMs": 14374.565430975,
+          "syncMeanMs": 3.0532212045401446,
+          "outsideReference": 0
+        }
+      },
+      "linux": {
+        "mock": {
+          "stallUs": {
+            "some": 4713164,
+            "full": 4671484
+          },
+          "somePercent": 13.153418873617424,
+          "fullPercent": 13.037099030163564,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 24469504,
+              "rios": 3729,
+              "wbytes": 387895296,
+              "wios": 13897
+            }
+          }
+        },
+        "mysql": {
+          "stallUs": {
+            "some": 4096257,
+            "full": 3910717
+          },
+          "somePercent": 11.43176518682301,
+          "fullPercent": 10.913963273329022,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 0,
+              "rios": 0,
+              "wbytes": 1008648192,
+              "wios": 63327
+            }
+          }
+        }
+      },
+      "linuxIntervalMs": 35832.235294,
+      "maxEndBoundaryLagMs": 45.9925
+    },
+    {
+      "acceptedThrough": 90000,
+      "durationMs": 26528.95779,
+      "h2InsertPlusCheckpointMeanMs": 2.1687297964,
+      "h2CheckpointMeanMs": 1.8256799702,
+      "claimCommitMeanMs": 3.8049679705,
+      "resultCommitMeanMs": 3.793921748019802,
+      "h2FileForce": {
+        "count": 10132,
+        "totalMs": 18545.047688,
+        "meanMs": 1.8303442250296091,
+        "maxMs": 59.0425
+      },
+      "mysqlFileWaits": {
+        "innodb_data_file": {
+          "events": 23158,
+          "syncs": 1039,
+          "syncTotalMs": 1060.49536074,
+          "syncMeanMs": 1.0206885088931665,
+          "outsideReference": 0
+        },
+        "innodb_log_file": {
+          "events": 33338,
+          "syncs": 12006,
+          "syncTotalMs": 7785.36822636,
+          "syncMeanMs": 0.6484564573013494,
+          "outsideReference": 0
+        },
+        "binlog": {
+          "events": 9568,
+          "syncs": 4513,
+          "syncTotalMs": 9525.323471085,
+          "syncMeanMs": 2.1106411413882116,
+          "outsideReference": 0
+        }
+      },
+      "linux": {
+        "mock": {
+          "stallUs": {
+            "some": 3505099,
+            "full": 3470550
+          },
+          "somePercent": 13.212452151551325,
+          "fullPercent": 13.08221987868715,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 64561152,
+              "rios": 8809,
+              "wbytes": 339623936,
+              "wios": 14237
+            }
+          }
+        },
+        "mysql": {
+          "stallUs": {
+            "some": 2913104,
+            "full": 2762435
+          },
+          "somePercent": 10.980930128505006,
+          "fullPercent": 10.412984129484128,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 0,
+              "rios": 0,
+              "wbytes": 846778368,
+              "wios": 56115
+            }
+          }
+        }
+      },
+      "linuxIntervalMs": 26528.75454,
+      "maxEndBoundaryLagMs": 41.6495
+    },
+    {
+      "acceptedThrough": 100000,
+      "durationMs": 33684.930335,
+      "h2InsertPlusCheckpointMeanMs": 2.7719066341999996,
+      "h2CheckpointMeanMs": 2.1491563577,
+      "claimCommitMeanMs": 4.822517253,
+      "resultCommitMeanMs": 10.124344644819276,
+      "h2FileForce": {
+        "count": 10134,
+        "totalMs": 21838.464534,
+        "meanMs": 2.154969857312019,
+        "maxMs": 784.720667
+      },
+      "mysqlFileWaits": {
+        "innodb_data_file": {
+          "events": 26135,
+          "syncs": 1173,
+          "syncTotalMs": 6089.41562868,
+          "syncMeanMs": 5.191317671508951,
+          "outsideReference": 0
+        },
+        "innodb_log_file": {
+          "events": 34272,
+          "syncs": 12404,
+          "syncTotalMs": 14151.358084725,
+          "syncMeanMs": 1.1408705324673492,
+          "outsideReference": 0
+        },
+        "binlog": {
+          "events": 9779,
+          "syncs": 4631,
+          "syncTotalMs": 13558.106339685,
+          "syncMeanMs": 2.9276843747970203,
+          "outsideReference": 0
+        }
+      },
+      "linux": {
+        "mock": {
+          "stallUs": {
+            "some": 4441071,
+            "full": 4405746
+          },
+          "somePercent": 13.182515956965917,
+          "fullPercent": 13.077660084096552,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 107491328,
+              "rios": 12562,
+              "wbytes": 352788480,
+              "wios": 14899
+            }
+          }
+        },
+        "mysql": {
+          "stallUs": {
+            "some": 6825461,
+            "full": 6647048
+          },
+          "somePercent": 20.260146380489875,
+          "fullPercent": 19.73055966155875,
+          "devices": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 0,
+              "rios": 0,
+              "wbytes": 946667520,
+              "wios": 60262
+            }
+          }
+        }
+      },
+      "linuxIntervalMs": 33689.100127,
+      "maxEndBoundaryLagMs": 54.603416
+    }
+  ],
+  "first40000": {
+    "targets": 40000,
+    "elapsedMs": 47433.286422,
+    "perSecond": 843.2896604323759,
+    "syncs": {
+      "h2Ledger": {
+        "count": 40230,
+        "totalMs": 22819.206298999998,
+        "meanMs": 0.5672186502361422
+      },
+      "innodb_log_file": {
+        "count": 47724,
+        "totalMs": 10282.899216555,
+        "meanMs": 0.215465996491388
+      },
+      "binlog": {
+        "count": 19183,
+        "totalMs": 11165.659449255,
+        "meanMs": 0.582060128721003
+      },
+      "innodb_data_file": {
+        "count": 1517,
+        "totalMs": 891.3694707899999,
+        "meanMs": 0.5875869945880026
+      }
+    },
+    "linuxSomePercent": {
+      "mock": 1.5860843763984507,
+      "mysql": 5.697124072554362
+    }
+  },
+  "last60000": {
+    "targets": 60000,
+    "elapsedMs": 154489.732211,
+    "perSecond": 388.3753252808595,
+    "syncs": {
+      "h2Ledger": {
+        "count": 60714,
+        "totalMs": 106325.142054,
+        "meanMs": 1.751245874987647
+      },
+      "innodb_log_file": {
+        "count": 72084,
+        "totalMs": 49447.182213495,
+        "meanMs": 0.6859661258184202
+      },
+      "binlog": {
+        "count": 27022,
+        "totalMs": 57879.461995965,
+        "meanMs": 2.1419384944106654
+      },
+      "innodb_data_file": {
+        "count": 5680,
+        "totalMs": 10360.08683982,
+        "meanMs": 1.823958950672535
+      }
+    },
+    "linuxSomePercent": {
+      "mock": 11.600679111828976,
+      "mysql": 12.67359935767253
+    }
+  },
+  "all100000": {
+    "targets": 100000,
+    "elapsedMs": 201923.018633,
+    "perSecond": 495.23823820082856,
+    "syncs": {
+      "h2Ledger": {
+        "count": 100944,
+        "totalMs": 129144.348353,
+        "meanMs": 1.2793662659791567
+      },
+      "innodb_log_file": {
+        "count": 119808,
+        "totalMs": 59730.08143005,
+        "meanMs": 0.49854835595327524
+      },
+      "binlog": {
+        "count": 46205,
+        "totalMs": 69045.12144522,
+        "meanMs": 1.4943214250669838
+      },
+      "innodb_data_file": {
+        "count": 7197,
+        "totalMs": 11251.45631061,
+        "meanMs": 1.5633536627219675
+      }
+    },
+    "linuxSomePercent": {
+      "mock": 9.248881391385384,
+      "mysql": 11.035264596683659
+    }
+  },
+  "history": {
+    "samples": 51,
+    "capacity": 65536,
+    "minRetainedPriorRows": 1,
+    "maxBoundaryEndLagMs": 121.205262,
+    "maxObserverWorkMs": 111.06825,
+    "outsideReferenceByFile": {
+      "wait/io/file/innodb/innodb_data_file": 0,
+      "wait/io/file/innodb/innodb_log_file": 0,
+      "wait/io/file/sql/binlog": 0
+    }
+  },
+  "jfr": {
+    "beginUtc": "2026-12-06T09:03:02.884250251Z",
+    "bytes": 1877548,
+    "lostBytes": 0,
+    "ledgerFiles": 1,
+    "limitBytes": 50331648,
+    "endUtc": "2026-12-06T09:07:47.216521174Z"
+  },
+  "rawObservationSha256": "3b3cf84d6374fce839e2ff126862ff20523273c0deeb79b582ceff98c00e047a",
+  "receiptTraceSha256": "4a35ea3a11aa35e570f26049f3d8c4af690656481b1efbb2857a97c0d6712a95",
+  "workerTraceSha256": {
+    "campaign-a": "5834d283e6bdbd53d33a1588b53092eab06b68ed5c686fb122979be6b6cd67e4",
+    "campaign-b": "2f0fecd7e7f447dc75d3faa6b50519be5058e7b793d8e6024582914d29704b4e"
+  }
+}

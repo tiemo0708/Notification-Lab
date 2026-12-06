@@ -23,6 +23,7 @@ For realtime timeout checkpoints, apply s9-scheduled-campaign-timeout-checkpoint
 CampaignAcceptanceCheckpoint.java, CampaignTimeoutRehearsal.java and IsolatedCampaignMock.java with the pilot.
 For --segment-timing, apply s9-scheduled-campaign-receipt-commit-segments.patch on this runtime
 and compile CampaignReceiptSegments.java alongside the patched classes.
+For --file-io, layer s9-scheduled-campaign-file-io.patch and CampaignFileIo.java on that runtime.
 All images must be cached.
 """
 import argparse
@@ -123,7 +124,7 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
              delayed_response=False, observe_unforced=False, guarded_result_update=None, http_cpu_window=False,
              isolated_roles=False, isolated_mock_memory_mib=256, mock_memory_profile=False,
              mock_memory_boundaries_only=False, campaign_precheck_batch=None, precheck_100k=False,
-             reproduce_realtime_timeout=None, segment_timing=False):
+             reproduce_realtime_timeout=None, segment_timing=False, file_io=False):
     measure_mock_memory = mock_memory_profile or mock_memory_boundaries_only
     if measure_mock_memory and (not isolated_roles or (mock_memory_profile and mock_memory_boundaries_only)):
         raise ValueError("Select one Mock memory mode with isolated roles")
@@ -132,6 +133,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
     targets = 100_000 if precheck_100k else 10_000
     if segment_timing:
         flags.append("-Dcampaign.delivery.segmentTiming=true")
+    if file_io:
+        flags.append("-Dcampaign.delivery.fileIo=true")
     if reproduce_realtime_timeout:
         flags.append(f"-Dcampaign.delivery.reproduceRealtimeTimeout={reproduce_realtime_timeout}")
     if precheck_100k:
@@ -201,10 +204,19 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
             stack.callback(docker, "rm", "--force", "--volumes", name, stdout=subprocess.DEVNULL)
             return name
 
+        mysql_flags = ["--default-time-zone=+00:00", "--innodb-buffer-pool-size=536870912"]
+        if file_io:
+            env["LAB_IO_PASSWORD"] = secrets.token_hex(24)
+            mysql_flags.extend(["--performance-schema-events-waits-history-long-size=65536",
+                                "--performance-schema-instrument=wait/%=OFF", "--performance-schema-instrument=idle=OFF",
+                                "--performance-schema-consumer-events-waits-current=ON",
+                                "--performance-schema-consumer-events-waits-history-long=ON"])
+            for instrument in ("sql/binlog", "innodb/innodb_log_file", "innodb/innodb_data_file"):
+                mysql_flags.append("--performance-schema-instrument=wait/io/file/" + instrument + "=ON")
         create("mysql", ["--cpus=2", "--memory=2g", "-e", "MYSQL_DATABASE=notification_lab",
                          "-e", "MYSQL_USER=notification_test", "-e", "MYSQL_PASSWORD",
                          "-e", "MYSQL_ROOT_HOST=%", "-e", "MYSQL_ROOT_PASSWORD"],
-               ["--default-time-zone=+00:00", "--innodb-buffer-pool-size=536870912"])
+               mysql_flags)
         kafka_options = ["--cpus=1", "--memory=1g"]
         for key, value in KAFKA_ENV.items():
             kafka_options.extend(["-e", key + "=" + value])
@@ -214,6 +226,15 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         for role in ("mysql", "kafka", "redis"):
             docker("start", names[role], stdout=subprocess.DEVNULL)
         wait_ready(names["mysql"], "sh", "-ec", 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u notification_test notification_lab -Nse "SELECT 1"')
+        if file_io:
+            # The observer can read these two performance tables only in this disposable DB.
+            docker("exec", "-i", "-e", "LAB_IO_PASSWORD", names["mysql"], "sh", "-ec", """
+                MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -h 127.0.0.1 -u root <<SQL
+CREATE USER 'lab_io_observer'@'%' IDENTIFIED BY '$LAB_IO_PASSWORD';
+GRANT SELECT ON performance_schema.events_waits_history_long TO 'lab_io_observer'@'%';
+GRANT SELECT ON performance_schema.file_summary_by_event_name TO 'lab_io_observer'@'%';
+SQL
+            """, env=env)
         wait_ready(names["kafka"], "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9094", "--list")
         wait_ready(names["redis"], "redis-cli", "PING")
         # The 768 MiB Mock adds RAM to the 384 MiB layout without taking RAM from the coordinator.
@@ -236,6 +257,9 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
                         options.append("--memory-swap=1152m")  # Same 384 MiB swap allowance as the 384 MiB control.
                     command = ["java", "-Xms64m", "-Xmx128m", "-XX:ActiveProcessorCount=4", *forwarded, *shared,
                                "dev.jinhyeon.notificationlab.campaign.batch.IsolatedCampaignMock"]
+                    if file_io:
+                        options.extend(["-e", "LAB_IO_PASSWORD"])
+                        command.insert(1, "-XX:FlightRecorderOptions=repository=/dev/shm")
                 else:
                     options = ["--memory=448m", "-e", "MYSQL_PASSWORD", "-e", "MYSQL_ROOT_PASSWORD", *db_cgroups,
                                "-e", "LAB_WORKER_MOCK=http://127.0.0.1:18081", "-e", "LAB_WORKER_WINDOW_DIR=/lab/shared"]
@@ -291,6 +315,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
             if segment_timing and state["ExitCode"] == 0:
                 for filename in ("receipt-segments.bin", "window-campaign-a.bin", "window-campaign-b.bin"):
                     docker("cp", app + ":/lab/shared/" + filename, str(case / filename))
+                if file_io:
+                    docker("cp", app + ":/lab/shared/file-io.json", str(case / "file-io.json"))
         files = list((case / "reports").rglob("result.json"))
         if len(files) != 1:
             raise RuntimeError("Expected exactly one final report")
@@ -377,9 +403,15 @@ def main():
                         help="Measure 100,000 prepared targets with aggregate precheck counts and per-acceptance timing")
     parser.add_argument("--segment-timing", action="store_true",
                         help="Capture Mock receipt writes and actual worker commits for each 10,000 acceptances")
+    parser.add_argument("--file-io", action="store_true",
+                        help="Observe Linux I/O pressure, H2 file forces and MySQL file sync waits")
     parser.add_argument("--reproduce-realtime-timeout", choices=("baseline", "mixed"),
                         help="Hold the first realtime POST in this phase until its five-second client deadline")
     args = parser.parse_args()
+    if args.file_io and not (args.segment_timing and args.isolated_mock_memory_mib == 768
+                             and args.mock_memory_boundaries_only and args.campaign_precheck_batch == "true"
+                             and not args.reproduce_realtime_timeout):
+        parser.error("--file-io requires grouped segment timing and the 768 MiB boundary-only Mock")
     if args.segment_timing and not args.precheck_100k:
         parser.error("--segment-timing requires --precheck-100k")
     if args.reproduce_realtime_timeout and not (args.isolated_roles and args.compare == "unforced-retry"):
@@ -406,6 +438,8 @@ def main():
     if args.campaign_rates and args.campaign_rates[0] == args.campaign_rates[1]:
         parser.error("Choose two distinct campaign rates")
     runtime = args.runtime.resolve()
+    if args.file_io and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignFileIo.class").is_file():
+        parser.error("Compile the scheduled file I/O overlay for --file-io")
     if args.segment_timing and not (
             runtime / "classes/dev/jinhyeon/notificationlab/experiments/CampaignReceiptSegments.class").is_file():
         parser.error("Compile CampaignReceiptSegments with s9-scheduled-campaign-receipt-commit-segments.patch")
@@ -456,7 +490,8 @@ def main():
                  isolated_roles=args.isolated_roles, isolated_mock_memory_mib=args.isolated_mock_memory_mib or 256,
                  mock_memory_profile=args.mock_memory_profile, mock_memory_boundaries_only=args.mock_memory_boundaries_only,
                  campaign_precheck_batch=args.campaign_precheck_batch, precheck_100k=args.precheck_100k,
-                 reproduce_realtime_timeout=args.reproduce_realtime_timeout, segment_timing=args.segment_timing)
+                 reproduce_realtime_timeout=args.reproduce_realtime_timeout, segment_timing=args.segment_timing,
+                 file_io=args.file_io)
         return
     if args.compare == "warm-partitions":
         failures = []
