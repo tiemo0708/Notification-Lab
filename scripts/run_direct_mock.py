@@ -1,7 +1,9 @@
-"""Run one direct 10k HTTP Mock trial on the scheduled experiment's instrumented runtime."""
+"""Run a direct HTTP Mock trial with the scheduled experiment's instrumented runtime."""
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -12,6 +14,7 @@ from run_shared_cpu_comparison import IMAGES, docker, output, utc, write_json
 
 MAIN = "dev.jinhyeon.notificationlab.campaign.batch.DirectMockAcceptance"
 PROBE = Path(__file__).resolve().parent / "experiments" / "DirectMockAcceptance.java"
+GROUP_PROBE = PROBE.with_name("DirectMockReceiptTrial.java")
 
 
 def run(runtime, directory, campaign_file):
@@ -49,10 +52,68 @@ def run(runtime, directory, campaign_file):
             docker("rm", "--force", "--volumes", name, stdout=subprocess.DEVNULL)
 
 
+def run_grouped(runtime, directory, campaign_file):
+    uuid.UUID(campaign_file.read_text().strip())
+    endpoint = os.environ.get("DOCKER_HOST")
+    if os.environ.get("DOCKER_CONTEXT") or not endpoint:
+        endpoint = output("context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
+    if not endpoint.startswith("unix://"):
+        raise ValueError("This experiment requires a local Docker socket")
+    directory.mkdir(parents=True, exist_ok=False)
+    image = output("image", "inspect", IMAGES["app"], "--format", "{{.Id}}")
+    label = "notification-lab-direct-" + uuid.uuid4().hex[:12]
+    roles = ("mock", "0", "1")
+    names = {role: label + "-" + role for role in roles}
+    labels = ["--label", "notification-lab.experiment=" + label]
+    write_json(directory / "launch.json", dict(startedUtc=utc(), runtime=binary_manifest(runtime),
+               sources={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (PROBE, GROUP_PROBE)},
+               imageId=image, localUnixSocket=True, roles=list(roles), cpus="0-3", network="none + shared loopback",
+               targets=100_000, warm=2400, clientProcesses=2, sendersPerClient=2, mockRamMiB=768,
+               mockSwapMiB=384, mockMaxHeapMiB=128, receiptSyncBatchSize=5, receiptSyncWaitMs=1))
+    with tempfile.TemporaryDirectory() as compiled, ExitStack() as cleanup:
+        subprocess.run(["javac", "--release", "21", "-proc:none", "-d", compiled, "-cp",
+                        f"{runtime / 'classes'}:{runtime / 'lib' / '*'}", str(PROBE), str(GROUP_PROBE)], check=True)
+        docker("volume", "create", *labels, label, stdout=subprocess.DEVNULL)
+        cleanup.callback(docker, "volume", "rm", label, stdout=subprocess.DEVNULL)
+        for role in roles:
+            name = names[role]
+            mock = role == "mock"
+            net = "none" if mock else "container:" + names["mock"]
+            memory = ["--memory=768m", "--memory-swap=1152m"] if mock else ["--memory=448m"]
+            heap = ["-Xms64m", "-Xmx128m"] if mock else ["-Xms96m", "-Xmx320m"]
+            docker("create", "--name", name, *labels, "--pull=never", "--network", net, "--cpuset-cpus", "0-3",
+                   *memory, "--volume", label + ":/lab/shared", "--workdir=/lab", image, "java", *heap,
+                   "-XX:ActiveProcessorCount=4", "-Dcampaign.delivery.precheck100k=true",
+                   "-Dcampaign.delivery.receiptGroupTiming=true", "-cp", "/probe:/runtime/classes:/runtime/lib/*",
+                   "dev.jinhyeon.notificationlab.campaign.batch.DirectMockReceiptTrial", role, stdout=subprocess.DEVNULL)
+            cleanup.callback(docker, "rm", "--force", "--volumes", name, stdout=subprocess.DEVNULL)
+            docker("cp", str(runtime), name + ":/runtime")
+            docker("cp", compiled, name + ":/probe")
+            docker("cp", str(campaign_file), name + ":/campaign-id")
+            docker("start", name, stdout=subprocess.DEVNULL)
+        states = {}
+        try:
+            for role in roles:
+                docker("wait", names[role], stdout=subprocess.DEVNULL, timeout=780)
+                state = json.loads(output("inspect", "--format", "{{json .State}}", names[role]))
+                states[role] = {k: state[k] for k in ("Status", "ExitCode", "OOMKilled")}
+                if states[role] != {"Status": "exited", "ExitCode": 0, "OOMKilled": False}:
+                    raise RuntimeError(f"{role} failed; see the trial logs")
+            for file in ("report.json", "receipt-groups.bin"):
+                docker("cp", names["mock"] + ":/lab/" + file, str(directory / file))
+        finally:
+            write_json(directory / "finish.json", dict(finishedUtc=utc(), states=states))
+            for role in roles:
+                with (directory / (role + ".log")).open("w") as log:
+                    docker("logs", names[role], stdout=log, stderr=subprocess.STDOUT)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runtime", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("synthetic_campaign_id_file", type=Path)
+    parser.add_argument("--grouped-100k", action="store_true", help="Pin the isolated receipt Mock to 768 MiB and send 100k")
     args = parser.parse_args()
-    run(args.runtime.resolve(), args.output, args.synthetic_campaign_id_file.resolve())
+    selected = run_grouped if args.grouped_100k else run
+    selected(args.runtime.resolve(), args.output, args.synthetic_campaign_id_file.resolve())

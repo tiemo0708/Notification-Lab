@@ -29,6 +29,7 @@ class Receipt:
     resume: int
     insert: int
     sync: int
+    group_index: int = -1
 
 
 def read_groups(data, limit, counts):
@@ -41,7 +42,7 @@ def read_groups(data, limit, counts):
     campaign = []
     live = 0
     group_open, inserts, syncs = [], [], []
-    for _ in range(groups):
+    for group_index in range(groups):
         size, insert, sync = GROUP.unpack_from(data, offset)
         assert 1 <= size <= limit and min(insert, sync) >= 0
         offset += GROUP.size
@@ -59,7 +60,7 @@ def read_groups(data, limit, counts):
                 assert previous_fill >= fill, "A later admission cannot have waited longer for the same write"
             previous_fill = fill
             if stamp:
-                campaign.append(Receipt(stamp, lock, fill, resume, insert, sync))
+                campaign.append(Receipt(stamp, lock, fill, resume, insert, sync, group_index))
             else:
                 live += 1
     assert offset == len(data) and histogram == Counter(expected)

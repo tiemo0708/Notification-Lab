@@ -34,8 +34,8 @@ import org.springframework.boot.web.servlet.context.ServletWebServerApplicationC
 /** An isolated direct-HTTP calibration of the instrumented scheduled-campaign Mock. */
 public final class DirectMockAcceptance {
     private static final int TARGETS = WarmHttpTimings.TARGETS;
-    private static final int WARM = 2400;
-    private static final UUID WARM_ID = UUID.nameUUIDFromBytes(
+    static final int WARM = 2400;
+    static final UUID WARM_ID = UUID.nameUUIDFromBytes(
             "notification-lab-routing-warm-v1-35".getBytes(StandardCharsets.UTF_8));
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Path STORE = Path.of(".mock-data", "acceptances").toAbsolutePath();
@@ -118,12 +118,12 @@ public final class DirectMockAcceptance {
         } finally {
             for (var peer : peers) if (peer.isAlive()) peer.destroyForcibly();
         }
-        report.put("reopenedStore", verifyStoredReceipts(httpResponses));
+        report.put("reopenedStore", verifyStoredReceipts(httpResponses, TARGETS + WARM, STORE));
         report.put("result", "PASS");
         JSON.writerWithDefaultPrettyPrinter().writeValue(Path.of("report.json").toFile(), report);
     }
 
-    private record Sender(List<PushRequest> warmup, List<PushRequest> measured, Map<UUID, UUID> receipts) { }
+    record Sender(List<PushRequest> warmup, List<PushRequest> measured, Map<UUID, UUID> receipts) { }
 
     private static void runClient(int slot, URI url, UUID campaign) throws Exception {
         var settings = new ProviderProperties.Http(url, 4, 4, 200, 500, 1000, 3000);
@@ -134,10 +134,10 @@ public final class DirectMockAcceptance {
                 senders.add(new Sender(requests(WARM_ID, WARM, "WARMUP", lane), requests(campaign, TARGETS, "CAMPAIGN", lane),
                         new HashMap<>()));
             }
-            sendPhase(executor, provider, senders, true);
+            sendPhase(executor, provider, senders, true, 90);
             Files.createFile(Path.of("ready-" + slot));
             await(() -> Files.exists(Path.of("start")), List.of());
-            sendPhase(executor, provider, senders, false);
+            sendPhase(executor, provider, senders, false, 90);
             Files.createFile(Path.of("done-" + slot));
             await(() -> Files.exists(Path.of("collect")), List.of());
 
@@ -156,8 +156,8 @@ public final class DirectMockAcceptance {
         }
     }
 
-    private static void sendPhase(ExecutorService executor, HttpPushProvider provider, List<Sender> senders,
-                                  boolean warmup) throws Exception {
+    static void sendPhase(ExecutorService executor, HttpPushProvider provider, List<Sender> senders,
+                          boolean warmup, int timeoutSeconds) throws Exception {
         var jobs = new ArrayList<Callable<Void>>();
         for (var sender : senders) {
             jobs.add(() -> {
@@ -165,10 +165,10 @@ public final class DirectMockAcceptance {
                 return null;
             });
         }
-        for (var future : executor.invokeAll(jobs, 90, TimeUnit.SECONDS)) future.get();
+        for (var future : executor.invokeAll(jobs, timeoutSeconds, TimeUnit.SECONDS)) future.get();
     }
 
-    private static List<PushRequest> requests(UUID campaign, int count, String title, int sender) {
+    static List<PushRequest> requests(UUID campaign, int count, String title, int sender) {
         var result = new ArrayList<PushRequest>(count / 4);
         for (int ordinal = sender + 1; ordinal <= count; ordinal += 4) {
             var id = CampaignTargetIds.of(campaign, ordinal).notificationId();
@@ -186,18 +186,17 @@ public final class DirectMockAcceptance {
         }
     }
 
-    private static void checkStats(MockPushEndpoint.Stats s, int expected) {
+    static void checkStats(MockPushEndpoint.Stats s, int expected) {
         require(s.requests() == expected && s.accepted() == expected && s.storedAcceptances() == expected
                 && s.rateLimited() == 0 && s.busy() == 0 && s.serverErrors() == 0 && s.permanentFailures() == 0
                 && s.idempotencyReplays() == 0 && s.active() == 0 && s.maxActive() <= 4, "Mock counters mismatch");
     }
 
-    private static Map<String, Integer> verifyStoredReceipts(Map<UUID, UUID> responses) throws Exception {
-        int expected = TARGETS + WARM;
+    static Map<String, Integer> verifyStoredReceipts(Map<UUID, UUID> responses, int expected, Path store) throws Exception {
         require(responses.size() == expected && new HashSet<>(responses.values()).size() == expected,
                 "HTTP receipt IDs must be unique across both cohorts");
         int matched = 0;
-        try (var db = DriverManager.getConnection("jdbc:h2:file:" + STORE + ";IFEXISTS=TRUE;ACCESS_MODE_DATA=r", "sa", "");
+        try (var db = DriverManager.getConnection("jdbc:h2:file:" + store + ";IFEXISTS=TRUE;ACCESS_MODE_DATA=r", "sa", "");
              var select = db.createStatement();
              var rows = select.executeQuery("SELECT notification_id, provider_id FROM mock_acceptance")) {
             while (rows.next()) {
