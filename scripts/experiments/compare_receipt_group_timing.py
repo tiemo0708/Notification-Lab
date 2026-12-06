@@ -1,4 +1,4 @@
-"""Reconcile a grouped→single 100k pair against the forward pair and separate collection from durable IO."""
+"""Reconcile 100k receipt-sync trials in execution order and compare Mock writes with worker commits."""
 import argparse
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -139,23 +139,17 @@ def paired_effect(rows):
                                                          group["receiptSync"]["receiptsPerSync"]))
 
 
-def compare(root, runtime, prior):
-    if not __debug__:
-        raise RuntimeError("Run the comparison with assertions enabled")
-    forward = read(prior)
-    assert [(r["receiptSyncBatchSize"], r["status"]) for r in forward["runs"]] == [(1, "completed"), (5, "completed")]
-    assert forward["targetsPerRun"] == 100_000
-    manifest = binary_manifest(runtime)
-    assert manifest["lib"] == forward["runtime"]["lib"]
+def measured_pair(root, runtime, conditions, order):
     rows = []
-    for name, limit in (("01-grouped", 5), ("02-single", 1)):
-        directory = root / name
+    mode_names = {1: "single", 5: "grouped"}
+    for position, limit in enumerate(order, 1):
+        directory = root / f"{position:02}-{mode_names[limit]}"
         settings, row = trial(directory, runtime, 768)
         for key in ("flags", "peerFlags"):
             for flag in (*FLAGS, f"-Dcampaign.delivery.receiptSyncBatchSize={limit}"):
                 assert settings[key].count(flag) == 1
                 settings[key].remove(flag)
-        assert settings == forward["conditions"], "Workload, infrastructure or non-diagnostic flags changed"
+        assert settings == conditions, "Workload, infrastructure or non-diagnostic flags changed"
         if rows:
             assert epoch_ns(rows[-1]["finishedUtc"]) < epoch_ns(row["startedUtc"])
         row["receiptSyncBatchSize"] = limit
@@ -165,6 +159,18 @@ def compare(root, runtime, prior):
             report = read(next((case / "reports").rglob("result.json")))
             row["timing"] = timing(case, report, row)
         rows.append(row)
+    return rows
+
+
+def compare(root, runtime, prior):
+    if not __debug__:
+        raise RuntimeError("Run the comparison with assertions enabled")
+    forward = read(prior)
+    assert [(r["receiptSyncBatchSize"], r["status"]) for r in forward["runs"]] == [(1, "completed"), (5, "completed")]
+    assert forward["targetsPerRun"] == 100_000
+    manifest = binary_manifest(runtime)
+    assert manifest["lib"] == forward["runtime"]["lib"]
+    rows = measured_pair(root, runtime, forward["conditions"], (5, 1))
     return dict(pairedEffects=dict(forward=paired_effect(forward["runs"]), reverse=paired_effect(rows)),
                 conditions=forward["conditions"], extraTimingFlags=list(FLAGS), targetsPerRun=100_000,
                 runtime=manifest, forwardRuntime=forward["runtime"], thresholds=forward["thresholds"],
@@ -173,9 +179,59 @@ def compare(root, runtime, prior):
                                              "meetsBoth", "workerStages")} for r in forward["runs"]], reverse=rows)
 
 
+def phase_cost(windows):
+    # Every window has 10,000 unique receipts. JDBC group sizes can change between windows.
+    elapsed = sum(w["elapsedMs"] for w in windows)
+    costs = dict(targets=len(windows) * 10_000, elapsedMs=elapsed,
+                 mockWriteMsPerReceipt=sum(w["mockMsPerReceipt"]["write"] for w in windows) / len(windows),
+                 mockFillMsPerReceipt=sum(w["mockMsPerReceipt"]["fill"] for w in windows) / len(windows))
+    for phase, name in (("ADMITTED", "claim"), ("RESULT", "result")):
+        measurements = [w["jdbcCommit"][phase] for w in windows]
+        count = sum(m["count"] for m in measurements)
+        assert count > 0
+        costs[name + "CommitCount"] = count
+        costs[name + "MsPerCommit"] = sum(m["sumMs"] for m in measurements) / count
+    return costs
+
+
+def compare_tail(row):
+    summary = {k: row[k] for k in ("run", "receiptSyncBatchSize", "status")}
+    if row["status"] != "completed":
+        return summary
+    windows = row["timing"]["windows"]
+    assert [w["through"] for w in windows] == list(range(10_000, 100_001, 10_000))
+    early, late = phase_cost(windows[:7]), phase_cost(windows[7:])
+    assert isclose(early["elapsedMs"] + late["elapsedMs"], row["acceptanceMs"]["last"], rel_tol=0, abs_tol=1e-6)
+    ratio = {metric: late[metric] / early[metric]
+             for metric in ("mockWriteMsPerReceipt", "claimMsPerCommit", "resultMsPerCommit")}
+    summary.update(first70000=early, last30000=late, lateToEarlyRatio=ratio)
+    return summary
+
+
+def forward_repeat(root, runtime, prior):
+    if not __debug__:
+        raise RuntimeError("Run the comparison with assertions enabled")
+    baseline = read(prior)
+    reverse = baseline["reverse"]
+    assert [(r["receiptSyncBatchSize"], r["status"]) for r in reverse] == [(5, "completed"), (1, "completed")]
+    assert baseline["targetsPerRun"] == 100_000 and baseline["extraTimingFlags"] == list(FLAGS)
+    assert binary_manifest(runtime) == baseline["runtime"], "The instrumented classes or dependencies changed"
+    forward = measured_pair(root, runtime, baseline["conditions"], (1, 5))
+    assert epoch_ns(reverse[-1]["finishedUtc"]) < epoch_ns(forward[0]["startedUtc"])
+    return dict(targetsPerRun=100_000, conditions=baseline["conditions"], thresholds=baseline["thresholds"],
+                extraTimingFlags=list(FLAGS), runtime=baseline["runtime"], priorReverseFile=prior.name,
+                priorReverseSha256=sha256(prior.read_bytes()).hexdigest(), forward=forward,
+                phaseComparison=dict(priorReverse=[compare_tail(r) for r in reverse],
+                                     forward=[compare_tail(r) for r in forward]),
+                pairedEffects=dict(priorReverse=paired_effect(reverse), forward=paired_effect(forward)))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("runs", "runtime", "forward", "output"):
+    parser.add_argument("--forward-repeat", action="store_true",
+                        help="Compare single→grouped against an instrumented grouped→single report")
+    for name in ("runs", "runtime", "prior", "output"):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
-    args.output.write_text(json.dumps(compare(args.runs, args.runtime, args.forward), indent=2, allow_nan=False) + "\n")
+    aggregate = forward_repeat if args.forward_repeat else compare
+    args.output.write_text(json.dumps(aggregate(args.runs, args.runtime, args.prior), indent=2, allow_nan=False) + "\n")
