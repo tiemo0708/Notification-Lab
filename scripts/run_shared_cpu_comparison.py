@@ -24,6 +24,7 @@ CampaignAcceptanceCheckpoint.java, CampaignTimeoutRehearsal.java and IsolatedCam
 For --segment-timing, apply s9-scheduled-campaign-receipt-commit-segments.patch on this runtime
 and compile CampaignReceiptSegments.java alongside the patched classes.
 For --file-io, layer s9-scheduled-campaign-file-io.patch and CampaignFileIo.java on that runtime.
+For --receipt-sync-batch-size, compile the current Mock sources and apply s9-scheduled-campaign-receipt-sync.patch to the isolated Mock harness.
 All images must be cached.
 """
 import argparse
@@ -124,13 +125,15 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
              delayed_response=False, observe_unforced=False, guarded_result_update=None, http_cpu_window=False,
              isolated_roles=False, isolated_mock_memory_mib=256, mock_memory_profile=False,
              mock_memory_boundaries_only=False, campaign_precheck_batch=None, precheck_100k=False,
-             reproduce_realtime_timeout=None, segment_timing=False, file_io=False):
+             reproduce_realtime_timeout=None, segment_timing=False, file_io=False, receipt_sync_batch_size=None):
     measure_mock_memory = mock_memory_profile or mock_memory_boundaries_only
     if measure_mock_memory and (not isolated_roles or (mock_memory_profile and mock_memory_boundaries_only)):
         raise ValueError("Select one Mock memory mode with isolated roles")
     label_suffix = f"-{campaign_rate}qps" if compare_rate else ""
     flags = [*FLAGS, f"-Dcampaign.delivery.campaignRate={campaign_rate}"]
     targets = 100_000 if precheck_100k else 10_000
+    if receipt_sync_batch_size is not None:
+        flags.append(f"-Dcampaign.delivery.receiptSyncBatchSize={receipt_sync_batch_size}")
     if segment_timing:
         flags.append("-Dcampaign.delivery.segmentTiming=true")
     if file_io:
@@ -312,6 +315,8 @@ SQL
             if state["ExitCode"] == 0 and any(p != {"Status": "exited", "ExitCode": 0, "OOMKilled": False}
                                              for p in peer_states.values()):
                 raise RuntimeError("An isolated role exited abnormally")
+            if receipt_sync_batch_size is not None and state["ExitCode"] == 0:
+                docker("cp", app + ":/lab/shared/receipt-sync.json", str(case / "receipt-sync.json"))
             if segment_timing and state["ExitCode"] == 0:
                 for filename in ("receipt-segments.bin", "window-campaign-a.bin", "window-campaign-b.bin"):
                     docker("cp", app + ":/lab/shared/" + filename, str(case / filename))
@@ -401,6 +406,8 @@ def main():
                         help="Compare one-target and up-to-five-target checks before Redis admission")
     parser.add_argument("--precheck-100k", action="store_true",
                         help="Measure 100,000 prepared targets with aggregate precheck counts and per-acceptance timing")
+    parser.add_argument("--receipt-sync-batch-size", type=int, choices=(1, 5),
+                        help="Compare durable Mock receipt groups with a fixed 1 ms collection window")
     parser.add_argument("--segment-timing", action="store_true",
                         help="Capture Mock receipt writes and actual worker commits for each 10,000 acceptances")
     parser.add_argument("--file-io", action="store_true",
@@ -408,6 +415,10 @@ def main():
     parser.add_argument("--reproduce-realtime-timeout", choices=("baseline", "mixed"),
                         help="Hold the first realtime POST in this phase until its five-second client deadline")
     args = parser.parse_args()
+    if args.receipt_sync_batch_size is not None and not (
+            args.precheck_100k and args.mock_memory_boundaries_only and args.isolated_mock_memory_mib == 768
+            and args.campaign_precheck_batch == "true" and not args.segment_timing and not args.reproduce_realtime_timeout):
+        parser.error("--receipt-sync-batch-size requires grouped 100k prechecks, 768 MiB and boundary-only measurements")
     if args.file_io and not (args.segment_timing and args.isolated_mock_memory_mib == 768
                              and args.mock_memory_boundaries_only and args.campaign_precheck_batch == "true"
                              and not args.reproduce_realtime_timeout):
@@ -491,7 +502,7 @@ def main():
                  mock_memory_profile=args.mock_memory_profile, mock_memory_boundaries_only=args.mock_memory_boundaries_only,
                  campaign_precheck_batch=args.campaign_precheck_batch, precheck_100k=args.precheck_100k,
                  reproduce_realtime_timeout=args.reproduce_realtime_timeout, segment_timing=args.segment_timing,
-                 file_io=args.file_io)
+                 file_io=args.file_io, receipt_sync_batch_size=args.receipt_sync_batch_size)
         return
     if args.compare == "warm-partitions":
         failures = []

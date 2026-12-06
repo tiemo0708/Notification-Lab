@@ -39,7 +39,6 @@ public class MockPushEndpoint {
     private final AtomicInteger active = new AtomicInteger();
     private final AtomicInteger maxActive = new AtomicInteger();
     private final LongAdder idempotencyReplays = new LongAdder();
-    private boolean storageFailed;
     private record Reply(ResponseEntity<?> response, boolean acquiredSlot) { }
 
     public MockPushEndpoint(HttpMockProperties settings, ObjectMapper mapper, Validator validator, MockAcceptanceStore acceptances) {
@@ -88,9 +87,15 @@ public class MockPushEndpoint {
         }
     }
 
-    private synchronized Reply begin(UUID key, byte[] fingerprint) {
+    private Reply begin(UUID key, byte[] fingerprint) {
+        synchronized (acceptances) {
+            return admit(key, fingerprint);
+        }
+    }
+
+    // The store releases its monitor only while a group is collecting pending receipts.
+    private Reply admit(UUID key, byte[] fingerprint) {
         if (key != null) {
-            if (storageFailed) return storageUnavailable();
             MockAcceptanceStore.Acceptance first;
             try {
                 first = acceptances.find(key);
@@ -104,7 +109,7 @@ public class MockPushEndpoint {
                 idempotencyReplays.increment();
                 return new Reply(accepted(first.providerId()), false);
             }
-            if (settings.mode() == HttpMockProperties.Mode.SUCCESS && acceptances.count() >= settings.idempotencyCapacity()) {
+            if (settings.mode() == HttpMockProperties.Mode.SUCCESS && acceptances.reservedCount() >= settings.idempotencyCapacity()) {
                 return new Reply(error(503, "MOCK_IDEMPOTENCY_CAPACITY"), false);
             }
         }
@@ -149,8 +154,6 @@ public class MockPushEndpoint {
     }
 
     private Reply storageUnavailable() {
-        // A failed commit or sync can leave the receipt's durability uncertain until the store is reopened.
-        storageFailed = true;
         return new Reply(error(503, "MOCK_IDEMPOTENCY_STORAGE_UNAVAILABLE"), false);
     }
 
@@ -172,6 +175,8 @@ public class MockPushEndpoint {
         return new Stats(requests.sum(), accepted.sum(), rateLimited.sum(), serverErrors.sum(),
                 permanentFailures.sum(), busy.sum(), active.get(), maxActive.get(), idempotencyReplays.sum(), acceptances.count());
     }
+
+    public Map<Integer, Long> receiptSyncs() { return acceptances.syncCounts(); }
 
     @GetMapping("/mock/config")
     public HttpMockProperties config() { return settings; }

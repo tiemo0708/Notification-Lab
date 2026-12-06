@@ -7,19 +7,32 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import org.springframework.stereotype.Component;
 
-/** One embedded store per Mock process. The endpoint serializes reads and writes. */
+/** One embedded connection and at most one unacknowledged group per Mock process. */
 @Component
-final class MockAcceptanceStore {
+class MockAcceptanceStore {
     record Acceptance(byte[] fingerprint, UUID providerId) { }
 
     private final Connection connection;
     private final boolean persistent;
+    private final int batchSize;
+    private final long waitNanos;
+    private final Map<UUID, Acceptance> pending = new LinkedHashMap<>();
+    private final long[] syncCounts;
+    private long deadline;
+    private SQLException failure;
     private volatile int count;
 
     MockAcceptanceStore(HttpMockProperties properties) throws IOException, SQLException {
+        batchSize = properties.receiptSyncBatchSize();
+        waitNanos = TimeUnit.MILLISECONDS.toNanos(properties.receiptSyncWaitMs());
+        syncCounts = new long[batchSize + 1];
         String file = properties.idempotencyFile();
         persistent = !":memory:".equals(file);
         connection = DriverManager.getConnection(persistent ? fileUrl(file) : "jdbc:h2:mem:", "sa", "");
@@ -52,35 +65,108 @@ final class MockAcceptanceStore {
         return "jdbc:h2:file:" + path + ";WRITE_DELAY=0";
     }
 
-    Acceptance find(UUID key) throws SQLException {
+    synchronized Acceptance find(UUID key) throws SQLException {
+        requireHealthy();
+        Acceptance staged = pending.get(key);
+        if (staged != null) {
+            awaitDurable(key, staged);
+            return staged;
+        }
         try (var query = connection.prepareStatement(
                 "SELECT fingerprint, provider_id FROM mock_acceptance WHERE notification_id = ?")) {
             query.setObject(1, key);
             try (var row = query.executeQuery()) {
                 return row.next() ? new Acceptance(row.getBytes(1), row.getObject(2, UUID.class)) : null;
             }
+        } catch (SQLException readFailure) {
+            throw fail(readFailure);
         }
     }
 
-    void save(UUID key, byte[] fingerprint, UUID providerId) throws SQLException {
-        try (var insert = connection.prepareStatement("INSERT INTO mock_acceptance VALUES (?, ?, ?)")) {
-            insert.setObject(1, key);
-            insert.setBytes(2, fingerprint);
-            insert.setObject(3, providerId);
-            insert.executeUpdate();
-        }
-        if (persistent) {
-            try (var sync = connection.createStatement()) {
-                sync.execute("CHECKPOINT SYNC");
+    synchronized void save(UUID key, byte[] fingerprint, UUID providerId) throws SQLException {
+        requireHealthy();
+        if (pending.isEmpty()) deadline = System.nanoTime() + waitNanos;
+        var receipt = new Acceptance(fingerprint, providerId);
+        pending.put(key, receipt);
+        awaitDurable(key, receipt);
+    }
+
+    private void awaitDurable(UUID key, Acceptance receipt) throws SQLException {
+        boolean interrupted = false;
+        try {
+            while (pending.get(key) == receipt) {
+                long remaining = deadline - System.nanoTime();
+                if (pending.size() >= batchSize || remaining <= 0 || interrupted) {
+                    persistGroup();
+                } else {
+                    try {
+                        TimeUnit.NANOSECONDS.timedWait(this, remaining);
+                    } catch (InterruptedException ex) {
+                        interrupted = true;
+                    }
+                }
             }
+            requireHealthy();
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
         }
-        count++;
+    }
+
+    private void persistGroup() throws SQLException {
+        int size = pending.size();
+        String values = String.join(", ", Collections.nCopies(size, "(?, ?, ?)"));
+        try (var insert = connection.prepareStatement(
+                "INSERT INTO mock_acceptance (notification_id, fingerprint, provider_id) VALUES " + values)) {
+            int i = 1;
+            for (var entry : pending.entrySet()) {
+                insert.setObject(i++, entry.getKey());
+                insert.setBytes(i++, entry.getValue().fingerprint());
+                insert.setObject(i++, entry.getValue().providerId());
+            }
+            if (insert.executeUpdate() != size) throw new SQLException("Incomplete receipt group");
+            if (persistent) {
+                checkpoint();
+                syncCounts[size]++;
+            }
+        } catch (SQLException writeFailure) {
+            throw fail(writeFailure);
+        }
+        count += size;
+        pending.clear();
+        notifyAll();
+    }
+
+    void checkpoint() throws SQLException {
+        try (var sync = connection.createStatement()) {
+            sync.execute("CHECKPOINT SYNC");
+        }
+    }
+
+    private void requireHealthy() throws SQLException {
+        if (failure != null) throw failure;
+    }
+
+    // A failed commit or sync leaves durability uncertain until this store is reopened.
+    private SQLException fail(SQLException cause) {
+        failure = cause;
+        pending.clear();
+        notifyAll();
+        return cause;
+    }
+
+    synchronized int reservedCount() { return count + pending.size(); }
+
+    synchronized Map<Integer, Long> syncCounts() {
+        Map<Integer, Long> result = new LinkedHashMap<>();
+        for (int i = 1; i < syncCounts.length; i++) result.put(i, syncCounts[i]);
+        return result;
     }
 
     int count() { return count; }
 
     @PreDestroy
-    void close() throws SQLException {
+    synchronized void close() throws SQLException {
+        fail(new SQLException("Mock receipt store closed"));
         connection.close();
     }
 }

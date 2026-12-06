@@ -190,7 +190,9 @@ class HttpMockServerTest {
     @Test
     void rejectsUnboundedOrInvalidConfiguration() {
         for (String setting : List.of("--mock.http.response-delay-ms=10001", "--mock.http.requests-per-window=0",
-                "--mock.http.window-ms=0", "--mock.http.max-in-flight=9", "--mock.http.mode=UNKNOWN")) {
+                "--mock.http.window-ms=0", "--mock.http.max-in-flight=9", "--mock.http.mode=UNKNOWN",
+                "--mock.http.receipt-sync-batch-size=0", "--mock.http.receipt-sync-batch-size=6",
+                "--mock.http.receipt-sync-wait-ms=-1", "--mock.http.receipt-sync-wait-ms=101")) {
             assertThatThrownBy(() -> start(setting)).isInstanceOf(Exception.class);
         }
     }

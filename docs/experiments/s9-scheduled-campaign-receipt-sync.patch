@@ -1,0 +1,32 @@
+--- a/scripts/experiments/IsolatedCampaignMock.java
++++ b/scripts/experiments/IsolatedCampaignMock.java
+@@ -114,6 +114,8 @@
+         spring.addInitializers(ctx -> ctx.getBeanFactory().registerSingleton("pilotAudit", audit));
+         try (var ctx = spring.run("--server.address=127.0.0.1", "--server.port=18081",
+                 "--mock.http.idempotency-file=" + Path.of(".mock-data", UUID.randomUUID().toString()).toAbsolutePath(),
++                "--mock.http.receipt-sync-batch-size=" + Integer.getInteger("campaign.delivery.receiptSyncBatchSize", 1),
++                "--mock.http.receipt-sync-wait-ms=1",
+                 "--mock.http.mode=SUCCESS", "--mock.http.response-delay-ms=1", "--mock.http.max-in-flight=8",
+                 "--mock.http.requests-per-window=10000", "--mock.http.window-ms=1000",
+                 "--logging.level.root=WARN", "--spring.main.banner-mode=off")) {
+@@ -147,6 +149,8 @@
+             if (audit.summary().get("uniqueCampaign") != 0 || !Instant.now().isBefore(scheduled)) {
+                 throw new IOException("Campaign already started");
+             }
++            var measureSync = System.getProperty("campaign.delivery.receiptSyncBatchSize") != null;
++            var beforeSync = measureSync ? endpoint.receiptSyncs() : Map.<Integer, Long>of();
+             try (var fileIo = CampaignFileIo.open(groups)) {
+                 var window = new CampaignCpuWindow(groups);
+                 if (CampaignReceiptSegments.ENABLED) CampaignReceiptSegments.arm(targets);
+@@ -160,6 +164,11 @@
+                 }
+                 if (fileIo != null) fileIo.finish(CONTROL);
+             }
++            if (measureSync) {
++                post("receipt-sync.json", Map.of("sizeLimit", endpoint.config().receiptSyncBatchSize(),
++                        "waitMs", endpoint.config().receiptSyncWaitMs(), "before", beforeSync,
++                        "after", endpoint.receiptSyncs(), "stored", endpoint.stats().storedAcceptances()));
++            }
+             var receipts = Map.<String, String>of();
+             if (Boolean.getBoolean("campaign.delivery.precheck100k")) {
+                 UnforcedCampaignEvidence.exportReceipts(endpoint, CONTROL.resolve("receipts.tsv"));

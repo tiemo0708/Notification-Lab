@@ -1434,7 +1434,7 @@ python3 -m scripts.experiments.summarize_campaign_segments run runtime result.js
 - 첫 4만 건과 뒤 6만 건 사이 H2 동기화가 호출당 0.567→1.751ms, MySQL redo 로그가 0.215→0.686ms, 바이너리 로그가 0.582→2.142ms로 늘었다. 1만 건당 H2 동기화 횟수는 10,055~10,170회였다. 호출 수가 비슷해도 각 호출을 기다리는 시간이 후반에 길어졌다.
 - 가장 느린 7만~8만 구간에서 H2 동기화만 누적 26.753초였다. 같은 구간 MySQL redo·바이너리 로그는 각각 10.999초·14.375초였다. 두 프로세스와 MySQL 내부 스레드가 동시에 작업하므로 이 세 값을 더해 구간 소요 시간을 계산할 수 없다.
 - 마지막 1만 건에서 MySQL의 데이터 파일 동기화가 1,173회, 평균 5.191ms까지 늘었다. MySQL I/O 대기 비율은 20.26%였고, 같은 구간에서 워커의 JDBC 결과 커밋은 평균 10.124ms였다. 데이터 파일의 동기화·로그 동기화는 DB 전체 지표여서 이 숫자만으로 특정 워커 트랜잭션과 일대일로 연결하기 어렵다.
-- Linux가 보고한 VM 블록 장치는 두 컨테이너 모두 `254:0`이었다. 같은 장치에서 두 경로의 지연이 함께 관측됐지만, 물리 디스크의 경합이 각각의 지연을 얼마나 일으켰는지는 이번 한 회차에서 분리하지 못했다. 다음 비교는 Mock의 단건 영수증과 최대 5건 묶음 영속화다. 양쪽 모두 파일 동기화가 성공한 뒤 HTTP 202를 반환하고, 수락 직후 장애·재시도에서 동일 영수증이 유지되는지 확인한다.
+- Linux가 보고한 VM 블록 장치는 두 컨테이너 모두 `254:0`이었다. 같은 장치에서 두 경로의 지연이 함께 관측됐지만, 물리 디스크의 경합이 각각의 지연을 얼마나 일으켰는지는 이번 한 회차에서 분리하지 못했다. 후속 실험에서 단건과 최대 5건 묶음의 수락 성능, 응답 순서, 재시작 뒤 영수증을 확인했다. [비교 결과](#캠페인-10만-건의-단건-및-묶음-영수증-동기화)
 
 **측정 범위와 검증**
 
@@ -1456,6 +1456,54 @@ python3 scripts/run_shared_cpu_comparison.py runtime run synthetic-id.txt \
   --mock-memory-boundaries-only --campaign-precheck-batch true --precheck-100k --segment-timing --file-io
 python3 -m scripts.experiments.summarize_campaign_file_io run runtime result.json
 ```
+
+## 캠페인 10만 건의 단건 및 묶음 영수증 동기화
+
+로컬 Linux Docker에서 합성 캠페인 100,000건을 두 번 예약 발송했다. 기준 시각은 준비가 끝난 캠페인의 예약 시각이고, 마지막 수락은 Mock이 마지막 고유 캠페인 알림에 202를 반환한 시각이다. 실시간 API p95는 같은 발송 구간에 별도로 보낸 실시간 알림 생성 요청의 클라이언트 응답 시간으로 계산했다.
+
+| 영수증 동기화 | 첫 수락 | 95% 수락 | 마지막 수락 | 평균 수락/초 | 실시간 API p95 (표본 수) | 두 기준 동시 충족 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 단건 | 0.174초 | 126.590초 | 135.935초 | 735.6 | 19.38ms (647건) | 미충족 |
+| 최대 5건 | 0.131초 | 128.828초 | 135.809초 | 736.3 | 15.58ms (649건) | 미충족 |
+
+두 기준은 마지막 수락 120초 이내와 실시간 API p95 50ms 이하다. 두 기준을 함께 충족한 회차는 0/2회였다. 묶음의 마지막 수락은 단건보다 0.126초(0.1%) 짧았다. 두 방식을 단건→묶음 순서로 한 번씩 측정해 반복 실행의 변동폭은 추정하지 않았다. 발송 구간의 동기화 호출은 53.7% 줄었다. 같은 구간에서 Linux가 집계한 Mock의 I/O 대기 비율은 4.68→1.72%였고, 워커가 본 공급자 호출 평균은 3.25→3.76ms였다. 실제 요청이 함께 모이기를 기다리는 시간도 이 호출에 포함된다.
+
+**실제로 디스크 동기화를 얼마나 묶었나**
+
+두 실행은 같은 Java 클래스 385개와 의존 JAR 121개를 사용했다. 캠페인 4파티션, 워커 JVM 2개에 컨슈머 2개씩, 공유 CPU 4개, MySQL 2 CPU, Mock 768MiB(힙 상한 128MiB, 스왑 상한 384MiB), Redis 캠페인 허가 초당 1,000건과 균등 배정을 고정했다. 허가 전 DB 확인·선점·결과 저장도 양쪽 모두 최대 5건이었다. 실시간 타임아웃과 응답 지연 장애는 주입하지 않았다. Mock의 정상 응답 지연은 1ms로 고정했다.
+
+| 발송 구간 | 저장한 영수증 | 완료한 동기화 | 회당 영수증 | 1건 그룹 | 2건 그룹 | 3건 그룹 | 4건 그룹 | 5건 그룹 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 단건 | 100,647 | 100,647 | 1.00 | 100,647 | 0 | 0 | 0 | 0 |
+| 최대 5건 | 100,649 | 46,557 | 2.16 | 13,860 | 16,844 | 10,375 | 5,414 | 64 |
+
+H2의 `CHECKPOINT SYNC`가 성공한 호출을 한 번으로 센다. 두 실행 모두 예열 2,400건과 발송 전 실시간 요청 50건을 제외했고, 발송 중 들어온 캠페인과 실시간 요청의 영수증을 함께 셌다. 묶음은 다섯 번째 건이 도착하거나 첫 건에 대해 설정한 1ms 대기가 끝나면 그때 모인 행들을 한 SQL 문으로 저장한다. 스케줄링과 디스크 쓰기 시간은 이 대기에 더해진다. [영수증 저장 코드](../src/mockServer/java/dev/jinhyeon/notificationmock/MockAcceptanceStore.java) · [H2 2.3.232의 동기화 구현](https://github.com/h2database/h2database/blob/version-2.3.232/h2/src/main/org/h2/command/dml/TransactionCommand.java#L58-L61)
+
+**내구성과 재시작**
+
+- 멱등성 키를 보낸 원 요청과 재시도가 같은 저장 결과를 기다린다. 파일 H2는 두 설정 모두 `WRITE_DELAY=0`이다. 실제 HTTP 테스트에서 체크포인트 직전과 디스크 동기화가 끝나고 저장 메서드가 반환하기 직전을 각각 멈춰, 그동안 클라이언트에 응답 헤더가 도착하지 않았음을 확인했다. 게이트를 풀자 202와 같은 영수증이 돌아왔다. 테스트에서 5건 그룹을 확실히 채우기 위한 수집 대기는 100ms였고 성능 측정과 별도 JVM 재시작 실험은 모두 1ms였다.
+- 체크포인트 오류를 주입하자 대기하던 요청과 후속 요청이 503을 받았고 성공 응답 수는 0이었다. 저장 용량이 한 자리만 남은 상태에서 서로 다른 두 키가 동시에 들어와도 한 키만 수락했다. [동기화 경계 테스트](../src/test/java/dev/jinhyeon/notificationmock/ReceiptSyncTest.java)
+- 부하와 같은 4 CPU·768MiB 및 Temurin 21 JRE의 Linux 컨테이너에서 클라이언트가 마지막 202 응답을 읽고 단건 2.091ms, 묶음 4.392ms 뒤에 SIGKILL을 보냈다. 부하 실행과 별개인 재시작 검증에서만 응답에 완료한 동기화 카운터를 실어, 종료 직전 다섯 영수증이 실제로 한 그룹에 저장된 것을 확인했다. 같은 파일로 새 JVM을 시작해 재시도 전 각각 1건과 5건이 이미 저장돼 있음을 확인했다. 재시도 1/1건과 5/5건이 최초 영수증 ID와 일치했고 재시작 뒤 신규 수락은 모두 0건이었다. 단건과 묶음 모두 같은 키의 본문을 바꾸면 409를 반환했다. 종료한 대상은 Mock 프로세스이고, 같은 로컬 디스크의 H2 파일을 다시 열었다. [재시작 검증 도구](../scripts/experiments/verify_receipt_sync_restart.py)
+- 각 회차에서 캠페인 100,000건을 모두 확인했다. 예열·실시간을 포함해 MySQL 발송 기록과 Mock 영수증이 단건 103,097쌍, 묶음 103,099쌍 일치했다. 캠페인 유실과 추가 수락, 최종 Kafka lag와 DLQ는 각각 0건이었다. 발송 중 멱등 재응답은 각각 0건과 0건이었다.
+
+**재실행**
+
+직전 파일 I/O 실험의 계측 런타임을 복사한다. Java 21로 이 회차의 `HttpMockProperties`, `MockAcceptanceStore`, `MockPushEndpoint`와 [측정 패치](experiments/s9-scheduled-campaign-receipt-sync.patch)를 적용한 `IsolatedCampaignMock`을 같은 클래스 경로에 컴파일한다. 이번에는 영수증별 추적을 끄고 예약 발송 전후의 그룹 카운터 차이를 집계했다. 같은 합성 UUID 파일과 새 출력 폴더를 사용한다. 재시작 검증은 같은 Temurin 21 JRE 이미지를 사용한다. 로컬 JDK 21로 응답 관측기를 컴파일하고, 캐시된 UBI의 Python으로 접속해 별도 네트워크가 없는 Linux 컨테이너 안에서 Mock JVM을 종료·재기동한다. [Linux 재시작 실행기](../scripts/experiments/verify_receipt_sync_restart_linux.py)
+
+```sh
+python3 -m scripts.experiments.verify_receipt_sync_restart_linux runtime runs/crash
+for mode in 01-single 02-grouped; do
+  case "$mode" in 01-single) limit=1 ;; 02-grouped) limit=5 ;; esac
+  python3 scripts/run_shared_cpu_comparison.py runtime "runs/$mode" synthetic-id.txt \
+    --compare unforced-retry --request-partitions 4 --guarded-result-update false \
+    --http-cpu-window --isolated-roles --isolated-mock-memory-mib 768 \
+    --mock-memory-boundaries-only --campaign-precheck-batch true --precheck-100k \
+    --receipt-sync-batch-size "$limit" || exit 1
+done
+python3 -m scripts.experiments.compare_campaign_receipt_sync runs runtime runs/crash/restart result.json
+```
+
+기본 Gradle 테스트 473개(동기화 경계 4개 포함), 부하 JUnit 2개, Python 검증 테스트 48개를 새로 실행해 모두 통과했다. 실패와 건너뜀은 0개였다. 실행 뒤 실험 라벨이 붙은 컨테이너·네트워크·볼륨은 모두 0개였다. [측정·재시작 결과 JSON](experiments/s9-local-campaign-receipt-sync-100k-2026-12-06.json)
 
 ## AWS가 필요한가
 
