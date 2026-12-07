@@ -1924,7 +1924,7 @@ python3 -m scripts.experiments.compare_direct_receipt_storage "$out" \
 - **무주입 ①.** 서버 필터 진입 뒤 클라이언트 시간 초과까지 1,003.6ms였다. 이 구간을 포함한 실패 호출에서 H2 파일 동기화 3회가 관측됐다. MySQL 타이머를 읽는 간격이 최대 1,123.4ms로 벌어져 호출 안에 온전히 들어온 표본은 0개였다. 요청과 겹칠 가능성이 있는 리두·바이너리 로그 동기화의 최대값은 각각 367.6ms와 38.1ms였다. 이 수치로 첫 실패의 주된 대기를 특정할 수 없다.
 - **무주입 ②.** H2 동기화는 HTTP 호출 시작 42.5ms 뒤에 시작해 클라이언트 시간 초과 187.0ms 뒤에 끝났다. 한 번의 호출이 총 1,154.8ms 걸렸고 클라이언트 대기와 967.8ms 겹쳤다. 실패 요청을 처리한 서블릿 스레드와 이 파일을 동기화한 스레드는 달랐다.
 - 같은 H2 동기화와 MySQL 리두 로그 동기화(총 1,017.0ms)가 최소 692.2ms, 바이너리 로그 동기화(총 1,165.0ms)가 최소 923.1ms 겹쳤다. **클라이언트가 기다리는 동안 세 작업 모두가 동시에 진행된 구간은 최소 692.2ms**였다. VM 블록 장치 `254:0`에서는 경계가 요청 안에 든 두 표본 사이에 쓰기 123회, busy 705ms, 가중 I/O 시간 14,901ms를 기록했다. 이 814.2ms에서 평균 미완료 I/O가 18.30개였다. 같은 VM의 다른 작업도 장치 카운터에 포함된다.
-- 다음 진단에서는 합성 요청이 어느 영수증 묶음에 참여했는지, 저장을 맡은 스레드와 실패 요청이 모니터를 기다린 구간을 연결한다. 지금 자료로는 두 번째 실패 당시 공유 저장장치에서 긴 동기화가 겹쳤다는 것까지 확인했다.
+- 후속 실험에서 합성 요청과 영수증 묶음 및 저장 스레드를 함께 추적했다. [요청별 계측](#실패-요청의-영수증-묶음과-저장소-잠금-대기) 지금 자료로는 두 번째 실패 당시 공유 저장장치에서 긴 동기화가 겹쳤다는 것까지 확인했다.
 
 ### 측정 방법과 검증 범위
 
@@ -1949,6 +1949,65 @@ python3 -m scripts.experiments.summarize_direct_timeout_io \
   docs/experiments/s9-local-campaign-receipt-sync-forward-timed-100k-2026-12-07.json \
   "$out/verified.json" "$out/rehearsal" "$out/natural-01"
 ```
+
+## 실패 요청의 영수증 묶음과 저장소 잠금 대기
+
+2026-12-07 로컬에서 실패 요청 한 건이 어느 묶음에 참여했고 어느 스레드의 저장을 기다렸는지 확인할 수 있게 했다. 직전 자연 시간 초과 두 회차는 218건·59,267건에서 중단됐고, 두 번째 호출은 다른 스레드의 H2 동기화와 967.8ms 겹쳤다. 당시의 요청별 묶음 번호는 남아 있지 않아 새 무주입 회차와 두 종류의 지연 대조 시험을 실행했다. [검증 결과 JSON](experiments/s9-local-direct-receipt-wait-2026-12-07.json) · [직전 시간 초과 기록](experiments/s9-local-direct-timeout-io-2026-12-07.json)
+
+### 지연을 주입하지 않은 10만 건 세 회차
+
+| 회차 | 첫 수락 | 95% 수락 | 마지막 수락 | 평균 처리량 | 마지막 수락 120초 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 1 | 30.4ms | 136.163초 | 146.390초 | 683.1건/초 | 26.390초 초과 |
+| 2 | 39.4ms | 119.203초 | 125.282초 | 798.2건/초 | 5.282초 초과 |
+| 3 | 41.5ms | 103.725초 | 114.379초 | 874.3건/초 | 5.621초 여유 |
+
+세 회차 모두 캠페인 100,000건·예열 2,400건을 수락했다. 다시 연 H2와 HTTP 영수증은 총 307,200쌍이 일치했고 누락·중복 수락은 0건이었다. 별도 MySQL 워커 부하에서도 캠페인 영수증 300,000건·예열 7,200건이 일치했다. 지연 없는 세 회차에서는 HTTP 시간 초과가 발생하지 않았다.
+
+완주 기록에서 저장소 진입 대기·묶음 수집·INSERT·체크포인트·반환 대기의 합이 가장 긴 **같은 요청 한 건**을 회차마다 골랐다. 1회차는 합계 188.2ms 중 INSERT 구간이 182.9ms, 2회차는 126.0ms 중 동기화 완료 후 반환 대기가 52.0ms, 3회차는 101.6ms 중 묶음 수집이 97.4ms였다. 이 합계는 일부 저장소 단계에 한정된다. HTTP 역직렬화·저장 전 조회·응답 전송은 별도로 걸린다. 직전 실패의 대기 위치를 이 회차로 소급해 결정할 수 없다.
+
+### 의도한 두 지연을 구별한 결과
+
+**영수증을 저장한 뒤 응답 보류.** 같은 10만 건 Docker 부하에서 합성 요청 하나의 응답만 2초 늦췄다. 클라이언트는 1,001.1ms에 시간 초과됐다. 해당 요청은 두 건 묶음의 작성자였다. 자기 묶음의 파일 동기화와 겹친 시간은 1.41ms였고, 영수증 저장소가 반환된 뒤부터 시간 초과까지 996.1ms가 흘렀다. 중단 시 캠페인 수락은 5,751건, 마지막 수락과 실패 시각은 각각 한국 시각 12:40:47.627과 12:40:47.628이었다. 이 수치는 실패 순간의 수락 건수다.
+
+**작성자가 영수증을 저장하는 동안 체크포인트 보류.** 별도 로컬 루프백 HTTP 시험에서 두 요청을 같은 묶음에 넣고 세 번째를 저장소 잠금 앞에 세웠다. 실제 Mock의 체크포인트 호출에서 시험용 래치를 잡고, 세 `HttpPushProvider` 호출이 모두 `HTTP_UNKNOWN_TIMEOUT`을 반환한 뒤 실제 H2 체크포인트를 수행했다. 세 요청이 동시에 막혀 있음을 확인하고 나서 래치를 해제하기까지 1,000.023ms가 걸렸다. 아래 값에는 의도적으로 보류한 시간이 포함된다.
+
+| 실제 요청 | 클라이언트 호출 | 시간 초과까지 확인한 구간 |
+| --- | ---: | --- |
+| 같은 묶음의 대기 요청 | 1,004.6ms | 1,003.0ms를 `timedWait`와 잠금 재획득에 사용 |
+| 같은 묶음의 작성 요청 | 1,004.6ms | 1,002.3ms를 보류된 체크포인트 호출 안에서 사용 |
+| 다음 묶음의 요청 | 1,002.0ms | 1,000.9ms를 앞선 묶음이 보유한 저장소 잠금 진입에 사용 |
+
+해제 후 세 키를 각각 한 번 재시도했다. Mock은 각 키의 기존 영수증을 202로 반환했고, 재개방한 H2에는 예열 1행·본 발송 3행이 있었다. HTTP에서 받은 네 영수증 ID가 모두 원장과 일치했다. 이 대조는 로컬 Java 21과 실제 HTTP·H2로 실행했다. 워커와 MySQL 부하는 위의 10만 건 회차에 포함된다.
+
+### 요청과 쓰기를 어떻게 연결했는가
+
+- 그룹 번호는 한 회차의 영수증 저장소 안에서 부여했다. 첫 요청이 빈 묶음에 들어가면 새 번호를 만들고 나머지 요청은 같은 번호를 가진다. 저장소 잠금을 가진 스레드가 실제 쓰기를 시작할 때 작성자 스레드 번호를, H2 `CHECKPOINT SYNC` 전후에 시각을 남겼다. 요청이 자기 묶음에 참여하기 전 다른 묶음의 쓰기를 기다리는 경우도 추적했다.
+- `synchronized (acceptances)` 직전과 진입 직후, `timedWait` 호출 직전과 반환 직후를 측정했다. 후자는 묶음 수집을 위해 잠금을 놓고 기다린 뒤 다시 획득하는 시간을 포함한다. 물리 쓰기 시간은 영수증 파일의 JFR `jdk.FileForce`를 그룹 쓰기 구간, 작성자 스레드, 클라이언트 시간 초과 시각과 교차해 계산했다. 한 요청에서 겹친 시간은 한 번만 셌다. [Java 21 Object.wait](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Object.html#wait(long,int))
+- 실험 전용 옵션 `--receipt-wait`는 임시 폴더에 Mock 소스를 복사해 계측 패치를 적용한다. 실행 시 동결된 Java 21 런타임 앞에 실험용 클래스를 로드한다. 진단 데이터에는 요청 키, 수신자, 알림 본문이 들어가지 않는다. 최근 묶음 8,192개와 요청별 대기 32회로 범위를 제한하고, 원본에 이력 범위와 기록한 대기 횟수를 남긴다.
+- 직전과 같은 로컬 Linux/arm64 CPU 0–3, 직접 HTTP 동시 4개, Mock 768MiB·힙 상한 128MiB, H2 2.3.232 쓰기 계층, 영수증 최대 5건·대기 1ms, HTTP 응답 제한 1초였다. MySQL 8.4.8은 2 CPU·2GiB, JDBC 4개 연결에서 실제 워커 선점·결과 트랜잭션을 최대 5건씩 커밋했다. 회차마다 새 DB와 H2를 쓰고 2,400건을 예열한 다음 본 발송 10만 건을 시도했다. Kafka·실시간 API·실제 단말은 이 직접 발송 경로 밖에 있다.
+
+분석 회귀 테스트 77개가 통과했고 이전 세 회차의 JSON을 다시 생성해 바이트 단위로 일치함을 확인했다. 이번 네 회차의 원본 SHA-256과 수락 수를 다시 대조했다. 응답 지연 회차는 파일 이벤트와 잠금 대기의 교집합을 독립 계산했고, 정상 회차는 HTTP·H2 영수증을 검산했다. 세부 진단의 수집 오류와 네 회차의 JFR 데이터 손실은 모두 0이었다. 기본 Gradle `:test`는 캐시를 재사용했다. 별도로 `ReceiptSyncTest` 네 사례를 재실행해 실패·건너뜀 0건을 확인했다.
+
+다음은 4파티션·4컨슈머 전체 경로에서 느린 요청의 묶음 기록을 완주 시에도 보존하고, 캠페인 마지막 수락 120초와 실시간 API p95 50ms를 같은 실행에서 확인하는 것이다. 이번 95% 수락 시간은 캠페인 대상 95,000건이 수락될 때까지의 시간이다.
+
+```sh
+input=build/reports/s9-local-campaign-receipt-reverse-100k-20261207
+out=build/reports/s9-local-direct-receipt-wait-rerun
+mkdir -p "$out"
+python3 -B scripts/run_direct_mock.py "$input/runtime" "$out/rehearsal" "$input/synthetic-id.txt" \
+  --grouped-100k --worker-mysql-load --resource-waits --receipt-storage layer --timeout-io --receipt-wait --inject-timeout
+for trial in natural-01 natural-02 natural-03; do
+  python3 -B scripts/run_direct_mock.py "$input/runtime" "$out/$trial" "$input/synthetic-id.txt" \
+    --grouped-100k --worker-mysql-load --resource-waits --receipt-storage layer --timeout-io --receipt-wait
+done
+python3 -B scripts/check_direct_receipt_wait.py "$input/runtime" "$out/checkpoint-control"
+python3 -B -m scripts.experiments.summarize_direct_timeout_io \
+  docs/experiments/s9-local-campaign-receipt-sync-forward-timed-100k-2026-12-07.json "$out/verified.json" \
+  "$out/rehearsal" "$out/natural-01" "$out/natural-02" "$out/natural-03" --store-control "$out/checkpoint-control/check.json"
+```
+
+`rehearsal`은 클라이언트 시간 초과 시 실패 종료한다. 종료 시각까지 수락한 캠페인 건수는 `partial-mock-acceptance.json`, 파일 이벤트와 해당 요청의 묶음·잠금 구간은 `direct-io-tail.json`에 남는다.
 
 ## AWS가 필요한가
 

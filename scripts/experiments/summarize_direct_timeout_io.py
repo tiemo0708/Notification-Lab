@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .compare_direct_worker_mysql import worker_commits
 from .compare_direct_receipt_storage import check_storage
+from .direct_receipt_wait import analyze_wait, verify_store_control
 from .summarize_direct_receipt_groups import TARGETS, WARM, summarize
 from .summarize_direct_resource_waits import interrupted, resources
 from .summarize_worker_window import MS, epoch_ns
@@ -197,6 +198,8 @@ def analyze(directory, reference):
             exited = request["serverExitedUtc"]
             result["serverExitAfterCutoffMs"] = (epoch_ns(exited)-cutoff)/MS if exited else None
         result["partial"] = partial
+        if "receiptWait" in launch:
+            result["receiptWait"] = analyze_wait(request, h2)
         if config["injected"]:
             assert request["matchesDelayedKey"] and request["code"] == "HTTP_UNKNOWN_TIMEOUT"
             assert request["targetAcceptedReplies"] == 1 and request["firstReplyHeldMs"] >= request["plannedDelayMs"] == 2000
@@ -210,6 +213,8 @@ def analyze(directory, reference):
         result["completed"] = dict(acceptanceMs=run["acceptanceMs"], rate=run["directPerSecond"],
                                    httpAudit=run["httpAudit"], reopenedStore=run["reopenedStore"], db=db,
                                    receiptTraceSha256=run["receiptTraceSha256"], rankIoSha256=io["fileIoSha256"])
+        if "receiptWait" in launch:
+            result["completed"]["slowestReceiptStages"] = run["slowestReceiptStages"]
     return result
 
 
@@ -218,6 +223,7 @@ if __name__ == "__main__":
     parser.add_argument("reference", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("trials", nargs="+", type=Path)
+    parser.add_argument("--store-control", type=Path, help="Verify the independent blocked-checkpoint control")
     args = parser.parse_args()
     trials = {}
     baseline = last_finish = None
@@ -232,4 +238,6 @@ if __name__ == "__main__":
         trials[directory.name] = trial
         baseline, last_finish = fixed, epoch_ns(trial["finish"]["finishedUtc"])
     output = dict(reference=args.reference.name, referenceSha256=sha256(args.reference.read_bytes()).hexdigest(), trials=trials)
+    if args.store_control:
+        output["receiptStoreControl"] = verify_store_control(args.store_control)
     args.output.write_text(json.dumps(output, indent=2, allow_nan=False) + "\n")

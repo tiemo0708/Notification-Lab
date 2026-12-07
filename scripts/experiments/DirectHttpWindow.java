@@ -2,6 +2,7 @@ package dev.jinhyeon.notificationlab.campaign.batch;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.jinhyeon.notificationexperiment.DelayedCampaignResponse;
+import dev.jinhyeon.notificationlab.experiments.DirectReceiptWait;
 import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpServletRequest;
 import java.nio.file.Files;
@@ -17,7 +18,7 @@ import org.springframework.core.Ordered;
 final class DirectHttpWindow {
     static final boolean ENABLED = Boolean.getBoolean("direct.timeoutIo");
     static final int REHEARSAL_ORDINAL = 5001;
-    private record Span(Instant entered, long thread, Instant exited) { }
+    private record Span(Instant entered, long thread, Instant exited, DirectReceiptWait.Member receipt) { }
     record Failure(String startedUtc, String cutoffUtc, long elapsedNs, String code, String key) { }
     private final Map<String, Span> active = new LinkedHashMap<>();
     private final Map<String, Span> recent = new LinkedHashMap<>();
@@ -34,14 +35,16 @@ final class DirectHttpWindow {
             registration.addUrlPatterns("/pushes");
             registration.setFilter((req, res, chain) -> {
                 String key = ((HttpServletRequest) req).getHeader("Idempotency-Key");
-                var begin = new Span(Instant.now(), Thread.currentThread().threadId(), null);
+                var begin = new Span(Instant.now(), Thread.currentThread().threadId(), null,
+                        DirectReceiptWait.ENABLED ? DirectReceiptWait.enter() : null);
                 synchronized (this) { active.put(key, begin); }
                 try {
                     chain.doFilter(req, res);
                 } finally {
+                    if (begin.receipt != null) DirectReceiptWait.exit();
                     synchronized (this) {
                         active.remove(key);
-                        recent.put(key, new Span(begin.entered, begin.thread, Instant.now()));
+                        recent.put(key, new Span(begin.entered, begin.thread, Instant.now(), begin.receipt));
                         if (recent.size() > 8192) recent.remove(recent.keySet().iterator().next());
                     }
                 }
@@ -72,6 +75,7 @@ final class DirectHttpWindow {
             out.put("serverEnteredUtc", span.entered.toString());
             out.put("serverThread", span.thread);
             out.put("serverExitedUtc", span.exited == null ? null : span.exited.toString());
+            if (span.receipt != null) out.put("receiptWait", DirectReceiptWait.describe(span.receipt));
         }
         out.put("matchesDelayedKey", f.key.equals(delayedKey));
         if (delay != null) {

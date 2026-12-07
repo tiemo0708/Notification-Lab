@@ -28,6 +28,14 @@ def group_cost(receipts, groups):
                 collectionPerReceipt=stats(r.fill for r in receipts))
 
 
+def slowest_receipt_stages(receipts):
+    def total(r):
+        return r.lock + r.fill + r.insert + r.sync + r.resume
+    slow = max(receipts, key=total)
+    return dict(groupSequence=slow.group_index + 1, observedMs=total(slow)/MS, initialMonitorMs=slow.lock/MS,
+                collectionMs=slow.fill/MS, insertMs=slow.insert/MS, checkpointMs=slow.sync/MS, resumeMs=slow.resume/MS)
+
+
 def acceptance_windows(receipts, start, window=WINDOW, split=7):
     assert len(receipts) % window == 0 and 0 < split < len(receipts) // window
     assert start <= receipts[0].accepted and all(a.accepted <= b.accepted for a, b in zip(receipts, receipts[1:]))
@@ -114,6 +122,7 @@ def summarize(directory, reference, *, mysql_load=False):
                 afterWarmup=report["before"], afterMeasurement=report["after"], reopenedStore=ledger,
                 syncCounters=report["sync"], receiptTraceSha256=sha256(data).hexdigest(),
                 rawReportSha256=sha256((directory / "report.json").read_bytes()).hexdigest(), measurement=grouped,
+                **({"slowestReceiptStages": slowest_receipt_stages(receipts)} if "receiptWait" in launch else {}),
                 fullReference=reference.name, fullReferenceSha256=sha256(reference.read_bytes()).hexdigest(),
                 fullGrouped=dict(acceptanceMs=control["acceptanceMs"], acceptedPerSecond=control["acceptedPerSecond"],
                                  mixedApiP95Ms=control["mixedRealtimeApi"]["p95"], phases=phase),

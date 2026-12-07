@@ -1,0 +1,2426 @@
+{
+  "reference": "s9-local-campaign-receipt-sync-forward-timed-100k-2026-12-07.json",
+  "referenceSha256": "0372b0371d0d54c3b65445199bf20ebcb6e00bba6bfba202bd4d9536571b7abb",
+  "trials": {
+    "rehearsal": {
+      "reason": "interrupted",
+      "launch": {
+        "startedUtc": "2026-12-07T03:39:52.497196+00:00",
+        "runtime": {
+          "lib": {
+            "files": 121,
+            "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+          },
+          "classes": {
+            "files": 387,
+            "sha256": "e5bf76d7e52fd5dbb2224d1b37cc9c691c609b19ba384d4517c53de16a13ad91"
+          }
+        },
+        "imageId": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0",
+        "localUnixSocket": true,
+        "roles": [
+          "mock",
+          "0",
+          "1"
+        ],
+        "cpus": "0-3",
+        "network": "none + shared loopback",
+        "targets": 100000,
+        "warm": 2400,
+        "clientProcesses": 2,
+        "sendersPerClient": 2,
+        "mockRamMiB": 768,
+        "mockSwapMiB": 384,
+        "mockMaxHeapMiB": 128,
+        "receiptSyncBatchSize": 5,
+        "receiptSyncWaitMs": 1,
+        "resourceWaits": {
+          "jfrRepository": "/dev/shm",
+          "markEvery": 2000,
+          "linuxEvery": 10000,
+          "mysqlFileHistory": true
+        },
+        "receiptStorage": "layer",
+        "timeoutIo": {
+          "sampleMs": 200,
+          "lookbackMs": 4000,
+          "followMs": 1400,
+          "responseTimeoutMs": 1000,
+          "injected": true
+        },
+        "workerMysql": {
+          "imageId": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+          "tag": "mysql:8.4.8",
+          "cpus": 2,
+          "ramMiB": 2048,
+          "jdbcLanes": 4,
+          "batchSize": 5,
+          "receiptFeed": "Linux shared memory; one writer per lane",
+          "cleanRestartAfterSeeding": true
+        },
+        "receiptWait": {
+          "groupHistory": 8192,
+          "waitsPerRequest": 32
+        },
+        "sources": {
+          "DirectMockAcceptance.java": "a985911c57ef404da89c748d26ff53622de5d774101110d318955c3621261f4a",
+          "DirectMockReceiptTrial.java": "47fb7c42b477cd0634684bdfe272e254b3f04eddced382b66ad2ade014aa6722",
+          "DirectReceiptFeed.java": "df9a45b1708c44b10da25d16bb6f6aa4f995a7d5f2168cd14286e8b21f0d9222",
+          "CampaignFileIo.java": "1e8943fb8cdb34f864af204954bbeb4afe19da3fa322bf03bc0aa4efb1715aa2",
+          "DirectHttpWindow.java": "3466bf192c67fad1eb2f55888b16898288495f1d6b401ce6f84351f049482588",
+          "DirectTimeoutIo.java": "f01982be051bac283b585d8a35fb6b888cabfc087feb672b9c8fc3000b087517",
+          "DirectReceiptWait.java": "27c5b7c1ee9dac0a7d9162da6e78311ae2a99ae4ebb70611610f674bb3ca0cda",
+          "DirectWorkerMysqlLoad.java": "4ac78da47f2dafe22e40fa1c4a911f99e403430ae55f5b82ac10f3c28b1067e6",
+          "MockPushEndpoint.java": "bd3ec2516df0df8abd84cfd2b4ab9ca704ea0b48d244dc389b461180609b0dad",
+          "MockAcceptanceStore.java": "3572ef97a9a3e0f430274adde70afcb85a4ba4c6ef33abdc6f30b324e00c9032"
+        }
+      },
+      "storage": {
+        "layout": "layer",
+        "engineDriver": "overlay2",
+        "h2": {
+          "file": "/lab/.mock-data/acceptances.mv.db",
+          "dockerMount": "writable-layer",
+          "mountPoint": "/",
+          "device": "0:63",
+          "filesystem": "overlay",
+          "writable": true
+        },
+        "mysql": {
+          "file": "/var/lib/mysql/ibdata1",
+          "dockerMount": "volume",
+          "volumeDriver": "local",
+          "mountPoint": "/var/lib/mysql",
+          "device": "254:1",
+          "filesystem": "ext4",
+          "writable": true
+        }
+      },
+      "finish": {
+        "finishedUtc": "2026-12-07T03:40:49.827356+00:00",
+        "states": {
+          "mock": {
+            "Status": "exited",
+            "ExitCode": 1,
+            "OOMKilled": false
+          }
+        }
+      },
+      "rawSha256": "f66315ec26bb746e2c47d042dab7756519f43c8c195e7af0e1bd7b32ae57700b",
+      "cutoffUtc": "2026-12-07T03:40:47.628577471Z",
+      "measuredStartUtc": "2026-12-07T03:40:39.692165342Z",
+      "observedUntilUtc": "2026-12-07T03:40:49.029055055Z",
+      "jfrLostBytes": 0,
+      "roleDevices": {
+        "mock": [
+          "254:0"
+        ],
+        "mysql": [
+          "254:0"
+        ]
+      },
+      "request": {
+        "startedUtc": "2026-12-07T03:40:46.627441429Z",
+        "cutoffUtc": "2026-12-07T03:40:47.628577471Z",
+        "elapsedNs": 1001135042,
+        "code": "HTTP_UNKNOWN_TIMEOUT",
+        "serverEnteredUtc": "2026-12-07T03:40:46.627811346Z",
+        "serverThread": 28,
+        "serverExitedUtc": "2026-12-07T03:40:48.638053638Z",
+        "receiptWait": {
+          "snapshotUtc": "2026-12-07T03:40:49.035394805Z",
+          "tryingUtc": "2026-12-07T03:40:46.627929971Z",
+          "acquiredUtc": "2026-12-07T03:40:46.629185262Z",
+          "joinedUtc": "2026-12-07T03:40:46.629252971Z",
+          "releasedUtc": "2026-12-07T03:40:46.632469596Z",
+          "ownGroup": {
+            "sequence": 2398,
+            "size": 2,
+            "writerThread": 28,
+            "writeUtc": "2026-12-07T03:40:46.630410262Z",
+            "checkpointUtc": "2026-12-07T03:40:46.631026887Z",
+            "durableUtc": "2026-12-07T03:40:46.632465679Z"
+          },
+          "waitCount": 1,
+          "waits": [
+            [
+              "2026-12-07T03:40:46.629254221Z",
+              "2026-12-07T03:40:46.630408637Z"
+            ]
+          ],
+          "foreignHistoryCovered": true,
+          "foreignWritesDuringWait": [
+            {
+              "sequence": 2397,
+              "size": 2,
+              "writerThread": 23,
+              "writeUtc": "2026-12-07T03:40:46.627221262Z",
+              "checkpointUtc": "2026-12-07T03:40:46.627501721Z",
+              "durableUtc": "2026-12-07T03:40:46.629144137Z"
+            }
+          ]
+        },
+        "matchesDelayedKey": true,
+        "plannedDelayMs": 2000,
+        "firstReplyHeldMs": 2000,
+        "targetAcceptedReplies": 1
+      },
+      "oldestAndNewestMysqlMarkersRetained": true,
+      "mysqlClockBrackets": 27,
+      "diskSamples": 28,
+      "maxClockBracketMs": 5.542625,
+      "maxSampleGapMs": {
+        "disk": 201.963604,
+        "mysql": 208.333375
+      },
+      "lastSeconds": [
+        {
+          "toCutoffMs": 3000.0,
+          "durationMs": 1000.0,
+          "h2": {
+            "completed": {
+              "count": 360,
+              "sumMs": 388.824783,
+              "maxMs": 6.414458
+            },
+            "overlapping": {
+              "count": 360,
+              "sumMs": 388.824783,
+              "maxMs": 6.414458
+            },
+            "sameServletThreadOverlap": {
+              "count": 0,
+              "sumMs": 0.0,
+              "maxMs": null
+            }
+          },
+          "mysqlCoveredMs": 821.10825,
+          "mysqlCoverageBoundsMs": [
+            817.927334,
+            824.289167
+          ],
+          "mysqlIntervals": 4,
+          "mysql": {
+            "innodb_log_file": {
+              "completedInside": {
+                "count": 606,
+                "sumMs": 279.547985079,
+                "maxMs": 3.854742264
+              },
+              "possiblyInside": {
+                "count": 928,
+                "sumMs": 426.019282812,
+                "maxMs": 3.854742264
+              },
+              "possiblyOverlapping": {
+                "count": 928,
+                "sumMs": 426.019282812,
+                "maxMs": 3.854742264
+              },
+              "certainlySpanningWindow": 0
+            },
+            "binlog": {
+              "completedInside": {
+                "count": 219,
+                "sumMs": 169.72831521900002,
+                "maxMs": 3.875110065
+              },
+              "possiblyInside": {
+                "count": 332,
+                "sumMs": 265.133479014,
+                "maxMs": 3.875110065
+              },
+              "possiblyOverlapping": {
+                "count": 333,
+                "sumMs": 265.695747426,
+                "maxMs": 3.875110065
+              },
+              "certainlySpanningWindow": 0
+            }
+          },
+          "diskCoveredMs": 801.907479,
+          "diskCoverageBoundsMs": [
+            801.486167,
+            802.328792
+          ],
+          "diskIntervals": 4,
+          "devices": {
+            "254:0": {
+              "writes": 3333,
+              "writeMs": 769,
+              "busyMs": 333,
+              "weightedIoMs": 933,
+              "flushes": 1536,
+              "flushMs": 161,
+              "sampledPeakInFlight": 0,
+              "busyPercent": 41.525987563460546,
+              "meanOutstanding": 1.1634758677690298
+            }
+          }
+        },
+        {
+          "toCutoffMs": 2000.0,
+          "durationMs": 1000.0,
+          "h2": {
+            "completed": {
+              "count": 308,
+              "sumMs": 346.912552,
+              "maxMs": 20.502542
+            },
+            "overlapping": {
+              "count": 309,
+              "sumMs": 347.231095,
+              "maxMs": 20.502542
+            },
+            "sameServletThreadOverlap": {
+              "count": 0,
+              "sumMs": 0.0,
+              "maxMs": null
+            }
+          },
+          "mysqlCoveredMs": 820.901501,
+          "mysqlCoverageBoundsMs": [
+            818.138001,
+            823.665
+          ],
+          "mysqlIntervals": 4,
+          "mysql": {
+            "innodb_log_file": {
+              "completedInside": {
+                "count": 693,
+                "sumMs": 351.636993666,
+                "maxMs": 19.902394656
+              },
+              "possiblyInside": {
+                "count": 1076,
+                "sumMs": 497.416706271,
+                "maxMs": 19.902394656
+              },
+              "possiblyOverlapping": {
+                "count": 1077,
+                "sumMs": 497.86467242400005,
+                "maxMs": 19.902394656
+              },
+              "certainlySpanningWindow": 0
+            },
+            "binlog": {
+              "completedInside": {
+                "count": 222,
+                "sumMs": 206.384585445,
+                "maxMs": 17.001133146
+              },
+              "possiblyInside": {
+                "count": 352,
+                "sumMs": 300.332050398,
+                "maxMs": 17.001133146
+              },
+              "possiblyOverlapping": {
+                "count": 352,
+                "sumMs": 300.332050398,
+                "maxMs": 17.001133146
+              },
+              "certainlySpanningWindow": 0
+            }
+          },
+          "diskCoveredMs": 802.174125,
+          "diskCoverageBoundsMs": [
+            801.754708,
+            802.593542
+          ],
+          "diskIntervals": 4,
+          "devices": {
+            "254:0": {
+              "writes": 3560,
+              "writeMs": 878,
+              "busyMs": 352,
+              "weightedIoMs": 1072,
+              "flushes": 1600,
+              "flushMs": 191,
+              "sampledPeakInFlight": 0,
+              "busyPercent": 43.8807472130817,
+              "meanOutstanding": 1.3363682105802153
+            }
+          }
+        },
+        {
+          "toCutoffMs": 1000.0,
+          "durationMs": 1000.0,
+          "h2": {
+            "completed": {
+              "count": 357,
+              "sumMs": 400.367332,
+              "maxMs": 10.490208
+            },
+            "overlapping": {
+              "count": 358,
+              "sumMs": 401.115415,
+              "maxMs": 10.490208
+            },
+            "sameServletThreadOverlap": {
+              "count": 0,
+              "sumMs": 0.0,
+              "maxMs": null
+            }
+          },
+          "mysqlCoveredMs": 618.461062,
+          "mysqlCoverageBoundsMs": [
+            615.444875,
+            621.47725
+          ],
+          "mysqlIntervals": 3,
+          "mysql": {
+            "innodb_log_file": {
+              "completedInside": {
+                "count": 562,
+                "sumMs": 291.87121567500003,
+                "maxMs": 9.714270033
+              },
+              "possiblyInside": {
+                "count": 934,
+                "sumMs": 473.227286823,
+                "maxMs": 9.714270033
+              },
+              "possiblyOverlapping": {
+                "count": 935,
+                "sumMs": 474.080768784,
+                "maxMs": 9.714270033
+              },
+              "certainlySpanningWindow": 0
+            },
+            "binlog": {
+              "completedInside": {
+                "count": 182,
+                "sumMs": 170.980119432,
+                "maxMs": 11.865436038
+              },
+              "possiblyInside": {
+                "count": 299,
+                "sumMs": 277.13090844,
+                "maxMs": 11.865436038
+              },
+              "possiblyOverlapping": {
+                "count": 299,
+                "sumMs": 277.13090844,
+                "maxMs": 11.865436038
+              },
+              "certainlySpanningWindow": 0
+            }
+          },
+          "diskCoveredMs": 803.967251,
+          "diskCoverageBoundsMs": [
+            803.312834,
+            804.621667
+          ],
+          "diskIntervals": 4,
+          "devices": {
+            "254:0": {
+              "writes": 3992,
+              "writeMs": 1145,
+              "busyMs": 403,
+              "weightedIoMs": 1372,
+              "flushes": 1824,
+              "flushMs": 223,
+              "sampledPeakInFlight": 0,
+              "busyPercent": 50.12641988821507,
+              "meanOutstanding": 1.7065371733655355
+            }
+          }
+        },
+        {
+          "toCutoffMs": 0.0,
+          "durationMs": 1000.0,
+          "h2": {
+            "completed": {
+              "count": 327,
+              "sumMs": 274.196252,
+              "maxMs": 8.507458
+            },
+            "overlapping": {
+              "count": 327,
+              "sumMs": 273.129626,
+              "maxMs": 8.507458
+            },
+            "sameServletThreadOverlap": {
+              "count": 1,
+              "sumMs": 1.409375,
+              "maxMs": 1.409375
+            }
+          },
+          "mysqlCoveredMs": 814.213104,
+          "mysqlCoverageBoundsMs": [
+            811.60475,
+            816.821458
+          ],
+          "mysqlIntervals": 4,
+          "mysql": {
+            "innodb_log_file": {
+              "completedInside": {
+                "count": 751,
+                "sumMs": 271.026172422,
+                "maxMs": 6.513974073
+              },
+              "possiblyInside": {
+                "count": 1106,
+                "sumMs": 416.47677983999995,
+                "maxMs": 6.513974073
+              },
+              "possiblyOverlapping": {
+                "count": 1106,
+                "sumMs": 416.47677983999995,
+                "maxMs": 6.513974073
+              },
+              "certainlySpanningWindow": 0
+            },
+            "binlog": {
+              "completedInside": {
+                "count": 238,
+                "sumMs": 152.59677795899998,
+                "maxMs": 9.680853456
+              },
+              "possiblyInside": {
+                "count": 358,
+                "sumMs": 242.74253221200001,
+                "maxMs": 9.680853456
+              },
+              "possiblyOverlapping": {
+                "count": 359,
+                "sumMs": 244.049082732,
+                "maxMs": 9.680853456
+              },
+              "certainlySpanningWindow": 0
+            }
+          },
+          "diskCoveredMs": 802.06748,
+          "diskCoverageBoundsMs": [
+            801.641251,
+            802.493709
+          ],
+          "diskIntervals": 4,
+          "devices": {
+            "254:0": {
+              "writes": 3523,
+              "writeMs": 791,
+              "busyMs": 327,
+              "weightedIoMs": 959,
+              "flushes": 1764,
+              "flushMs": 166,
+              "sampledPeakInFlight": 0,
+              "busyPercent": 40.76963698864839,
+              "meanOutstanding": 1.195659996089107
+            }
+          }
+        }
+      ],
+      "uncapturedCallPrefixMs": 0.0,
+      "callWindow": {
+        "durationMs": 1001.136042,
+        "h2": {
+          "completed": {
+            "count": 327,
+            "sumMs": 274.196252,
+            "maxMs": 8.507458
+          },
+          "overlapping": {
+            "count": 327,
+            "sumMs": 274.196252,
+            "maxMs": 8.507458
+          },
+          "sameServletThreadOverlap": {
+            "count": 1,
+            "sumMs": 1.409375,
+            "maxMs": 1.409375
+          }
+        },
+        "mysqlCoveredMs": 814.213104,
+        "mysqlCoverageBoundsMs": [
+          811.60475,
+          816.821458
+        ],
+        "mysqlIntervals": 4,
+        "mysql": {
+          "innodb_log_file": {
+            "completedInside": {
+              "count": 751,
+              "sumMs": 271.026172422,
+              "maxMs": 6.513974073
+            },
+            "possiblyInside": {
+              "count": 1106,
+              "sumMs": 416.47677983999995,
+              "maxMs": 6.513974073
+            },
+            "possiblyOverlapping": {
+              "count": 1106,
+              "sumMs": 416.47677983999995,
+              "maxMs": 6.513974073
+            },
+            "certainlySpanningWindow": 0
+          },
+          "binlog": {
+            "completedInside": {
+              "count": 238,
+              "sumMs": 152.59677795899998,
+              "maxMs": 9.680853456
+            },
+            "possiblyInside": {
+              "count": 358,
+              "sumMs": 242.74253221200001,
+              "maxMs": 9.680853456
+            },
+            "possiblyOverlapping": {
+              "count": 359,
+              "sumMs": 244.049082732,
+              "maxMs": 9.680853456
+            },
+            "certainlySpanningWindow": 0
+          }
+        },
+        "diskCoveredMs": 802.06748,
+        "diskCoverageBoundsMs": [
+          801.641251,
+          802.493709
+        ],
+        "diskIntervals": 4,
+        "devices": {
+          "254:0": {
+            "writes": 3523,
+            "writeMs": 791,
+            "busyMs": 327,
+            "weightedIoMs": 959,
+            "flushes": 1764,
+            "flushMs": 166,
+            "sampledPeakInFlight": 0,
+            "busyPercent": 40.76963698864839,
+            "meanOutstanding": 1.195659996089107
+          }
+        }
+      },
+      "longestH2Overlap": {
+        "durationMs": 8.507458,
+        "overlapMs": 8.507458,
+        "startAfterCallStartMs": 148.211875,
+        "endAfterCutoffMs": -844.416709,
+        "sameServletThread": false,
+        "mysql": {},
+        "commonWithBothLogsAtLeastMs": 0.0
+      },
+      "clientWallMinusMonotonicMs": 0.001,
+      "serverEntryAfterClientStartMs": 0.369917,
+      "serverExitAfterCutoffMs": 1009.476167,
+      "partial": {
+        "attempt": "rehearsal",
+        "startedUtc": "2026-12-07T03:39:52.497196+00:00",
+        "finishedUtc": "2026-12-07T03:40:49.827356+00:00",
+        "mockState": {
+          "Status": "exited",
+          "ExitCode": 1,
+          "OOMKilled": false
+        },
+        "errorsByClient": {
+          "0": [
+            "HTTP_UNKNOWN_TIMEOUT"
+          ],
+          "1": [
+            "HTTP_UNKNOWN_IO"
+          ]
+        },
+        "finalReconciliation": false,
+        "observedCampaignRepliesLowerBound": null,
+        "cutoff": {
+          "cutoffUtc": "2026-12-07T03:40:47.628577471Z",
+          "targets": 100000,
+          "uniqueCampaignAccepted": 5751,
+          "lastAcceptedAtUtc": "2026-12-07T03:40:47.627634888Z"
+        }
+      },
+      "receiptWait": {
+        "matchedReceiptTrace": true,
+        "phasesInCallMs": {
+          "clientToServlet": 0.369917,
+          "servletToStore": 0.118625,
+          "initialMonitor": 1.255291,
+          "insideStoreBeforeJoin": 0.067709,
+          "collection": 1.157291,
+          "writeBeforeCheckpoint": 0.616625,
+          "checkpoint": 1.438792,
+          "durableToReturn": 0.003917,
+          "afterStoreReturn": 996.107875,
+          "afterServletExit": 0.0
+        },
+        "objectWaitCount": 1,
+        "objectWaitComplete": true,
+        "objectWaitInCallMs": 1.154416,
+        "foreignHistoryCovered": true,
+        "ownGroup": {
+          "sequence": 2398,
+          "size": 2,
+          "writerIsRequest": true,
+          "durableObserved": true,
+          "writeInCallMs": 2.055417,
+          "fileForceInCallMs": 1.409375,
+          "checkpointFileForceInCallMs": 1.409375,
+          "fileForceWhileRequestWaitedMs": 0.0
+        },
+        "foreignGroups": [
+          {
+            "sequence": 2397,
+            "size": 2,
+            "writerIsRequest": false,
+            "durableObserved": true,
+            "writeInCallMs": 1.702708,
+            "fileForceInCallMs": 1.605792,
+            "checkpointFileForceInCallMs": 1.605792,
+            "fileForceWhileRequestWaitedMs": 1.186666
+          }
+        ]
+      }
+    },
+    "natural-01": {
+      "reason": "completed",
+      "launch": {
+        "startedUtc": "2026-12-07T03:41:08.019117+00:00",
+        "runtime": {
+          "lib": {
+            "files": 121,
+            "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+          },
+          "classes": {
+            "files": 387,
+            "sha256": "e5bf76d7e52fd5dbb2224d1b37cc9c691c609b19ba384d4517c53de16a13ad91"
+          }
+        },
+        "imageId": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0",
+        "localUnixSocket": true,
+        "roles": [
+          "mock",
+          "0",
+          "1"
+        ],
+        "cpus": "0-3",
+        "network": "none + shared loopback",
+        "targets": 100000,
+        "warm": 2400,
+        "clientProcesses": 2,
+        "sendersPerClient": 2,
+        "mockRamMiB": 768,
+        "mockSwapMiB": 384,
+        "mockMaxHeapMiB": 128,
+        "receiptSyncBatchSize": 5,
+        "receiptSyncWaitMs": 1,
+        "resourceWaits": {
+          "jfrRepository": "/dev/shm",
+          "markEvery": 2000,
+          "linuxEvery": 10000,
+          "mysqlFileHistory": true
+        },
+        "receiptStorage": "layer",
+        "timeoutIo": {
+          "sampleMs": 200,
+          "lookbackMs": 4000,
+          "followMs": 1400,
+          "responseTimeoutMs": 1000,
+          "injected": false
+        },
+        "workerMysql": {
+          "imageId": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+          "tag": "mysql:8.4.8",
+          "cpus": 2,
+          "ramMiB": 2048,
+          "jdbcLanes": 4,
+          "batchSize": 5,
+          "receiptFeed": "Linux shared memory; one writer per lane",
+          "cleanRestartAfterSeeding": true
+        },
+        "receiptWait": {
+          "groupHistory": 8192,
+          "waitsPerRequest": 32
+        },
+        "sources": {
+          "DirectMockAcceptance.java": "a985911c57ef404da89c748d26ff53622de5d774101110d318955c3621261f4a",
+          "DirectMockReceiptTrial.java": "47fb7c42b477cd0634684bdfe272e254b3f04eddced382b66ad2ade014aa6722",
+          "DirectReceiptFeed.java": "df9a45b1708c44b10da25d16bb6f6aa4f995a7d5f2168cd14286e8b21f0d9222",
+          "CampaignFileIo.java": "1e8943fb8cdb34f864af204954bbeb4afe19da3fa322bf03bc0aa4efb1715aa2",
+          "DirectHttpWindow.java": "3466bf192c67fad1eb2f55888b16898288495f1d6b401ce6f84351f049482588",
+          "DirectTimeoutIo.java": "f01982be051bac283b585d8a35fb6b888cabfc087feb672b9c8fc3000b087517",
+          "DirectReceiptWait.java": "27c5b7c1ee9dac0a7d9162da6e78311ae2a99ae4ebb70611610f674bb3ca0cda",
+          "DirectWorkerMysqlLoad.java": "4ac78da47f2dafe22e40fa1c4a911f99e403430ae55f5b82ac10f3c28b1067e6",
+          "MockPushEndpoint.java": "bd3ec2516df0df8abd84cfd2b4ab9ca704ea0b48d244dc389b461180609b0dad",
+          "MockAcceptanceStore.java": "3572ef97a9a3e0f430274adde70afcb85a4ba4c6ef33abdc6f30b324e00c9032"
+        }
+      },
+      "storage": {
+        "layout": "layer",
+        "engineDriver": "overlay2",
+        "h2": {
+          "file": "/lab/.mock-data/acceptances.mv.db",
+          "dockerMount": "writable-layer",
+          "mountPoint": "/",
+          "device": "0:63",
+          "filesystem": "overlay",
+          "writable": true
+        },
+        "mysql": {
+          "file": "/var/lib/mysql/ibdata1",
+          "dockerMount": "volume",
+          "volumeDriver": "local",
+          "mountPoint": "/var/lib/mysql",
+          "device": "254:1",
+          "filesystem": "ext4",
+          "writable": true
+        }
+      },
+      "finish": {
+        "finishedUtc": "2026-12-07T03:44:28.473751+00:00",
+        "states": {
+          "mock": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          },
+          "0": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          },
+          "1": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          },
+          "db-load": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          },
+          "mysql": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          }
+        }
+      },
+      "rawSha256": "4d89c22e8422d522707e019889738d6ef331e44f28014f01ebe673d456e42e9b",
+      "cutoffUtc": "2026-12-07T03:44:21.461852667Z",
+      "measuredStartUtc": "2026-12-07T03:41:55.071998502Z",
+      "observedUntilUtc": "2026-12-07T03:44:22.863552626Z",
+      "jfrLostBytes": 0,
+      "roleDevices": {
+        "mock": [
+          "254:0"
+        ],
+        "mysql": [
+          "254:0"
+        ]
+      },
+      "request": {},
+      "oldestAndNewestMysqlMarkersRetained": true,
+      "mysqlClockBrackets": 28,
+      "diskSamples": 27,
+      "maxClockBracketMs": 10.146084,
+      "maxSampleGapMs": {
+        "disk": 252.454937,
+        "mysql": 212.188333
+      },
+      "lastSeconds": [
+        {
+          "toCutoffMs": 3000.0,
+          "durationMs": 1000.0,
+          "h2": {
+            "completed": {
+              "count": 174,
+              "sumMs": 619.206613,
+              "maxMs": 10.085541
+            },
+            "overlapping": {
+              "count": 174,
+              "sumMs": 618.539639,
+              "maxMs": 10.085541
+            },
+            "sameServletThreadOverlap": {
+              "count": 0,
+              "sumMs": 0.0,
+              "maxMs": null
+            }
+          },
+          "mysqlCoveredMs": 810.714042,
+          "mysqlCoverageBoundsMs": [
+            808.302125,
+            813.125959
+          ],
+          "mysqlIntervals": 4,
+          "mysql": {
+            "innodb_log_file": {
+              "completedInside": {
+                "count": 324,
+                "sumMs": 333.731182219,
+                "maxMs": 7.140457164
+              },
+              "possiblyInside": {
+                "count": 518,
+                "sumMs": 507.945846352,
+                "maxMs": 7.140457164
+              },
+              "possiblyOverlapping": {
+                "count": 518,
+                "sumMs": 507.945846352,
+                "maxMs": 7.140457164
+              },
+              "certainlySpanningWindow": 0
+            },
+            "binlog": {
+              "completedInside": {
+                "count": 130,
+                "sumMs": 341.58211395300003,
+                "maxMs": 11.373767532
+              },
+              "possiblyInside": {
+                "count": 210,
+                "sumMs": 509.509516191,
+                "maxMs": 11.373767532
+              },
+              "possiblyOverlapping": {
+                "count": 211,
+                "sumMs": 511.288581227,
+                "maxMs": 11.373767532
+              },
+              "certainlySpanningWindow": 0
+            }
+          },
+          "diskCoveredMs": 801.172167,
+          "diskCoverageBoundsMs": [
+            801.019126,
+            801.325208
+          ],
+          "diskIntervals": 4,
+          "devices": {
+            "254:0": {
+              "writes": 2904,
+              "writeMs": 2062,
+              "busyMs": 617,
+              "weightedIoMs": 2263,
+              "flushes": 892,
+              "flushMs": 200,
+              "sampledPeakInFlight": 0,
+              "busyPercent": 77.01216110768861,
+              "meanOutstanding": 2.8246113547277036
+            }
+          }
+        },
+        {
+          "toCutoffMs": 2000.0,
+          "durationMs": 1000.0,
+          "h2": {
+            "completed": {
+              "count": 149,
+              "sumMs": 533.928582,
+              "maxMs": 9.06325
+            },
+            "overlapping": {
+              "count": 150,
+              "sumMs": 535.086721,
+              "maxMs": 9.06325
+            },
+            "sameServletThreadOverlap": {
+              "count": 0,
+              "sumMs": 0.0,
+              "maxMs": null
+            }
+          },
+          "mysqlCoveredMs": 810.788126,
+          "mysqlCoverageBoundsMs": [
+            808.431001,
+            813.14525
+          ],
+          "mysqlIntervals": 4,
+          "mysql": {
+            "innodb_log_file": {
+              "completedInside": {
+                "count": 432,
+                "sumMs": 408.302434554,
+                "maxMs": 8.221271297
+              },
+              "possiblyInside": {
+                "count": 641,
+                "sumMs": 609.2084559780001,
+                "maxMs": 8.221271297
+              },
+              "possiblyOverlapping": {
+                "count": 642,
+                "sumMs": 612.302587332,
+                "maxMs": 8.221271297
+              },
+              "certainlySpanningWindow": 0
+            },
+            "binlog": {
+              "completedInside": {
+                "count": 191,
+                "sumMs": 424.82053025700003,
+                "maxMs": 11.466967778
+              },
+              "possiblyInside": {
+                "count": 289,
+                "sumMs": 620.938712365,
+                "maxMs": 11.466967778
+              },
+              "possiblyOverlapping": {
+                "count": 290,
+                "sumMs": 625.352081937,
+                "maxMs": 11.466967778
+              },
+              "certainlySpanningWindow": 0
+            }
+          },
+          "diskCoveredMs": 801.423167,
+          "diskCoverageBoundsMs": [
+            801.26475,
+            801.581584
+          ],
+          "diskIntervals": 4,
+          "devices": {
+            "254:0": {
+              "writes": 1844,
+              "writeMs": 1178,
+              "busyMs": 639,
+              "weightedIoMs": 1344,
+              "flushes": 914,
+              "flushMs": 162,
+              "sampledPeakInFlight": 0,
+              "busyPercent": 79.73315800090914,
+              "meanOutstanding": 1.6770166565449436
+            }
+          }
+        },
+        {
+          "toCutoffMs": 1000.0,
+          "durationMs": 1000.0,
+          "h2": {
+            "completed": {
+              "count": 164,
+              "sumMs": 648.633415,
+              "maxMs": 57.22675
+            },
+            "overlapping": {
+              "count": 165,
+              "sumMs": 650.443249,
+              "maxMs": 57.22675
+            },
+            "sameServletThreadOverlap": {
+              "count": 0,
+              "sumMs": 0.0,
+              "maxMs": null
+            }
+          },
+          "mysqlCoveredMs": 828.67332,
+          "mysqlCoverageBoundsMs": [
+            826.140695,
+            831.205945
+          ],
+          "mysqlIntervals": 4,
+          "mysql": {
+            "innodb_log_file": {
+              "completedInside": {
+                "count": 346,
+                "sumMs": 360.497299958,
+                "maxMs": 53.301529408
+              },
+              "possiblyInside": {
+                "count": 537,
+                "sumMs": 539.925420645,
+                "maxMs": 53.301529408
+              },
+              "possiblyOverlapping": {
+                "count": 537,
+                "sumMs": 539.925420645,
+                "maxMs": 53.301529408
+              },
+              "certainlySpanningWindow": 0
+            },
+            "binlog": {
+              "completedInside": {
+                "count": 108,
+                "sumMs": 327.095232922,
+                "maxMs": 7.631740108
+              },
+              "possiblyInside": {
+                "count": 188,
+                "sumMs": 526.003373155,
+                "maxMs": 9.036919466
+              },
+              "possiblyOverlapping": {
+                "count": 188,
+                "sumMs": 526.003373155,
+                "maxMs": 9.036919466
+              },
+              "certainlySpanningWindow": 0
+            }
+          },
+          "diskCoveredMs": 802.090167,
+          "diskCoverageBoundsMs": [
+            801.748334,
+            802.432
+          ],
+          "diskIntervals": 4,
+          "devices": {
+            "254:0": {
+              "writes": 1437,
+              "writeMs": 1028,
+              "busyMs": 535,
+              "weightedIoMs": 1318,
+              "flushes": 689,
+              "flushMs": 161,
+              "sampledPeakInFlight": 0,
+              "busyPercent": 66.70073041800549,
+              "meanOutstanding": 1.6432067792697427
+            }
+          }
+        },
+        {
+          "toCutoffMs": 0.0,
+          "durationMs": 1000.0,
+          "h2": {
+            "completed": {
+              "count": 229,
+              "sumMs": 575.237624,
+              "maxMs": 9.118917
+            },
+            "overlapping": {
+              "count": 229,
+              "sumMs": 572.269651,
+              "maxMs": 9.118917
+            },
+            "sameServletThreadOverlap": {
+              "count": 0,
+              "sumMs": 0.0,
+              "maxMs": null
+            }
+          },
+          "mysqlCoveredMs": 812.066229,
+          "mysqlCoverageBoundsMs": [
+            809.554709,
+            814.57775
+          ],
+          "mysqlIntervals": 4,
+          "mysql": {
+            "innodb_log_file": {
+              "completedInside": {
+                "count": 467,
+                "sumMs": 306.650628377,
+                "maxMs": 6.054803627
+              },
+              "possiblyInside": {
+                "count": 643,
+                "sumMs": 416.91628164099996,
+                "maxMs": 6.054803627
+              },
+              "possiblyOverlapping": {
+                "count": 643,
+                "sumMs": 416.91628164099996,
+                "maxMs": 6.054803627
+              },
+              "certainlySpanningWindow": 0
+            },
+            "binlog": {
+              "completedInside": {
+                "count": 145,
+                "sumMs": 349.97580987699996,
+                "maxMs": 8.834457159
+              },
+              "possiblyInside": {
+                "count": 200,
+                "sumMs": 483.308982935,
+                "maxMs": 9.036919466
+              },
+              "possiblyOverlapping": {
+                "count": 200,
+                "sumMs": 483.308982935,
+                "maxMs": 9.036919466
+              },
+              "certainlySpanningWindow": 0
+            }
+          },
+          "diskCoveredMs": 801.539688,
+          "diskCoverageBoundsMs": [
+            801.231751,
+            801.847626
+          ],
+          "diskIntervals": 4,
+          "devices": {
+            "254:0": {
+              "writes": 2115,
+              "writeMs": 980,
+              "busyMs": 502,
+              "weightedIoMs": 1149,
+              "flushes": 1055,
+              "flushMs": 170,
+              "sampledPeakInFlight": 0,
+              "busyPercent": 62.629462709774145,
+              "meanOutstanding": 1.4334910887157468
+            }
+          }
+        }
+      ],
+      "completed": {
+        "acceptanceMs": {
+          "p95AcceptedAtUtc": "2026-12-07T03:44:11.235077385Z",
+          "p95": 136163.078883,
+          "first": 30.430208,
+          "firstAcceptedAtUtc": "2026-12-07T03:41:55.102428710Z",
+          "last": 146389.854165,
+          "p95Target": 95000
+        },
+        "rate": 683.1074501057107,
+        "httpAudit": {
+          "uniqueCampaign": 100000,
+          "invalid": 0,
+          "duplicates": 0,
+          "uniqueRealtime": 0,
+          "uniqueWarm": 2400
+        },
+        "reopenedStore": {
+          "duplicateAcceptances": 0,
+          "rows": 102400,
+          "httpResponses": 102400,
+          "matchingKeyAndReceipt": 102400,
+          "missing": 0
+        },
+        "db": {
+          "mysql": {
+            "version": "8.4.8",
+            "flushAtCommit": 1,
+            "syncBinlog": 1,
+            "logBin": 1,
+            "bufferPoolBytes": 536870912
+          },
+          "matchedWarm": 2400,
+          "matchedCampaign": 100000,
+          "totalAttempts": 102400,
+          "sessionComCommitDeltas": [
+            10000,
+            10000,
+            10000,
+            10000
+          ],
+          "batchSize": 5,
+          "claimCommitsThroughLastAcceptance": 20000,
+          "resultCommitsThroughLastAcceptance": 19999,
+          "commitsAfterLastAcceptance": {
+            "claim": {
+              "count": 0,
+              "sumMs": 0,
+              "meanMs": null,
+              "p95Ms": null,
+              "p99Ms": null,
+              "maxMs": null
+            },
+            "result": {
+              "count": 1,
+              "sumMs": 1.734916,
+              "meanMs": 1.734916,
+              "p95Ms": 1.734916,
+              "p99Ms": 1.734916,
+              "maxMs": 1.734916
+            }
+          },
+          "lastResultMinusLastAcceptanceMs": 13.178,
+          "traceSha256": "341675d0fd11ab2b5388782331a8835ded9a84c8520440b9b3585b8afd261215",
+          "rawReportSha256": "d092706b941fa96696c9f8fb6875dbc9c788707b9ca91bf013cb9d6f72f45a70"
+        },
+        "receiptTraceSha256": "ced7970bfc8411c4a76d528b6811c8b0c603bc4af6b6bd48c2868af1a08a52e5",
+        "rankIoSha256": "2b08b4aaedabdf2acf55588db6b2e9f58c512067298d0cb20ad53b8c5ee19c9b",
+        "slowestReceiptStages": {
+          "groupSequence": 31817,
+          "observedMs": 188.234875,
+          "initialMonitorMs": 1.316917,
+          "collectionMs": 0.982833,
+          "insertMs": 182.865667,
+          "checkpointMs": 2.452292,
+          "resumeMs": 0.617166
+        }
+      }
+    },
+    "natural-02": {
+      "reason": "completed",
+      "launch": {
+        "startedUtc": "2026-12-07T03:45:03.821337+00:00",
+        "runtime": {
+          "lib": {
+            "files": 121,
+            "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+          },
+          "classes": {
+            "files": 387,
+            "sha256": "e5bf76d7e52fd5dbb2224d1b37cc9c691c609b19ba384d4517c53de16a13ad91"
+          }
+        },
+        "imageId": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0",
+        "localUnixSocket": true,
+        "roles": [
+          "mock",
+          "0",
+          "1"
+        ],
+        "cpus": "0-3",
+        "network": "none + shared loopback",
+        "targets": 100000,
+        "warm": 2400,
+        "clientProcesses": 2,
+        "sendersPerClient": 2,
+        "mockRamMiB": 768,
+        "mockSwapMiB": 384,
+        "mockMaxHeapMiB": 128,
+        "receiptSyncBatchSize": 5,
+        "receiptSyncWaitMs": 1,
+        "resourceWaits": {
+          "jfrRepository": "/dev/shm",
+          "markEvery": 2000,
+          "linuxEvery": 10000,
+          "mysqlFileHistory": true
+        },
+        "receiptStorage": "layer",
+        "timeoutIo": {
+          "sampleMs": 200,
+          "lookbackMs": 4000,
+          "followMs": 1400,
+          "responseTimeoutMs": 1000,
+          "injected": false
+        },
+        "workerMysql": {
+          "imageId": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+          "tag": "mysql:8.4.8",
+          "cpus": 2,
+          "ramMiB": 2048,
+          "jdbcLanes": 4,
+          "batchSize": 5,
+          "receiptFeed": "Linux shared memory; one writer per lane",
+          "cleanRestartAfterSeeding": true
+        },
+        "receiptWait": {
+          "groupHistory": 8192,
+          "waitsPerRequest": 32
+        },
+        "sources": {
+          "DirectMockAcceptance.java": "a985911c57ef404da89c748d26ff53622de5d774101110d318955c3621261f4a",
+          "DirectMockReceiptTrial.java": "47fb7c42b477cd0634684bdfe272e254b3f04eddced382b66ad2ade014aa6722",
+          "DirectReceiptFeed.java": "df9a45b1708c44b10da25d16bb6f6aa4f995a7d5f2168cd14286e8b21f0d9222",
+          "CampaignFileIo.java": "1e8943fb8cdb34f864af204954bbeb4afe19da3fa322bf03bc0aa4efb1715aa2",
+          "DirectHttpWindow.java": "3466bf192c67fad1eb2f55888b16898288495f1d6b401ce6f84351f049482588",
+          "DirectTimeoutIo.java": "f01982be051bac283b585d8a35fb6b888cabfc087feb672b9c8fc3000b087517",
+          "DirectReceiptWait.java": "27c5b7c1ee9dac0a7d9162da6e78311ae2a99ae4ebb70611610f674bb3ca0cda",
+          "DirectWorkerMysqlLoad.java": "4ac78da47f2dafe22e40fa1c4a911f99e403430ae55f5b82ac10f3c28b1067e6",
+          "MockPushEndpoint.java": "bd3ec2516df0df8abd84cfd2b4ab9ca704ea0b48d244dc389b461180609b0dad",
+          "MockAcceptanceStore.java": "3572ef97a9a3e0f430274adde70afcb85a4ba4c6ef33abdc6f30b324e00c9032"
+        }
+      },
+      "storage": {
+        "layout": "layer",
+        "engineDriver": "overlay2",
+        "h2": {
+          "file": "/lab/.mock-data/acceptances.mv.db",
+          "dockerMount": "writable-layer",
+          "mountPoint": "/",
+          "device": "0:63",
+          "filesystem": "overlay",
+          "writable": true
+        },
+        "mysql": {
+          "file": "/var/lib/mysql/ibdata1",
+          "dockerMount": "volume",
+          "volumeDriver": "local",
+          "mountPoint": "/var/lib/mysql",
+          "device": "254:1",
+          "filesystem": "ext4",
+          "writable": true
+        }
+      },
+      "finish": {
+        "finishedUtc": "2026-12-07T03:48:06.267934+00:00",
+        "states": {
+          "mock": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          },
+          "0": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          },
+          "1": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          },
+          "db-load": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          },
+          "mysql": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          }
+        }
+      },
+      "rawSha256": "084326e123c05bd3168934c234796afd89122429a061c2d2df2e5c1d282bb704",
+      "cutoffUtc": "2026-12-07T03:48:00.368575088Z",
+      "measuredStartUtc": "2026-12-07T03:45:55.086421960Z",
+      "observedUntilUtc": "2026-12-07T03:48:01.769180047Z",
+      "jfrLostBytes": 0,
+      "roleDevices": {
+        "mock": [
+          "254:0"
+        ],
+        "mysql": [
+          "254:0"
+        ]
+      },
+      "request": {},
+      "oldestAndNewestMysqlMarkersRetained": true,
+      "mysqlClockBrackets": 27,
+      "diskSamples": 28,
+      "maxClockBracketMs": 66.64975,
+      "maxSampleGapMs": {
+        "disk": 205.416584,
+        "mysql": 238.995251
+      },
+      "lastSeconds": [
+        {
+          "toCutoffMs": 3000.0,
+          "durationMs": 1000.0,
+          "h2": {
+            "completed": {
+              "count": 331,
+              "sumMs": 279.766845,
+              "maxMs": 9.174292
+            },
+            "overlapping": {
+              "count": 331,
+              "sumMs": 272.938398,
+              "maxMs": 9.174292
+            },
+            "sameServletThreadOverlap": {
+              "count": 0,
+              "sumMs": 0.0,
+              "maxMs": null
+            }
+          },
+          "mysqlCoveredMs": 810.320688,
+          "mysqlCoverageBoundsMs": [
+            807.958,
+            812.683376
+          ],
+          "mysqlIntervals": 4,
+          "mysql": {
+            "innodb_log_file": {
+              "completedInside": {
+                "count": 940,
+                "sumMs": 173.562962034,
+                "maxMs": 4.924856916
+              },
+              "possiblyInside": {
+                "count": 1299,
+                "sumMs": 273.619964394,
+                "maxMs": 5.493964868
+              },
+              "possiblyOverlapping": {
+                "count": 1299,
+                "sumMs": 273.619964394,
+                "maxMs": 5.493964868
+              },
+              "certainlySpanningWindow": 0
+            },
+            "binlog": {
+              "completedInside": {
+                "count": 349,
+                "sumMs": 249.76842275,
+                "maxMs": 11.621321474
+              },
+              "possiblyInside": {
+                "count": 496,
+                "sumMs": 413.27481759899996,
+                "maxMs": 11.621321474
+              },
+              "possiblyOverlapping": {
+                "count": 496,
+                "sumMs": 413.27481759899996,
+                "maxMs": 11.621321474
+              },
+              "certainlySpanningWindow": 0
+            }
+          },
+          "diskCoveredMs": 801.123084,
+          "diskCoverageBoundsMs": [
+            800.892251,
+            801.353917
+          ],
+          "diskIntervals": 4,
+          "devices": {
+            "254:0": {
+              "writes": 3779,
+              "writeMs": 507,
+              "busyMs": 349,
+              "weightedIoMs": 625,
+              "flushes": 2073,
+              "flushMs": 117,
+              "sampledPeakInFlight": 0,
+              "busyPercent": 43.56384268163218,
+              "meanOutstanding": 0.7801547758171952
+            }
+          }
+        },
+        {
+          "toCutoffMs": 2000.0,
+          "durationMs": 1000.0,
+          "h2": {
+            "completed": {
+              "count": 379,
+              "sumMs": 364.797787,
+              "maxMs": 11.396708
+            },
+            "overlapping": {
+              "count": 379,
+              "sumMs": 364.797787,
+              "maxMs": 11.396708
+            },
+            "sameServletThreadOverlap": {
+              "count": 0,
+              "sumMs": 0.0,
+              "maxMs": null
+            }
+          },
+          "mysqlCoveredMs": 612.901875,
+          "mysqlCoverageBoundsMs": [
+            610.567917,
+            615.235834
+          ],
+          "mysqlIntervals": 3,
+          "mysql": {
+            "innodb_log_file": {
+              "completedInside": {
+                "count": 629,
+                "sumMs": 127.423253734,
+                "maxMs": 3.223301046
+              },
+              "possiblyInside": {
+                "count": 956,
+                "sumMs": 242.14306166400002,
+                "maxMs": 6.709296236999999
+              },
+              "possiblyOverlapping": {
+                "count": 956,
+                "sumMs": 242.14306166400002,
+                "maxMs": 6.709296236999999
+              },
+              "certainlySpanningWindow": 0
+            },
+            "binlog": {
+              "completedInside": {
+                "count": 230,
+                "sumMs": 180.92153286899998,
+                "maxMs": 3.448168906
+              },
+              "possiblyInside": {
+                "count": 360,
+                "sumMs": 306.400766336,
+                "maxMs": 7.734785632
+              },
+              "possiblyOverlapping": {
+                "count": 361,
+                "sumMs": 306.719217679,
+                "maxMs": 7.734785632
+              },
+              "certainlySpanningWindow": 0
+            }
+          },
+          "diskCoveredMs": 801.086063,
+          "diskCoverageBoundsMs": [
+            800.929001,
+            801.243126
+          ],
+          "diskIntervals": 4,
+          "devices": {
+            "254:0": {
+              "writes": 3527,
+              "writeMs": 610,
+              "busyMs": 367,
+              "weightedIoMs": 733,
+              "flushes": 1878,
+              "flushMs": 119,
+              "sampledPeakInFlight": 0,
+              "busyPercent": 45.812805508763425,
+              "meanOutstanding": 0.9150078048480542
+            }
+          }
+        },
+        {
+          "toCutoffMs": 1000.0,
+          "durationMs": 1000.0,
+          "h2": {
+            "completed": {
+              "count": 349,
+              "sumMs": 349.19642,
+              "maxMs": 8.399
+            },
+            "overlapping": {
+              "count": 350,
+              "sumMs": 356.087366,
+              "maxMs": 8.399
+            },
+            "sameServletThreadOverlap": {
+              "count": 0,
+              "sumMs": 0.0,
+              "maxMs": null
+            }
+          },
+          "mysqlCoveredMs": 843.982938,
+          "mysqlCoverageBoundsMs": [
+            809.515292,
+            878.450583
+          ],
+          "mysqlIntervals": 4,
+          "mysql": {
+            "innodb_log_file": {
+              "completedInside": {
+                "count": 640,
+                "sumMs": 207.209965004,
+                "maxMs": 3.891885858
+              },
+              "possiblyInside": {
+                "count": 905,
+                "sumMs": 406.02299630199997,
+                "maxMs": 6.955814943
+              },
+              "possiblyOverlapping": {
+                "count": 906,
+                "sumMs": 406.362220754,
+                "maxMs": 6.955814943
+              },
+              "certainlySpanningWindow": 0
+            },
+            "binlog": {
+              "completedInside": {
+                "count": 254,
+                "sumMs": 238.328542053,
+                "maxMs": 5.222660541
+              },
+              "possiblyInside": {
+                "count": 343,
+                "sumMs": 413.874980722,
+                "maxMs": 15.895190115
+              },
+              "possiblyOverlapping": {
+                "count": 344,
+                "sumMs": 415.42376855699996,
+                "maxMs": 15.895190115
+              },
+              "certainlySpanningWindow": 0
+            }
+          },
+          "diskCoveredMs": 803.928063,
+          "diskCoverageBoundsMs": [
+            803.363042,
+            804.493084
+          ],
+          "diskIntervals": 4,
+          "devices": {
+            "254:0": {
+              "writes": 2757,
+              "writeMs": 585,
+              "busyMs": 353,
+              "weightedIoMs": 856,
+              "flushes": 1465,
+              "flushMs": 140,
+              "sampledPeakInFlight": 0,
+              "busyPercent": 43.909401381352204,
+              "meanOutstanding": 1.0647718861880309
+            }
+          }
+        },
+        {
+          "toCutoffMs": 0.0,
+          "durationMs": 1000.0,
+          "h2": {
+            "completed": {
+              "count": 294,
+              "sumMs": 451.692908,
+              "maxMs": 11.225292
+            },
+            "overlapping": {
+              "count": 294,
+              "sumMs": 444.801962,
+              "maxMs": 11.225292
+            },
+            "sameServletThreadOverlap": {
+              "count": 0,
+              "sumMs": 0.0,
+              "maxMs": null
+            }
+          },
+          "mysqlCoveredMs": 817.510729,
+          "mysqlCoverageBoundsMs": [
+            814.922875,
+            820.098583
+          ],
+          "mysqlIntervals": 4,
+          "mysql": {
+            "innodb_log_file": {
+              "completedInside": {
+                "count": 595,
+                "sumMs": 316.009478666,
+                "maxMs": 7.745778243
+              },
+              "possiblyInside": {
+                "count": 770,
+                "sumMs": 482.122083653,
+                "maxMs": 7.745778243
+              },
+              "possiblyOverlapping": {
+                "count": 770,
+                "sumMs": 482.122083653,
+                "maxMs": 7.745778243
+              },
+              "certainlySpanningWindow": 0
+            },
+            "binlog": {
+              "completedInside": {
+                "count": 192,
+                "sumMs": 273.240196852,
+                "maxMs": 9.462506424
+              },
+              "possiblyInside": {
+                "count": 242,
+                "sumMs": 423.345846546,
+                "maxMs": 15.895190115
+              },
+              "possiblyOverlapping": {
+                "count": 242,
+                "sumMs": 423.345846546,
+                "maxMs": 15.895190115
+              },
+              "certainlySpanningWindow": 0
+            }
+          },
+          "diskCoveredMs": 803.107292,
+          "diskCoverageBoundsMs": [
+            802.755417,
+            803.459167
+          ],
+          "diskIntervals": 4,
+          "devices": {
+            "254:0": {
+              "writes": 2559,
+              "writeMs": 718,
+              "busyMs": 399,
+              "weightedIoMs": 904,
+              "flushes": 1330,
+              "flushMs": 183,
+              "sampledPeakInFlight": 0,
+              "busyPercent": 49.682029284824374,
+              "meanOutstanding": 1.1256279316661963
+            }
+          }
+        }
+      ],
+      "completed": {
+        "acceptanceMs": {
+          "last": 125282.153128,
+          "firstAcceptedAtUtc": "2026-12-07T03:45:55.125851960Z",
+          "first": 39.43,
+          "p95": 119203.465667,
+          "p95AcceptedAtUtc": "2026-12-07T03:47:54.289887627Z",
+          "p95Target": 95000
+        },
+        "rate": 798.1982868528019,
+        "httpAudit": {
+          "uniqueWarm": 2400,
+          "uniqueRealtime": 0,
+          "duplicates": 0,
+          "invalid": 0,
+          "uniqueCampaign": 100000
+        },
+        "reopenedStore": {
+          "matchingKeyAndReceipt": 102400,
+          "httpResponses": 102400,
+          "rows": 102400,
+          "duplicateAcceptances": 0,
+          "missing": 0
+        },
+        "db": {
+          "mysql": {
+            "version": "8.4.8",
+            "flushAtCommit": 1,
+            "syncBinlog": 1,
+            "logBin": 1,
+            "bufferPoolBytes": 536870912
+          },
+          "matchedWarm": 2400,
+          "matchedCampaign": 100000,
+          "totalAttempts": 102400,
+          "sessionComCommitDeltas": [
+            10000,
+            10000,
+            10000,
+            10000
+          ],
+          "batchSize": 5,
+          "claimCommitsThroughLastAcceptance": 20000,
+          "resultCommitsThroughLastAcceptance": 19999,
+          "commitsAfterLastAcceptance": {
+            "claim": {
+              "count": 0,
+              "sumMs": 0,
+              "meanMs": null,
+              "p95Ms": null,
+              "p99Ms": null,
+              "maxMs": null
+            },
+            "result": {
+              "count": 1,
+              "sumMs": 3.852208,
+              "meanMs": 3.852208,
+              "p95Ms": 3.852208,
+              "p99Ms": 3.852208,
+              "maxMs": 3.852208
+            }
+          },
+          "lastResultMinusLastAcceptanceMs": 8.090333,
+          "traceSha256": "5fefde2f1644e922d319859e249cee2230126a3f423325612a78bfa95dad84f4",
+          "rawReportSha256": "d092706b941fa96696c9f8fb6875dbc9c788707b9ca91bf013cb9d6f72f45a70"
+        },
+        "receiptTraceSha256": "98f8a7be8043910d23b6de8e2522dc02437c1599293f9a3d7b8490261bab20b2",
+        "rankIoSha256": "ae49da127afbccc9937c9bc25adc419271cf9757bdf5b7339f2fceb71f3e8290",
+        "slowestReceiptStages": {
+          "groupSequence": 14246,
+          "observedMs": 125.981459,
+          "initialMonitorMs": 24.292,
+          "collectionMs": 11.538542,
+          "insertMs": 20.454916,
+          "checkpointMs": 17.708376,
+          "resumeMs": 51.987625
+        }
+      }
+    },
+    "natural-03": {
+      "reason": "completed",
+      "launch": {
+        "startedUtc": "2026-12-07T03:48:33.891284+00:00",
+        "runtime": {
+          "lib": {
+            "files": 121,
+            "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+          },
+          "classes": {
+            "files": 387,
+            "sha256": "e5bf76d7e52fd5dbb2224d1b37cc9c691c609b19ba384d4517c53de16a13ad91"
+          }
+        },
+        "imageId": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0",
+        "localUnixSocket": true,
+        "roles": [
+          "mock",
+          "0",
+          "1"
+        ],
+        "cpus": "0-3",
+        "network": "none + shared loopback",
+        "targets": 100000,
+        "warm": 2400,
+        "clientProcesses": 2,
+        "sendersPerClient": 2,
+        "mockRamMiB": 768,
+        "mockSwapMiB": 384,
+        "mockMaxHeapMiB": 128,
+        "receiptSyncBatchSize": 5,
+        "receiptSyncWaitMs": 1,
+        "resourceWaits": {
+          "jfrRepository": "/dev/shm",
+          "markEvery": 2000,
+          "linuxEvery": 10000,
+          "mysqlFileHistory": true
+        },
+        "receiptStorage": "layer",
+        "timeoutIo": {
+          "sampleMs": 200,
+          "lookbackMs": 4000,
+          "followMs": 1400,
+          "responseTimeoutMs": 1000,
+          "injected": false
+        },
+        "workerMysql": {
+          "imageId": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+          "tag": "mysql:8.4.8",
+          "cpus": 2,
+          "ramMiB": 2048,
+          "jdbcLanes": 4,
+          "batchSize": 5,
+          "receiptFeed": "Linux shared memory; one writer per lane",
+          "cleanRestartAfterSeeding": true
+        },
+        "receiptWait": {
+          "groupHistory": 8192,
+          "waitsPerRequest": 32
+        },
+        "sources": {
+          "DirectMockAcceptance.java": "a985911c57ef404da89c748d26ff53622de5d774101110d318955c3621261f4a",
+          "DirectMockReceiptTrial.java": "47fb7c42b477cd0634684bdfe272e254b3f04eddced382b66ad2ade014aa6722",
+          "DirectReceiptFeed.java": "df9a45b1708c44b10da25d16bb6f6aa4f995a7d5f2168cd14286e8b21f0d9222",
+          "CampaignFileIo.java": "1e8943fb8cdb34f864af204954bbeb4afe19da3fa322bf03bc0aa4efb1715aa2",
+          "DirectHttpWindow.java": "3466bf192c67fad1eb2f55888b16898288495f1d6b401ce6f84351f049482588",
+          "DirectTimeoutIo.java": "f01982be051bac283b585d8a35fb6b888cabfc087feb672b9c8fc3000b087517",
+          "DirectReceiptWait.java": "27c5b7c1ee9dac0a7d9162da6e78311ae2a99ae4ebb70611610f674bb3ca0cda",
+          "DirectWorkerMysqlLoad.java": "4ac78da47f2dafe22e40fa1c4a911f99e403430ae55f5b82ac10f3c28b1067e6",
+          "MockPushEndpoint.java": "bd3ec2516df0df8abd84cfd2b4ab9ca704ea0b48d244dc389b461180609b0dad",
+          "MockAcceptanceStore.java": "3572ef97a9a3e0f430274adde70afcb85a4ba4c6ef33abdc6f30b324e00c9032"
+        }
+      },
+      "storage": {
+        "layout": "layer",
+        "engineDriver": "overlay2",
+        "h2": {
+          "file": "/lab/.mock-data/acceptances.mv.db",
+          "dockerMount": "writable-layer",
+          "mountPoint": "/",
+          "device": "0:63",
+          "filesystem": "overlay",
+          "writable": true
+        },
+        "mysql": {
+          "file": "/var/lib/mysql/ibdata1",
+          "dockerMount": "volume",
+          "volumeDriver": "local",
+          "mountPoint": "/var/lib/mysql",
+          "device": "254:1",
+          "filesystem": "ext4",
+          "writable": true
+        }
+      },
+      "finish": {
+        "finishedUtc": "2026-12-07T03:51:17.428542+00:00",
+        "states": {
+          "mock": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          },
+          "0": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          },
+          "1": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          },
+          "db-load": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          },
+          "mysql": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          }
+        }
+      },
+      "rawSha256": "7e50e6e34df1acad90cfc946bf0641d674e42ce19f3721192db3267b67bcd04c",
+      "cutoffUtc": "2026-12-07T03:51:11.727517093Z",
+      "measuredStartUtc": "2026-12-07T03:49:17.348080929Z",
+      "observedUntilUtc": "2026-12-07T03:51:13.128234469Z",
+      "jfrLostBytes": 0,
+      "roleDevices": {
+        "mock": [
+          "254:0"
+        ],
+        "mysql": [
+          "254:0"
+        ]
+      },
+      "request": {},
+      "oldestAndNewestMysqlMarkersRetained": true,
+      "mysqlClockBrackets": 28,
+      "diskSamples": 28,
+      "maxClockBracketMs": 5.836917,
+      "maxSampleGapMs": {
+        "disk": 202.533771,
+        "mysql": 211.76998
+      },
+      "lastSeconds": [
+        {
+          "toCutoffMs": 3000.0,
+          "durationMs": 1000.0,
+          "h2": {
+            "completed": {
+              "count": 200,
+              "sumMs": 646.650245,
+              "maxMs": 9.346917
+            },
+            "overlapping": {
+              "count": 200,
+              "sumMs": 645.000966,
+              "maxMs": 9.346917
+            },
+            "sameServletThreadOverlap": {
+              "count": 0,
+              "sumMs": 0.0,
+              "maxMs": null
+            }
+          },
+          "mysqlCoveredMs": 810.446937,
+          "mysqlCoverageBoundsMs": [
+            808.07275,
+            812.821125
+          ],
+          "mysqlIntervals": 4,
+          "mysql": {
+            "innodb_log_file": {
+              "completedInside": {
+                "count": 346,
+                "sumMs": 284.338311288,
+                "maxMs": 7.260478032
+              },
+              "possiblyInside": {
+                "count": 552,
+                "sumMs": 448.264798488,
+                "maxMs": 7.260478032
+              },
+              "possiblyOverlapping": {
+                "count": 553,
+                "sumMs": 451.759812864,
+                "maxMs": 7.260478032
+              },
+              "certainlySpanningWindow": 0
+            },
+            "binlog": {
+              "completedInside": {
+                "count": 135,
+                "sumMs": 395.217132144,
+                "maxMs": 7.225294584
+              },
+              "possiblyInside": {
+                "count": 226,
+                "sumMs": 605.026257888,
+                "maxMs": 7.225294584
+              },
+              "possiblyOverlapping": {
+                "count": 227,
+                "sumMs": 609.3226452,
+                "maxMs": 7.225294584
+              },
+              "certainlySpanningWindow": 0
+            }
+          },
+          "diskCoveredMs": 801.187542,
+          "diskCoverageBoundsMs": [
+            801.032792,
+            801.342292
+          ],
+          "diskIntervals": 4,
+          "devices": {
+            "254:0": {
+              "writes": 2843,
+              "writeMs": 1805,
+              "busyMs": 579,
+              "weightedIoMs": 1987,
+              "flushes": 851,
+              "flushMs": 171,
+              "sampledPeakInFlight": 0,
+              "busyPercent": 72.26772380342379,
+              "meanOutstanding": 2.480068518089863
+            }
+          }
+        },
+        {
+          "toCutoffMs": 2000.0,
+          "durationMs": 1000.0,
+          "h2": {
+            "completed": {
+              "count": 222,
+              "sumMs": 665.151452,
+              "maxMs": 12.507625
+            },
+            "overlapping": {
+              "count": 223,
+              "sumMs": 668.708147,
+              "maxMs": 12.507625
+            },
+            "sameServletThreadOverlap": {
+              "count": 0,
+              "sumMs": 0.0,
+              "maxMs": null
+            }
+          },
+          "mysqlCoveredMs": 810.600334,
+          "mysqlCoverageBoundsMs": [
+            808.262167,
+            812.938501
+          ],
+          "mysqlIntervals": 4,
+          "mysql": {
+            "innodb_log_file": {
+              "completedInside": {
+                "count": 392,
+                "sumMs": 279.749813712,
+                "maxMs": 6.92170692
+              },
+              "possiblyInside": {
+                "count": 593,
+                "sumMs": 457.568921496,
+                "maxMs": 6.92170692
+              },
+              "possiblyOverlapping": {
+                "count": 593,
+                "sumMs": 457.568921496,
+                "maxMs": 6.92170692
+              },
+              "certainlySpanningWindow": 0
+            },
+            "binlog": {
+              "completedInside": {
+                "count": 144,
+                "sumMs": 341.816754864,
+                "maxMs": 14.956554696000001
+              },
+              "possiblyInside": {
+                "count": 231,
+                "sumMs": 538.720483368,
+                "maxMs": 14.956554696000001
+              },
+              "possiblyOverlapping": {
+                "count": 232,
+                "sumMs": 542.818123848,
+                "maxMs": 14.956554696000001
+              },
+              "certainlySpanningWindow": 0
+            }
+          },
+          "diskCoveredMs": 801.171104,
+          "diskCoverageBoundsMs": [
+            800.971542,
+            801.370667
+          ],
+          "diskIntervals": 4,
+          "devices": {
+            "254:0": {
+              "writes": 2956,
+              "writeMs": 1745,
+              "busyMs": 564,
+              "weightedIoMs": 1910,
+              "flushes": 960,
+              "flushMs": 161,
+              "sampledPeakInFlight": 0,
+              "busyPercent": 70.39694731676194,
+              "meanOutstanding": 2.3840100953016896
+            }
+          }
+        },
+        {
+          "toCutoffMs": 1000.0,
+          "durationMs": 1000.0,
+          "h2": {
+            "completed": {
+              "count": 217,
+              "sumMs": 678.174715,
+              "maxMs": 9.225625
+            },
+            "overlapping": {
+              "count": 217,
+              "sumMs": 674.61802,
+              "maxMs": 9.225625
+            },
+            "sameServletThreadOverlap": {
+              "count": 0,
+              "sumMs": 0.0,
+              "maxMs": null
+            }
+          },
+          "mysqlCoveredMs": 810.089438,
+          "mysqlCoverageBoundsMs": [
+            807.808376,
+            812.3705
+          ],
+          "mysqlIntervals": 4,
+          "mysql": {
+            "innodb_log_file": {
+              "completedInside": {
+                "count": 365,
+                "sumMs": 327.84575407200003,
+                "maxMs": 6.5630694720000005
+              },
+              "possiblyInside": {
+                "count": 560,
+                "sumMs": 493.859500368,
+                "maxMs": 6.5630694720000005
+              },
+              "possiblyOverlapping": {
+                "count": 561,
+                "sumMs": 494.908367784,
+                "maxMs": 6.5630694720000005
+              },
+              "certainlySpanningWindow": 0
+            },
+            "binlog": {
+              "completedInside": {
+                "count": 141,
+                "sumMs": 377.449866528,
+                "maxMs": 8.17545636
+              },
+              "possiblyInside": {
+                "count": 221,
+                "sumMs": 572.09246376,
+                "maxMs": 8.17545636
+              },
+              "possiblyOverlapping": {
+                "count": 221,
+                "sumMs": 572.09246376,
+                "maxMs": 8.17545636
+              },
+              "certainlySpanningWindow": 0
+            }
+          },
+          "diskCoveredMs": 801.13873,
+          "diskCoverageBoundsMs": [
+            800.974167,
+            801.303292
+          ],
+          "diskIntervals": 4,
+          "devices": {
+            "254:0": {
+              "writes": 2977,
+              "writeMs": 1742,
+              "busyMs": 563,
+              "weightedIoMs": 2094,
+              "flushes": 900,
+              "flushMs": 186,
+              "sampledPeakInFlight": 0,
+              "busyPercent": 70.2749697296497,
+              "meanOutstanding": 2.613779513568143
+            }
+          }
+        },
+        {
+          "toCutoffMs": 0.0,
+          "durationMs": 1000.0,
+          "h2": {
+            "completed": {
+              "count": 181,
+              "sumMs": 599.104247,
+              "maxMs": 12.691958
+            },
+            "overlapping": {
+              "count": 181,
+              "sumMs": 599.104247,
+              "maxMs": 12.691958
+            },
+            "sameServletThreadOverlap": {
+              "count": 0,
+              "sumMs": 0.0,
+              "maxMs": null
+            }
+          },
+          "mysqlCoveredMs": 810.108355,
+          "mysqlCoverageBoundsMs": [
+            807.842,
+            812.374709
+          ],
+          "mysqlIntervals": 4,
+          "mysql": {
+            "innodb_log_file": {
+              "completedInside": {
+                "count": 387,
+                "sumMs": 365.030067648,
+                "maxMs": 8.826997056
+              },
+              "possiblyInside": {
+                "count": 572,
+                "sumMs": 523.691308032,
+                "maxMs": 8.826997056
+              },
+              "possiblyOverlapping": {
+                "count": 572,
+                "sumMs": 523.691308032,
+                "maxMs": 8.826997056
+              },
+              "certainlySpanningWindow": 0
+            },
+            "binlog": {
+              "completedInside": {
+                "count": 167,
+                "sumMs": 414.62862921600004,
+                "maxMs": 10.871435016000001
+              },
+              "possiblyInside": {
+                "count": 248,
+                "sumMs": 619.204728336,
+                "maxMs": 10.871435016000001
+              },
+              "possiblyOverlapping": {
+                "count": 248,
+                "sumMs": 619.204728336,
+                "maxMs": 10.871435016000001
+              },
+              "certainlySpanningWindow": 0
+            }
+          },
+          "diskCoveredMs": 801.105021,
+          "diskCoverageBoundsMs": [
+            800.960084,
+            801.249958
+          ],
+          "diskIntervals": 4,
+          "devices": {
+            "254:0": {
+              "writes": 2960,
+              "writeMs": 2259,
+              "busyMs": 575,
+              "weightedIoMs": 2449,
+              "flushes": 875,
+              "flushMs": 188,
+              "sampledPeakInFlight": 0,
+              "busyPercent": 71.77585771241846,
+              "meanOutstanding": 3.057027400655875
+            }
+          }
+        }
+      ],
+      "completed": {
+        "acceptanceMs": {
+          "p95Target": 95000,
+          "p95AcceptedAtUtc": "2026-12-07T03:51:01.072581505Z",
+          "p95": 103724.500576,
+          "first": 41.48525,
+          "firstAcceptedAtUtc": "2026-12-07T03:49:17.389566179Z",
+          "last": 114379.436164
+        },
+        "rate": 874.2830298325442,
+        "httpAudit": {
+          "uniqueCampaign": 100000,
+          "invalid": 0,
+          "duplicates": 0,
+          "uniqueRealtime": 0,
+          "uniqueWarm": 2400
+        },
+        "reopenedStore": {
+          "httpResponses": 102400,
+          "matchingKeyAndReceipt": 102400,
+          "missing": 0,
+          "duplicateAcceptances": 0,
+          "rows": 102400
+        },
+        "db": {
+          "mysql": {
+            "version": "8.4.8",
+            "flushAtCommit": 1,
+            "syncBinlog": 1,
+            "logBin": 1,
+            "bufferPoolBytes": 536870912
+          },
+          "matchedWarm": 2400,
+          "matchedCampaign": 100000,
+          "totalAttempts": 102400,
+          "sessionComCommitDeltas": [
+            10000,
+            10000,
+            10000,
+            10000
+          ],
+          "batchSize": 5,
+          "claimCommitsThroughLastAcceptance": 20000,
+          "resultCommitsThroughLastAcceptance": 19998,
+          "commitsAfterLastAcceptance": {
+            "claim": {
+              "count": 0,
+              "sumMs": 0,
+              "meanMs": null,
+              "p95Ms": null,
+              "p99Ms": null,
+              "maxMs": null
+            },
+            "result": {
+              "count": 2,
+              "sumMs": 10.33625,
+              "meanMs": 5.168125,
+              "p95Ms": 6.581375,
+              "p99Ms": 6.581375,
+              "maxMs": 6.581375
+            }
+          },
+          "lastResultMinusLastAcceptanceMs": 6.990584,
+          "traceSha256": "3958fabbeeb7bde44e86a025712998d8d9826919851f30aabd1e019d17bec4d9",
+          "rawReportSha256": "d092706b941fa96696c9f8fb6875dbc9c788707b9ca91bf013cb9d6f72f45a70"
+        },
+        "receiptTraceSha256": "6a17d8b6bd6c9316154f2d8921bf0e12289aca29010843d3f414049bece728af",
+        "rankIoSha256": "45b228b7593cec033aa7192a5658fed79e97ca1e49995d753c76c6cdccfdd465",
+        "slowestReceiptStages": {
+          "groupSequence": 20015,
+          "observedMs": 101.558709,
+          "initialMonitorMs": 8.4e-05,
+          "collectionMs": 97.368209,
+          "insertMs": 1.713875,
+          "checkpointMs": 2.372791,
+          "resumeMs": 0.10375
+        }
+      }
+    }
+  },
+  "receiptStoreControl": {
+    "rawSha256": "3da7061caf6ab990a3f31a070c53b365454373bb50feda0c16094a73ba844cd1",
+    "gatedCheckpointMs": 1000.023,
+    "followerWaitMs": 1008.354,
+    "nextCallerMonitorMs": 1006.297,
+    "sameGroupSize": 2,
+    "subsequentGroupSize": 1,
+    "clients": {
+      "member": {
+        "startedUtc": "2026-12-07T03:52:18.860856Z",
+        "cutoffUtc": "2026-12-07T03:52:19.865444Z",
+        "serverThread": 38,
+        "elapsedMs": 1004.568416,
+        "inObservedStageMs": 1002.988
+      },
+      "writer": {
+        "startedUtc": "2026-12-07T03:52:18.860821Z",
+        "cutoffUtc": "2026-12-07T03:52:19.865439Z",
+        "serverThread": 39,
+        "elapsedMs": 1004.591041,
+        "inObservedStageMs": 1002.346
+      },
+      "nextCaller": {
+        "startedUtc": "2026-12-07T03:52:18.863408Z",
+        "cutoffUtc": "2026-12-07T03:52:19.865439Z",
+        "serverThread": 46,
+        "elapsedMs": 1002.008875,
+        "inObservedStageMs": 1000.893
+      }
+    },
+    "evidence": {
+      "group": {
+        "sequence": 1,
+        "size": 2,
+        "writerThread": 39,
+        "writeUtc": "2026-12-07T03:52:18.862562Z",
+        "checkpointUtc": "2026-12-07T03:52:18.863093Z",
+        "durableUtc": "2026-12-07T03:52:19.870694Z"
+      },
+      "gateUtc": [
+        "2026-12-07T03:52:18.865627Z",
+        "2026-12-07T03:52:19.865650Z"
+      ],
+      "memberWaitsUtc": [
+        [
+          "2026-12-07T03:52:18.862456Z",
+          "2026-12-07T03:52:19.870810Z"
+        ]
+      ],
+      "nextCallerMonitorUtc": [
+        "2026-12-07T03:52:18.864546Z",
+        "2026-12-07T03:52:19.870843Z"
+      ]
+    },
+    "idempotentReplays": 3,
+    "matchingMeasuredReopenedReceipts": 3,
+    "matchingWarmReopenedReceipts": 1
+  }
+}

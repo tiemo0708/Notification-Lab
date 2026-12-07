@@ -2,6 +2,7 @@ package dev.jinhyeon.notificationlab.campaign.batch;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.jinhyeon.notificationlab.config.ProviderProperties;
+import dev.jinhyeon.notificationlab.experiments.DirectReceiptWait;
 import dev.jinhyeon.notificationlab.experiments.ReceiptGroupTiming;
 import dev.jinhyeon.notificationlab.provider.HttpPushProvider;
 import dev.jinhyeon.notificationmock.HttpMockProperties;
@@ -90,6 +91,7 @@ public final class DirectMockReceiptTrial {
             var before = endpoint.receiptSyncs();
             report.put("before", endpoint.stats());
             ReceiptGroupTiming.arm(TARGETS, CampaignDeliveryBounds.forRun(true, TARGETS).maxRealtimeProbes());
+            if (DirectReceiptWait.ENABLED) DirectReceiptWait.arm();
             Instant start;
             var groups = new LinkedHashMap<String, Path>();
             groups.put("mock", cgroup);

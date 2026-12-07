@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import secrets
+import shutil
 import subprocess
 import tempfile
 import uuid
@@ -88,8 +89,22 @@ def storage_evidence(container, filename, destination, *, expected_volume=None):
     return dict(file=filename, dockerMount="volume", volumeDriver=entry["Driver"], **mount)
 
 
+def receipt_wait_sources(directory):
+    root = PROBE.parents[2]
+    package = Path("src/mockServer/java/dev/jinhyeon/notificationmock")
+    files = [package / (name + ".java") for name in ("MockPushEndpoint", "MockAcceptanceStore")]
+    (directory / package).mkdir(parents=True)
+    for file in files:
+        shutil.copyfile(root / file, directory / file)
+    includes = ["--include=" + str(file) for file in files]
+    for patch in ("s9-scheduled-campaign-receipt-group-timing.patch", "s9-direct-receipt-wait.patch"):
+        subprocess.run(["git", "apply", "--no-index", *includes, root / "docs/experiments" / patch],
+                       cwd=directory, check=True)
+    return [directory / file for file in files]
+
+
 def run_grouped(runtime, directory, campaign_file, *, mysql_load=False, resource_waits=False, receipt_storage=None,
-                timeout_io=False, inject_timeout=False):
+                timeout_io=False, inject_timeout=False, receipt_wait=False):
     uuid.UUID(campaign_file.read_text().strip())
     endpoint = os.environ.get("DOCKER_HOST")
     if os.environ.get("DOCKER_CONTEXT") or not endpoint:
@@ -104,7 +119,7 @@ def run_grouped(runtime, directory, campaign_file, *, mysql_load=False, resource
     names = {role: label + "-" + role for role in (*jobs, "mysql")}
     labels = ["--label", "notification-lab.experiment=" + label]
     probes = [PROBE, GROUP_PROBE, FEED, FILE_PROBE, PROBE.with_name("DirectHttpWindow.java"),
-              PROBE.with_name("DirectTimeoutIo.java")] + ([DB_PROBE] if mysql_load else [])
+              PROBE.with_name("DirectTimeoutIo.java"), PROBE.with_name("DirectReceiptWait.java")] + ([DB_PROBE] if mysql_load else [])
     db_env = dict(os.environ, MYSQL_PASSWORD=secrets.token_hex(24), MYSQL_ROOT_PASSWORD=secrets.token_hex(24))
     if resource_waits and mysql_load:
         db_env["LAB_IO_PASSWORD"] = secrets.token_hex(24)
@@ -113,8 +128,7 @@ def run_grouped(runtime, directory, campaign_file, *, mysql_load=False, resource
         mysql = dict(imageId=output("image", "inspect", IMAGES["mysql"], "--format", "{{.Id}}"),
                      tag=IMAGES["mysql"], cpus=2, ramMiB=2048, jdbcLanes=4, batchSize=5,
                      receiptFeed="Linux shared memory; one writer per lane", cleanRestartAfterSeeding=True)
-    write_json(directory / "launch.json", dict(startedUtc=utc(), runtime=binary_manifest(runtime),
-               sources={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in probes},
+    launch = dict(startedUtc=utc(), runtime=binary_manifest(runtime),
                imageId=image, localUnixSocket=True, roles=list(roles), cpus="0-3", network="none + shared loopback",
                targets=100_000, warm=2400, clientProcesses=2, sendersPerClient=2, mockRamMiB=768,
                mockSwapMiB=384, mockMaxHeapMiB=128, receiptSyncBatchSize=5, receiptSyncWaitMs=1,
@@ -123,9 +137,15 @@ def run_grouped(runtime, directory, campaign_file, *, mysql_load=False, resource
                **({"receiptStorage": receipt_storage} if receipt_storage else {}),
                **({"timeoutIo": dict(sampleMs=200, lookbackMs=4000, followMs=1400,
                                      responseTimeoutMs=1000, injected=inject_timeout)} if timeout_io else {}),
-               **({"workerMysql": mysql} if mysql_load else {})))
+               **({"workerMysql": mysql} if mysql_load else {}))
     with tempfile.TemporaryDirectory() as compiled, ExitStack() as cleanup:
-        subprocess.run(["javac", "--release", "21", "-proc:none", "-d", compiled, "-cp",
+        if receipt_wait:
+            source_dir = Path(cleanup.enter_context(tempfile.TemporaryDirectory()))
+            probes.extend(receipt_wait_sources(source_dir))
+            launch["receiptWait"] = dict(groupHistory=8192, waitsPerRequest=32)
+        launch["sources"] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in probes}
+        write_json(directory / "launch.json", launch)
+        subprocess.run(["javac", "--release", "21", "-proc:none", *(["-parameters", "-g"] if receipt_wait else []), "-d", compiled, "-cp",
                         f"{runtime / 'classes'}:{runtime / 'lib' / '*'}", *map(str, probes)], check=True)
         docker("volume", "create", *labels, label, stdout=subprocess.DEVNULL)
         cleanup.callback(docker, "volume", "rm", label, stdout=subprocess.DEVNULL)
@@ -145,6 +165,8 @@ def run_grouped(runtime, directory, campaign_file, *, mysql_load=False, resource
                 heap += ["-Ddirect.timeoutIo=true"]
             if inject_timeout and mock:
                 heap += ["-Ddirect.injectTimeout=true"]
+            if receipt_wait and mock:
+                heap += ["-Ddirect.receiptWait=true"]
             options = (["--ipc=shareable"] if mock else ["--ipc=container:" + names["mock"]]) if mysql_load else []
             if mock and receipt_storage == "volume":
                 options += ["--mount", f"type=volume,source={receipt_volume},target=/lab/.mock-data,volume-nocopy"]
@@ -253,6 +275,7 @@ if __name__ == "__main__":
     parser.add_argument("--receipt-storage", choices=("layer", "volume"), help="Select and verify the H2 receipt file mount")
     parser.add_argument("--timeout-io", action="store_true", help="Capture file syncs and VM disk waits around an interruption")
     parser.add_argument("--inject-timeout", action="store_true", help="Hold one synthetic Mock reply for a timeout rehearsal")
+    parser.add_argument("--receipt-wait", action="store_true", help="Match the failing HTTP call to its receipt group and store monitor waits")
     args = parser.parse_args()
     if (args.worker_mysql_load or args.resource_waits or args.receipt_storage) and not args.grouped_100k:
         parser.error("--worker-mysql-load, --resource-waits and --receipt-storage require --grouped-100k")
@@ -260,9 +283,12 @@ if __name__ == "__main__":
         parser.error("--timeout-io requires --worker-mysql-load and --resource-waits")
     if args.inject_timeout and not args.timeout_io:
         parser.error("--inject-timeout requires --timeout-io")
+    if args.receipt_wait and not args.timeout_io:
+        parser.error("--receipt-wait requires --timeout-io")
     paths = (args.runtime.resolve(), args.output, args.synthetic_campaign_id_file.resolve())
     if args.grouped_100k:
         run_grouped(*paths, mysql_load=args.worker_mysql_load, resource_waits=args.resource_waits,
-                    receipt_storage=args.receipt_storage, timeout_io=args.timeout_io, inject_timeout=args.inject_timeout)
+                    receipt_storage=args.receipt_storage, timeout_io=args.timeout_io, inject_timeout=args.inject_timeout,
+                    receipt_wait=args.receipt_wait)
     else:
         run(*paths)

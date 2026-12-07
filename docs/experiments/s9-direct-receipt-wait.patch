@@ -1,0 +1,70 @@
+--- a/src/mockServer/java/dev/jinhyeon/notificationmock/MockPushEndpoint.java
++++ b/src/mockServer/java/dev/jinhyeon/notificationmock/MockPushEndpoint.java
+@@ -1,5 +1,6 @@
+ package dev.jinhyeon.notificationmock;
+
++import dev.jinhyeon.notificationlab.experiments.DirectReceiptWait;
+ import dev.jinhyeon.notificationlab.experiments.ReceiptGroupTiming;
+ import com.fasterxml.jackson.databind.ObjectMapper;
+ import com.fasterxml.jackson.databind.DeserializationFeature;
+@@ -90,7 +91,9 @@
+     }
+
+     private Reply begin(UUID key, byte[] fingerprint) {
++        DirectReceiptWait.trying();
+         synchronized (acceptances) {
++            DirectReceiptWait.acquired();
+             if (ReceiptGroupTiming.ENABLED) ReceiptGroupTiming.acquired();
+             return admit(key, fingerprint);
+         }
+--- a/src/mockServer/java/dev/jinhyeon/notificationmock/MockAcceptanceStore.java
++++ b/src/mockServer/java/dev/jinhyeon/notificationmock/MockAcceptanceStore.java
+@@ -1,5 +1,6 @@
+ package dev.jinhyeon.notificationmock;
+
++import dev.jinhyeon.notificationlab.experiments.DirectReceiptWait;
+ import dev.jinhyeon.notificationlab.experiments.ReceiptGroupTiming;
+ import jakarta.annotation.PreDestroy;
+ import java.io.IOException;
+@@ -90,7 +91,9 @@
+         var receipt = new Acceptance(fingerprint, providerId);
+         pending.put(key, receipt);
+         int index = ReceiptGroupTiming.ENABLED ? ReceiptGroupTiming.staged() : -1;
++        DirectReceiptWait.joined(pending.size());
+         awaitDurable(key, receipt);
++        DirectReceiptWait.released();
+         if (ReceiptGroupTiming.ENABLED) ReceiptGroupTiming.released(index);
+     }
+
+@@ -102,10 +105,13 @@
+                 if (pending.size() >= batchSize || remaining <= 0 || interrupted) {
+                     persistGroup();
+                 } else {
++                    DirectReceiptWait.beforeWait();
+                     try {
+                         TimeUnit.NANOSECONDS.timedWait(this, remaining);
+                     } catch (InterruptedException ex) {
+                         interrupted = true;
++                    } finally {
++                        DirectReceiptWait.afterWait();
+                     }
+                 }
+             }
+@@ -116,6 +122,7 @@
+     }
+
+     private void persistGroup() throws SQLException {
++        DirectReceiptWait.writing();
+         long writeStart = ReceiptGroupTiming.ENABLED ? System.nanoTime() : 0;
+         int size = pending.size();
+         String values = String.join(", ", Collections.nCopies(size, "(?, ?, ?)"));
+@@ -130,7 +137,9 @@
+             if (insert.executeUpdate() != size) throw new SQLException("Incomplete receipt group");
+             if (persistent) {
+                 long syncStart = ReceiptGroupTiming.ENABLED ? System.nanoTime() : 0;
++                DirectReceiptWait.checkpointing();
+                 checkpoint();
++                DirectReceiptWait.durable();
+                 if (ReceiptGroupTiming.ENABLED) ReceiptGroupTiming.durable(size, writeStart, syncStart, System.nanoTime());
+                 syncCounts[size]++;
+             }
