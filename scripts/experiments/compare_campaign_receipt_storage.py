@@ -1,4 +1,4 @@
-"""Compare the local 100k full-path campaign with only the H2 receipt mount changed, in ABBA order."""
+"""Compare 100k full-path campaigns by H2 receipt mount, optionally reversing the previous four runs."""
 import argparse
 from hashlib import sha256
 import json
@@ -13,6 +13,10 @@ from .summarize_campaign_processes import binary_manifest, p95, read
 from .summarize_campaign_segments import stats
 from .summarize_campaign_slow_receipts import FLAG, add_receipt_evidence
 from .summarize_worker_window import epoch_ns
+
+
+REVERSE_ORDER = ("01-volume", "02-layer", "03-layer", "04-volume")
+TAIL_COSTS = ("mockWriteMsPerReceipt", "claimMsPerCommit", "resultMsPerCommit")
 
 
 def verify_mount(storage, layout):
@@ -69,7 +73,7 @@ def pair(layer, volume):
     if any(r["status"] != "completed" for r in (layer, volume)):
         return dict(**out, status="incomplete")
     a, b = (r["tail"]["last30000"] for r in (layer, volume))
-    for metric in ("elapsedMs", "mockWriteMsPerReceipt", "claimMsPerCommit", "resultMsPerCommit"):
+    for metric in ("elapsedMs", *TAIL_COSTS):
         out[metric] = timings(a[metric], b[metric])
     out["lastAcceptanceMs"] = timings(layer["acceptanceMs"]["last"], volume["acceptanceMs"]["last"])
     out["mixedApiP95Ms"] = timings(layer["mixedRealtimeApi"]["p95"], volume["mixedRealtimeApi"]["p95"])
@@ -99,24 +103,57 @@ def pool(rows, api_samples):
                 idempotencyReplays=sum(r["idempotencyReplays"] for r in completed))
 
 
-def compare(root, runtime, prior):
+def adjacent_pairs(rows):
+    assert len(rows) == 4
+    pairs = []
+    for first, second in ((rows[0], rows[1]), (rows[2], rows[3])):
+        layer, volume = (first, second) if first["layout"] == "layer" else (second, first)
+        pairs.append(pair(layer, volume))
+    return pairs
+
+
+def tail_comparison(series):
+    result = {}
+    for metric in TAIL_COSTS:
+        deltas = [p[metric]["volumeMinusLayer"] if p["status"] == "completed" else None for p in series["pairs"]]
+        costs = dict(pairVolumeMinusLayerMs=deltas, completedPairs=sum(d is not None for d in deltas),
+                     volumeFasterPairs=sum(d < 0 for d in deltas if d is not None))
+        if all(delta is not None for delta in deltas):
+            pools = series["byLayout"]
+            costs["pooled"] = timings(pools["layer"]["tail"][metric], pools["volume"]["tail"][metric])
+        result[metric] = costs
+    return result
+
+
+def compare(root, runtime, prior, *, reverse=False):
     if not __debug__:
         raise RuntimeError("Enable assertions for evidence verification")
     reference = read(prior)
     manifest = binary_manifest(runtime)
-    assert manifest == reference["finalRuntime"]
+    assert manifest == reference["runtime" if reverse else "finalRuntime"]
+    if reverse:
+        assert reference["order"] == list(ORDER) and reference["targetsPerRun"] == 100_000
+        assert [r["run"] for r in reference["runs"]] == reference["order"]
+        assert reference["thresholds"] == {"lastAcceptanceMs": LAST_MS, "mixedRealtimeP95Ms": API_P95_MS}
+    order = REVERSE_ORDER if reverse else ORDER
     rows, seen = [], set()
     api_samples = {"volume": [], "layer": []}
     conditions = None
-    for slot in ORDER:
+    for slot in order:
         layout = slot.split("-")[1]
         settings, row, samples, db_id = read_run(root / slot, runtime, layout)
         if conditions is None:
             conditions = settings
             previous = settings.copy()
-            for field in ("flags", "peerFlags"):
-                assert settings[field].count(FLAG) == 1
-                previous[field] = [f for f in settings[field] if f != FLAG]
+            if reverse:
+                last = reference["runs"][-1]
+                assert epoch_ns(last["finishedUtc"]) < epoch_ns(row["startedUtc"])
+                assert row["storage"]["mysql"] == last["storage"]["mysql"]
+                assert row["storage"]["engineDriver"] == last["storage"]["engineDriver"]
+            else:
+                for field in ("flags", "peerFlags"):
+                    assert settings[field].count(FLAG) == 1
+                    previous[field] = [f for f in settings[field] if f != FLAG]
             assert previous == reference["conditions"]
         assert settings == conditions, "Campaign, infrastructure or instrumentation changed"
         assert db_id not in seen, "H2 database reused between trials"
@@ -127,16 +164,21 @@ def compare(root, runtime, prior):
         seen.add(db_id)
         rows.append(row)
         api_samples[layout].extend(samples)
-    return dict(targetsPerRun=100_000, order=list(ORDER), conditions=conditions, runtime=manifest,
-                thresholds=reference["thresholds"], referenceFile=prior.name, referenceSha256=sha256(prior.read_bytes()).hexdigest(),
-                runs=rows, pairs=[pair(rows[0], rows[1]), pair(rows[3], rows[2])],
-                byLayout={k: pool([r for r in rows if r["layout"] == k], v) for k, v in api_samples.items()})
+    result = dict(targetsPerRun=100_000, order=list(order), conditions=conditions, runtime=manifest,
+                  thresholds=reference["thresholds"], referenceFile=prior.name,
+                  referenceSha256=sha256(prior.read_bytes()).hexdigest(), runs=rows, pairs=adjacent_pairs(rows),
+                  byLayout={k: pool([r for r in rows if r["layout"] == k], v) for k, v in api_samples.items()})
+    if reverse:
+        result["tailComparison"] = dict(previous=tail_comparison(reference), current=tail_comparison(result))
+    return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reverse", action="store_true",
+                        help="Run analysis in volume/layer/layer/volume order against the previous storage comparison")
     for name in ("runs", "runtime", "prior", "output"):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
-    result = compare(args.runs, args.runtime, args.prior)
+    result = compare(args.runs, args.runtime, args.prior, reverse=args.reverse)
     args.output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")

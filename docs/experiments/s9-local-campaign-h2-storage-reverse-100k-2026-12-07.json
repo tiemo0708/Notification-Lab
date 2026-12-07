@@ -1,0 +1,4870 @@
+{
+  "targetsPerRun": 100000,
+  "order": [
+    "01-volume",
+    "02-layer",
+    "03-layer",
+    "04-volume"
+  ],
+  "conditions": {
+    "flags": [
+      "-Xms128m",
+      "-Xmx768m",
+      "-XX:ActiveProcessorCount=4",
+      "-Djunit.jupiter.execution.timeout.test.method.default=10m",
+      "-Dcampaign.delivery.partitionComparison=true",
+      "-Dcampaign.delivery.consumerComparison=true",
+      "-Dcampaign.delivery.resultCommitSize=5",
+      "-Dcampaign.delivery.apiTiming=true",
+      "-Dcampaign.delivery.campaignWorkerDbTiming=true",
+      "-Dcampaign.delivery.transientQuotaRecovery=true",
+      "-Dapp.worker.campaign-claim-batch-enabled=true",
+      "-Dapp.worker.campaign-attempt-multirow-enabled=true",
+      "-Dapp.worker.campaign-event-lookup-batch-enabled=false",
+      "-Dcampaign.delivery.mysqlCpuLimit=2",
+      "-Dcampaign.delivery.campaignRate=1000",
+      "-Dcampaign.delivery.receiptSyncBatchSize=5",
+      "-Dcampaign.delivery.receiptGroupTiming=true",
+      "-Dcampaign.delivery.slowReceipts=true",
+      "-Dcampaign.delivery.segmentTiming=true",
+      "-Dcampaign.delivery.load=true",
+      "-Dcampaign.delivery.targets=100000",
+      "-Dcampaign.delivery.precheck100k=true",
+      "-Dapp.worker.campaign-guarded-result-update-enabled=false",
+      "-Dapp.worker.campaign-precheck-batch-enabled=true",
+      "-Dcampaign.delivery.httpCpuWindow=true",
+      "-Dcampaign.delivery.isolatedRoles=true",
+      "-Dcampaign.delivery.warmHttpTiming=true",
+      "-Dcampaign.delivery.campaignConsumers=2",
+      "-Dcampaign.delivery.campaignPartitions=4",
+      "-Dcampaign.delivery.scheduleLeadSeconds=140",
+      "-Dcampaign.delivery.balancedPartitionRouting=true",
+      "-Dcampaign.delivery.twoWorkerProcesses=true",
+      "-Dcampaign.delivery.observeUnforced=true"
+    ],
+    "peerFlags": [
+      "-Dcampaign.delivery.partitionComparison=true",
+      "-Dcampaign.delivery.consumerComparison=true",
+      "-Dcampaign.delivery.resultCommitSize=5",
+      "-Dcampaign.delivery.apiTiming=true",
+      "-Dcampaign.delivery.campaignWorkerDbTiming=true",
+      "-Dcampaign.delivery.transientQuotaRecovery=true",
+      "-Dapp.worker.campaign-claim-batch-enabled=true",
+      "-Dapp.worker.campaign-attempt-multirow-enabled=true",
+      "-Dapp.worker.campaign-event-lookup-batch-enabled=false",
+      "-Dcampaign.delivery.mysqlCpuLimit=2",
+      "-Dcampaign.delivery.campaignRate=1000",
+      "-Dcampaign.delivery.receiptSyncBatchSize=5",
+      "-Dcampaign.delivery.receiptGroupTiming=true",
+      "-Dcampaign.delivery.slowReceipts=true",
+      "-Dcampaign.delivery.segmentTiming=true",
+      "-Dcampaign.delivery.load=true",
+      "-Dcampaign.delivery.targets=100000",
+      "-Dcampaign.delivery.precheck100k=true",
+      "-Dapp.worker.campaign-guarded-result-update-enabled=false",
+      "-Dapp.worker.campaign-precheck-batch-enabled=true",
+      "-Dcampaign.delivery.httpCpuWindow=true",
+      "-Dcampaign.delivery.mockMemoryProfile=true",
+      "-Dcampaign.delivery.isolatedRoles=true",
+      "-Dcampaign.delivery.warmHttpTiming=true",
+      "-Dcampaign.delivery.campaignConsumers=2",
+      "-Dcampaign.delivery.campaignPartitions=4",
+      "-Dcampaign.delivery.scheduleLeadSeconds=140",
+      "-Dcampaign.delivery.balancedPartitionRouting=true",
+      "-Dcampaign.delivery.twoWorkerProcesses=true",
+      "-Dcampaign.delivery.observeUnforced=true"
+    ],
+    "sharedCpu": {
+      "app": {
+        "memoryMax": "805306368",
+        "cpuMax": "max 100000",
+        "effectiveCpuList": "0-3"
+      },
+      "mysql": {
+        "memoryMax": "2147483648",
+        "cpuMax": "200000 100000",
+        "effectiveCpuList": "0-3"
+      },
+      "kafka": {
+        "memoryMax": "1073741824",
+        "cpuMax": "100000 100000",
+        "effectiveCpuList": "0-3"
+      },
+      "redis": {
+        "memoryMax": "268435456",
+        "cpuMax": "100000 100000",
+        "effectiveCpuList": "0-3"
+      },
+      "processAffinity": "0-3",
+      "online": "0-9",
+      "threadSiblings": {
+        "0": "0",
+        "1": "1",
+        "2": "2",
+        "3": "3"
+      }
+    },
+    "environment": {
+      "images": {
+        "mysql": "mysql:8.4.8",
+        "kafka": "apache/kafka:4.0.2",
+        "redis": "redis:7.4.11-alpine",
+        "app": "eclipse-temurin:21-jre"
+      },
+      "imageIds": {
+        "mysql": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+        "kafka": "sha256:d6d91fc218402c6de180183ec7bab31599ecf316810a6e232ac880db00812900",
+        "redis": "sha256:ec4f171e9ff071bb2a1c936057d3be00206069b028b6c0d61df2477e1dd02c42",
+        "app": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0"
+      },
+      "docker": {
+        "vcpus": 10,
+        "memoryBytes": 8319438848,
+        "cgroup": "2",
+        "architecture": "aarch64"
+      }
+    },
+    "mysqlDurability": {
+      "campaign": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      },
+      "realtime": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      }
+    },
+    "redisQuotaPolicy": {
+      "campaignRate": 1000,
+      "realtimeBurst": 80,
+      "campaignBurst": 20,
+      "totalBurst": 100,
+      "totalRate": 1800,
+      "realtimeRate": 800
+    },
+    "routing": "ordinal-round-robin",
+    "warmByConsumer": [
+      600,
+      600,
+      600,
+      600
+    ],
+    "probeSpacingMs": 200,
+    "java": "Eclipse Adoptium 21.0.13.1"
+  },
+  "runtime": {
+    "lib": {
+      "files": 121,
+      "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+    },
+    "classes": {
+      "files": 394,
+      "sha256": "ec1c8d3579107132625ca24047edd2d93c07eb7f6de95304ae11420d29a11cff"
+    }
+  },
+  "thresholds": {
+    "lastAcceptanceMs": 120000,
+    "mixedRealtimeP95Ms": 50
+  },
+  "referenceFile": "s9-local-campaign-h2-storage-100k-2026-12-07.json",
+  "referenceSha256": "5df8ccdf153b76ab13079c37a9e1d9f04190d83bf7795a212d250d1b092dd8de",
+  "runs": [
+    {
+      "run": "01-volume",
+      "mockRamMiB": 768,
+      "mockSwapMiB": 384,
+      "startedUtc": "2026-12-07T06:32:24.095204+00:00",
+      "finishedUtc": "2026-12-07T06:38:24.176980+00:00",
+      "exitCode": 0,
+      "scheduledUtc": "2026-12-07T06:35:00Z",
+      "rawReportSha256": "285e50a34604059f9d8ccbe5852788a3ff9fed09b7db498e723c7bbec182f765",
+      "status": "completed",
+      "acceptanceMs": {
+        "first": 160.795917,
+        "p95": 185539.587586,
+        "last": 197688.039383
+      },
+      "acceptedPerSecond": 505.8474974616973,
+      "mixedRealtimeApi": {
+        "p99": 49.393708000000004,
+        "p50": 6.656167,
+        "count": 935,
+        "p95": 21.697999999999997,
+        "max": 221.63354199999998
+      },
+      "meetsLastAcceptance": false,
+      "meetsRealtimeP95": true,
+      "meetsBoth": false,
+      "mockMemory": {
+        "limitEvents": 4856,
+        "fileRefaults": 5372,
+        "pagesScanned": 308383,
+        "reclaimedMiB": 1204.45703125,
+        "pressureSomePercent": 0.04175874416969402,
+        "oomKills": 0,
+        "heapMaxBytes": 129761280,
+        "fileCacheAtEndBytes": 422531072,
+        "h2FileAtEndBytes": 659853312
+      },
+      "roleUtilization": {
+        "app": {
+          "averageCores": 0.09931165979917328,
+          "cpuSomePercent": 1.1253934257540035,
+          "ioSomePercent": 1.0116832621393293e-06
+        },
+        "mock": {
+          "averageCores": 0.2547495645499732,
+          "cpuSomePercent": 2.408294301065586,
+          "ioSomePercent": 4.931950338671289
+        },
+        "mysql": {
+          "averageCores": 0.4597268873365936,
+          "cpuSomePercent": 4.667051699154357,
+          "ioSomePercent": 8.898578306532414
+        },
+        "campaign-a": {
+          "averageCores": 0.1796341967541459,
+          "cpuSomePercent": 1.5968621063092223,
+          "ioSomePercent": 0.0006393838216720561
+        },
+        "campaign-b": {
+          "averageCores": 0.17824333460535677,
+          "cpuSomePercent": 1.493919287653497,
+          "ioSomePercent": 0.0
+        }
+      },
+      "workerStages": {
+        "worker.claim.initial": {
+          "calls": 20000,
+          "meanMs": 0.62062553305
+        },
+        "worker.claim.admitted": {
+          "calls": 20000,
+          "meanMs": 5.2272593755
+        },
+        "worker.provider": {
+          "calls": 100000,
+          "meanMs": 5.54618405504
+        },
+        "worker.complete": {
+          "calls": 20053,
+          "meanMs": 5.13547738527901
+        }
+      },
+      "measuredWorkByProcess": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 50000,
+          "providerCalls": 50000
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 50000,
+          "providerCalls": 50000
+        }
+      },
+      "precheckCommits": 20000,
+      "peakMockActiveRequests": 5,
+      "campaignAccepted": 100000,
+      "warmAccepted": 2400,
+      "realtimeAccepted": 985,
+      "matchedReceipts": 103385,
+      "missingCampaignAcceptances": 0,
+      "extraStoredAcceptances": 0,
+      "attempts": 103385,
+      "idempotencyReplays": 0,
+      "matchedOutbox": 2009,
+      "kafkaReplays": 0,
+      "endLag": 0,
+      "partitionsChecked": 19,
+      "dlq": 0,
+      "checkpointSha256": "b061c2e0b3da489239a21896a33193a70ca1a05013577e4cda36fe855bb6616c",
+      "junit": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "layout": "volume",
+      "storage": {
+        "engineDriver": "overlay2",
+        "mysql": {
+          "file": "/var/lib/mysql/ibdata1",
+          "dockerMount": "volume",
+          "volumeDriver": "local",
+          "mountPoint": "/var/lib/mysql",
+          "device": "254:1",
+          "filesystem": "ext4",
+          "writable": true
+        },
+        "h2": {
+          "dockerMount": "volume",
+          "volumeDriver": "local",
+          "mountPoint": "/lab/.mock-data",
+          "device": "254:1",
+          "filesystem": "ext4",
+          "writable": true
+        },
+        "rawSha256": "fe1f8080e0a8b71a144d1e2616be7f2cb35732b232cc835fbde3b0bf893cc4e8"
+      },
+      "receiptSyncBatchSize": 5,
+      "receiptSync": {
+        "waitMs": 1,
+        "preCampaignReceipts": 2450,
+        "campaignAndMixedReceipts": 100935,
+        "checkpointSyncs": 50678,
+        "receiptsPerSync": 1.9916926476972256,
+        "byGroupSize": {
+          "1": 17903,
+          "2": 19225,
+          "3": 9655,
+          "4": 3858,
+          "5": 37
+        },
+        "fullProcessByGroupSize": {
+          "1": 18561,
+          "2": 19722,
+          "3": 9869,
+          "4": 3897,
+          "5": 37
+        }
+      },
+      "retryReconciliation": {
+        "retriedTargets": 0,
+        "sameReceiptTargets": 0,
+        "priorAttemptErrors": {},
+        "finalOutcomes": {},
+        "repeatedHttp202": 0,
+        "extraAttempts": 0
+      },
+      "tail": {
+        "run": "01-volume",
+        "receiptSyncBatchSize": 5,
+        "status": "completed",
+        "first70000": {
+          "targets": 70000,
+          "elapsedMs": 103780.31879800001,
+          "mockWriteMsPerReceipt": 1.0690864538428573,
+          "mockFillMsPerReceipt": 1.0169780663999999,
+          "claimCommitCount": 14001,
+          "claimMsPerCommit": 1.408469227626598,
+          "resultCommitCount": 14024,
+          "resultMsPerCommit": 1.4030892403023387
+        },
+        "last30000": {
+          "targets": 30000,
+          "elapsedMs": 93907.720585,
+          "mockWriteMsPerReceipt": 3.8687073640666667,
+          "mockFillMsPerReceipt": 1.067826955,
+          "claimCommitCount": 5999,
+          "claimMsPerCommit": 5.132906192865478,
+          "resultCommitCount": 6028,
+          "resultMsPerCommit": 5.224333702554745
+        },
+        "lateToEarlyRatio": {
+          "mockWriteMsPerReceipt": 3.6187039412579813,
+          "claimMsPerCommit": 3.644315468300932,
+          "resultMsPerCommit": 3.723450763138203
+        }
+      },
+      "traceSha256": "5513771f47de1269887ceaa2d931f2a67d7fd929426c579d6c81e8d9c410ad1d",
+      "windows": [
+        {
+          "through": 10000,
+          "elapsedMs": 18502.654926,
+          "mockMsPerReceipt": {
+            "lock": 0.3819892423,
+            "fill": 1.0331541037,
+            "insert": 0.32469645420000004,
+            "checkpoint": 0.942685585,
+            "write": 1.2673820392,
+            "resume": 0.0410519062,
+            "observedPath": 2.7235772914000003
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2002,
+              "meanMs": 0.10283482317682317,
+              "sumMs": 205.875316,
+              "p95Ms": 0.368333
+            },
+            "ADMITTED": {
+              "count": 2001,
+              "meanMs": 1.6815591404297852,
+              "sumMs": 3364.79984,
+              "p95Ms": 3.820458
+            },
+            "RESULT": {
+              "count": 2004,
+              "meanMs": 1.7095765928143714,
+              "sumMs": 3425.991492,
+              "p95Ms": 4.148
+            }
+          }
+        },
+        {
+          "through": 20000,
+          "elapsedMs": 14996.478784,
+          "mockMsPerReceipt": {
+            "lock": 0.3037023108,
+            "fill": 1.0127258599,
+            "insert": 0.25661616119999997,
+            "checkpoint": 0.6838019736000001,
+            "write": 0.9404181348,
+            "resume": 0.035480676999999995,
+            "observedPath": 2.2923269825
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2000,
+              "meanMs": 0.061182983499999996,
+              "sumMs": 122.365967,
+              "p95Ms": 0.151292
+            },
+            "ADMITTED": {
+              "count": 2001,
+              "meanMs": 1.545926352323838,
+              "sumMs": 3093.398631,
+              "p95Ms": 2.362708
+            },
+            "RESULT": {
+              "count": 2011,
+              "meanMs": 1.2618745758329188,
+              "sumMs": 2537.629772,
+              "p95Ms": 2.421292
+            }
+          }
+        },
+        {
+          "through": 30000,
+          "elapsedMs": 13056.565215,
+          "mockMsPerReceipt": {
+            "lock": 0.2657868832,
+            "fill": 1.0148573877,
+            "insert": 0.2864953657,
+            "checkpoint": 0.603091554,
+            "write": 0.8895869197,
+            "resume": 0.0216363913,
+            "observedPath": 2.1918675819
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2000,
+              "meanMs": 0.0459119295,
+              "sumMs": 91.823859,
+              "p95Ms": 0.091625
+            },
+            "ADMITTED": {
+              "count": 2000,
+              "meanMs": 1.1250775510000002,
+              "sumMs": 2250.155102,
+              "p95Ms": 1.99825
+            },
+            "RESULT": {
+              "count": 2003,
+              "meanMs": 1.1736247438841738,
+              "sumMs": 2350.770362,
+              "p95Ms": 2.144042
+            }
+          }
+        },
+        {
+          "through": 40000,
+          "elapsedMs": 12447.803533,
+          "mockMsPerReceipt": {
+            "lock": 0.25055440819999997,
+            "fill": 1.0052256712,
+            "insert": 0.2839243065,
+            "checkpoint": 0.5702721565,
+            "write": 0.8541964630000001,
+            "resume": 0.0178969464,
+            "observedPath": 2.1278734887999997
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2000,
+              "meanMs": 0.0412323035,
+              "sumMs": 82.464607,
+              "p95Ms": 0.076042
+            },
+            "ADMITTED": {
+              "count": 1999,
+              "meanMs": 1.0420355417708853,
+              "sumMs": 2083.029048,
+              "p95Ms": 1.865708
+            },
+            "RESULT": {
+              "count": 2000,
+              "meanMs": 1.0880527830000002,
+              "sumMs": 2176.105566,
+              "p95Ms": 1.891833
+            }
+          }
+        },
+        {
+          "through": 50000,
+          "elapsedMs": 13447.991006,
+          "mockMsPerReceipt": {
+            "lock": 0.298368664,
+            "fill": 1.0138720334,
+            "insert": 0.3154297667,
+            "checkpoint": 0.6747678108,
+            "write": 0.9901975775,
+            "resume": 0.0209204069,
+            "observedPath": 2.3233586818
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2000,
+              "meanMs": 0.050312364000000005,
+              "sumMs": 100.624728,
+              "p95Ms": 0.099125
+            },
+            "ADMITTED": {
+              "count": 2001,
+              "meanMs": 1.1660657226386808,
+              "sumMs": 2333.297511,
+              "p95Ms": 2.150208
+            },
+            "RESULT": {
+              "count": 2003,
+              "meanMs": 1.1973977813280081,
+              "sumMs": 2398.387756,
+              "p95Ms": 2.132584
+            }
+          }
+        },
+        {
+          "through": 60000,
+          "elapsedMs": 14995.553549,
+          "mockMsPerReceipt": {
+            "lock": 0.36541225439999997,
+            "fill": 1.0129623148,
+            "insert": 0.392708081,
+            "checkpoint": 0.7332685835999999,
+            "write": 1.1259766646,
+            "resume": 0.0243069027,
+            "observedPath": 2.5286581365
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2001,
+              "meanMs": 0.05866750624687656,
+              "sumMs": 117.39368,
+              "p95Ms": 0.150833
+            },
+            "ADMITTED": {
+              "count": 2000,
+              "meanMs": 1.3422547515,
+              "sumMs": 2684.509503,
+              "p95Ms": 2.801375
+            },
+            "RESULT": {
+              "count": 2002,
+              "meanMs": 1.4783715474525474,
+              "sumMs": 2959.699838,
+              "p95Ms": 3.019
+            }
+          }
+        },
+        {
+          "through": 70000,
+          "elapsedMs": 16333.271785,
+          "mockMsPerReceipt": {
+            "lock": 0.6777874706,
+            "fill": 1.0260490941,
+            "insert": 0.3938473252,
+            "checkpoint": 1.0220000529000002,
+            "write": 1.4158473781,
+            "resume": 0.030257980099999998,
+            "observedPath": 3.1499419229
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 1999,
+              "meanMs": 0.04729106453226613,
+              "sumMs": 94.534838,
+              "p95Ms": 0.099292
+            },
+            "ADMITTED": {
+              "count": 1999,
+              "meanMs": 1.956372196598299,
+              "sumMs": 3910.788021,
+              "p95Ms": 6.882125
+            },
+            "RESULT": {
+              "count": 2001,
+              "meanMs": 1.9132127536231884,
+              "sumMs": 3828.33872,
+              "p95Ms": 6.326417
+            }
+          }
+        },
+        {
+          "through": 80000,
+          "elapsedMs": 32422.978876,
+          "mockMsPerReceipt": {
+            "lock": 2.7767940381000003,
+            "fill": 1.0793840534999999,
+            "insert": 0.4814199439,
+            "checkpoint": 3.6909598458,
+            "write": 4.1723797897,
+            "resume": 0.0423216952,
+            "observedPath": 8.0708795765
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 1999,
+              "meanMs": 0.038227900950475235,
+              "sumMs": 76.417574,
+              "p95Ms": 0.059333
+            },
+            "ADMITTED": {
+              "count": 2000,
+              "meanMs": 5.687528965,
+              "sumMs": 11375.05793,
+              "p95Ms": 10.157292
+            },
+            "RESULT": {
+              "count": 2003,
+              "meanMs": 5.853631742386421,
+              "sumMs": 11724.82438,
+              "p95Ms": 10.765375
+            }
+          }
+        },
+        {
+          "through": 90000,
+          "elapsedMs": 32693.964085,
+          "mockMsPerReceipt": {
+            "lock": 2.5171129442,
+            "fill": 1.078318079,
+            "insert": 0.5432122425,
+            "checkpoint": 3.4287761401999997,
+            "write": 3.9719883826999998,
+            "resume": 0.0820923481,
+            "observedPath": 7.649511754000001
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2000,
+              "meanMs": 0.057199147500000005,
+              "sumMs": 114.398295,
+              "p95Ms": 0.137125
+            },
+            "ADMITTED": {
+              "count": 2000,
+              "meanMs": 5.3096014605,
+              "sumMs": 10619.202921,
+              "p95Ms": 11.257541
+            },
+            "RESULT": {
+              "count": 2019,
+              "meanMs": 5.377228018325904,
+              "sumMs": 10856.623369,
+              "p95Ms": 11.8005
+            }
+          }
+        },
+        {
+          "through": 100000,
+          "elapsedMs": 28790.777624,
+          "mockMsPerReceipt": {
+            "lock": 2.0072327257,
+            "fill": 1.0457787324999999,
+            "insert": 0.5705888256999999,
+            "checkpoint": 2.8911650940999998,
+            "write": 3.4617539198,
+            "resume": 0.0842307437,
+            "observedPath": 6.5989961217
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 1999,
+              "meanMs": 0.055114040020010004,
+              "sumMs": 110.172966,
+              "p95Ms": 0.090375
+            },
+            "ADMITTED": {
+              "count": 1999,
+              "meanMs": 4.401222311155578,
+              "sumMs": 8798.0434,
+              "p95Ms": 10.417083
+            },
+            "RESULT": {
+              "count": 2006,
+              "meanMs": 4.442091630109672,
+              "sumMs": 8910.83581,
+              "p95Ms": 10.28475
+            }
+          }
+        }
+      ],
+      "requestTrace": {
+        "campaignAttempts": 100000,
+        "campaignHttp202": 100000,
+        "mixedAttempts": 935,
+        "unmatchedRequests": 0,
+        "dominantPhaseCounts": {
+          "durableToReturn": 4,
+          "servletToStore": 1,
+          "collection": 1,
+          "afterStoreReturn": 3,
+          "checkpoint": 1
+        },
+        "slowest": [
+          {
+            "servletElapsedMs": 186.170501,
+            "status": 202,
+            "acceptanceRank": 10989,
+            "acceptedUtc": "2026-12-07T06:35:20.597530635Z",
+            "phasesMs": {
+              "servletToStore": 1.357459,
+              "initialMonitor": 25.950666,
+              "insideStoreBeforeJoin": 0.746167,
+              "collection": 2.688208,
+              "writeBeforeCheckpoint": 6.568209,
+              "checkpoint": 32.694166,
+              "durableToReturn": 58.222751,
+              "afterStoreReturn": 57.943166
+            },
+            "longestPhase": "durableToReturn",
+            "ownGroup": {
+              "sequence": 5705,
+              "size": 2,
+              "writerThread": 36,
+              "writeUtc": "2026-12-07T06:35:20.492684426Z",
+              "checkpointUtc": "2026-12-07T06:35:20.499252635Z",
+              "durableUtc": "2026-12-07T06:35:20.531946801Z"
+            },
+            "requestThread": 24,
+            "serverEnteredUtc": "2026-12-07T06:35:20.461941926Z",
+            "serverExitedUtc": "2026-12-07T06:35:20.648112718Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:35:20.463299385Z",
+              "acquiredUtc": "2026-12-07T06:35:20.489250051Z",
+              "joinedUtc": "2026-12-07T06:35:20.489996218Z",
+              "releasedUtc": "2026-12-07T06:35:20.590169552Z",
+              "snapshotUtc": "2026-12-07T06:35:20.808252885Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:35:20.489996593Z",
+                "2026-12-07T06:35:20.590169218Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 5704,
+                "size": 1,
+                "writerThread": 34,
+                "writeUtc": "2026-12-07T06:35:20.461433801Z",
+                "checkpointUtc": "2026-12-07T06:35:20.463271593Z",
+                "durableUtc": "2026-12-07T06:35:20.489138593Z"
+              },
+              {
+                "sequence": 5706,
+                "size": 2,
+                "writerThread": 29,
+                "writeUtc": "2026-12-07T06:35:20.537172301Z",
+                "checkpointUtc": "2026-12-07T06:35:20.539680676Z",
+                "durableUtc": "2026-12-07T06:35:20.590017718Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 78.684625
+          },
+          {
+            "servletElapsedMs": 180.41225,
+            "status": 202,
+            "acceptanceRank": 18048,
+            "acceptedUtc": "2026-12-07T06:35:30.990900417Z",
+            "phasesMs": {
+              "servletToStore": 156.3455,
+              "initialMonitor": 0.021042,
+              "insideStoreBeforeJoin": 1.825542,
+              "collection": 2.490833,
+              "writeBeforeCheckpoint": 1.663375,
+              "checkpoint": 13.128125,
+              "durableToReturn": 1.027417,
+              "afterStoreReturn": 3.9105
+            },
+            "longestPhase": "servletToStore",
+            "ownGroup": {
+              "sequence": 9088,
+              "size": 3,
+              "writerThread": 33,
+              "writeUtc": "2026-12-07T06:35:30.971183167Z",
+              "checkpointUtc": "2026-12-07T06:35:30.972846542Z",
+              "durableUtc": "2026-12-07T06:35:30.985974667Z"
+            },
+            "requestThread": 24,
+            "serverEnteredUtc": "2026-12-07T06:35:30.810500250Z",
+            "serverExitedUtc": "2026-12-07T06:35:30.990912584Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:35:30.966845750Z",
+              "acquiredUtc": "2026-12-07T06:35:30.966866792Z",
+              "joinedUtc": "2026-12-07T06:35:30.968692334Z",
+              "releasedUtc": "2026-12-07T06:35:30.987002084Z",
+              "snapshotUtc": "2026-12-07T06:35:30.990948959Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:35:30.968692834Z",
+                "2026-12-07T06:35:30.987001334Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [],
+            "foreignWriteWhileBlockedMs": 0.0
+          },
+          {
+            "servletElapsedMs": 160.41825,
+            "status": 202,
+            "acceptanceRank": 10991,
+            "acceptedUtc": "2026-12-07T06:35:20.655984510Z",
+            "phasesMs": {
+              "servletToStore": 2.664834,
+              "initialMonitor": 33.857625,
+              "insideStoreBeforeJoin": 0.608708,
+              "collection": 4.431458,
+              "writeBeforeCheckpoint": 2.508375,
+              "checkpoint": 50.337042,
+              "durableToReturn": 57.932792,
+              "afterStoreReturn": 8.0775
+            },
+            "longestPhase": "durableToReturn",
+            "ownGroup": {
+              "sequence": 5706,
+              "size": 2,
+              "writerThread": 29,
+              "writeUtc": "2026-12-07T06:35:20.537172301Z",
+              "checkpointUtc": "2026-12-07T06:35:20.539680676Z",
+              "durableUtc": "2026-12-07T06:35:20.590017718Z"
+            },
+            "requestThread": 35,
+            "serverEnteredUtc": "2026-12-07T06:35:20.495609676Z",
+            "serverExitedUtc": "2026-12-07T06:35:20.656028010Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:35:20.498274510Z",
+              "acquiredUtc": "2026-12-07T06:35:20.532132135Z",
+              "joinedUtc": "2026-12-07T06:35:20.532740843Z",
+              "releasedUtc": "2026-12-07T06:35:20.647950510Z",
+              "snapshotUtc": "2026-12-07T06:35:20.807345302Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:35:20.532741301Z",
+                "2026-12-07T06:35:20.647948010Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 5705,
+                "size": 2,
+                "writerThread": 36,
+                "writeUtc": "2026-12-07T06:35:20.492684426Z",
+                "checkpointUtc": "2026-12-07T06:35:20.499252635Z",
+                "durableUtc": "2026-12-07T06:35:20.531946801Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 33.672291
+          },
+          {
+            "servletElapsedMs": 158.697916,
+            "status": 202,
+            "acceptanceRank": 89628,
+            "acceptedUtc": "2026-12-07T06:37:47.476818467Z",
+            "phasesMs": {
+              "servletToStore": 0.067583,
+              "initialMonitor": 5.362167,
+              "insideStoreBeforeJoin": 0.026,
+              "collection": 1.063667,
+              "writeBeforeCheckpoint": 0.432958,
+              "checkpoint": 36.986417,
+              "durableToReturn": 108.876,
+              "afterStoreReturn": 5.883291
+            },
+            "longestPhase": "durableToReturn",
+            "ownGroup": {
+              "sequence": 45081,
+              "size": 3,
+              "writerThread": 34,
+              "writeUtc": "2026-12-07T06:37:47.324703967Z",
+              "checkpointUtc": "2026-12-07T06:37:47.325136925Z",
+              "durableUtc": "2026-12-07T06:37:47.362123342Z"
+            },
+            "requestThread": 24,
+            "serverEnteredUtc": "2026-12-07T06:37:47.318184550Z",
+            "serverExitedUtc": "2026-12-07T06:37:47.476882633Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:37:47.318252133Z",
+              "acquiredUtc": "2026-12-07T06:37:47.323614300Z",
+              "joinedUtc": "2026-12-07T06:37:47.323640300Z",
+              "releasedUtc": "2026-12-07T06:37:47.470999342Z",
+              "snapshotUtc": "2026-12-07T06:37:47.490975800Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:37:47.323640342Z",
+                "2026-12-07T06:37:47.470997675Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 45080,
+                "size": 1,
+                "writerThread": 29,
+                "writeUtc": "2026-12-07T06:37:47.317990217Z",
+                "checkpointUtc": "2026-12-07T06:37:47.319166425Z",
+                "durableUtc": "2026-12-07T06:37:47.323466008Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 5.213875
+          },
+          {
+            "servletElapsedMs": 156.23425,
+            "status": 202,
+            "acceptanceRank": 89629,
+            "acceptedUtc": "2026-12-07T06:37:47.481421717Z",
+            "phasesMs": {
+              "servletToStore": 0.137125,
+              "initialMonitor": 36.921959,
+              "insideStoreBeforeJoin": 17.545958,
+              "collection": 91.201625,
+              "writeBeforeCheckpoint": 5.053875,
+              "checkpoint": 3.815708,
+              "durableToReturn": 0.008959,
+              "afterStoreReturn": 1.549166
+            },
+            "longestPhase": "collection",
+            "ownGroup": {
+              "sequence": 45082,
+              "size": 1,
+              "writerThread": 33,
+              "writeUtc": "2026-12-07T06:37:47.471015675Z",
+              "checkpointUtc": "2026-12-07T06:37:47.476069550Z",
+              "durableUtc": "2026-12-07T06:37:47.479885258Z"
+            },
+            "requestThread": 33,
+            "serverEnteredUtc": "2026-12-07T06:37:47.325209008Z",
+            "serverExitedUtc": "2026-12-07T06:37:47.481443383Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:37:47.325346133Z",
+              "acquiredUtc": "2026-12-07T06:37:47.362268092Z",
+              "joinedUtc": "2026-12-07T06:37:47.379814050Z",
+              "releasedUtc": "2026-12-07T06:37:47.479894217Z",
+              "snapshotUtc": "2026-12-07T06:37:47.490678425Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:37:47.379814508Z",
+                "2026-12-07T06:37:47.471014967Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 45081,
+                "size": 3,
+                "writerThread": 34,
+                "writeUtc": "2026-12-07T06:37:47.324703967Z",
+                "checkpointUtc": "2026-12-07T06:37:47.325136925Z",
+                "durableUtc": "2026-12-07T06:37:47.362123342Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 36.777209
+          },
+          {
+            "servletElapsedMs": 156.019333,
+            "status": 202,
+            "acceptanceRank": 89627,
+            "acceptedUtc": "2026-12-07T06:37:47.474155092Z",
+            "phasesMs": {
+              "servletToStore": 0.06875,
+              "initialMonitor": 5.314458,
+              "insideStoreBeforeJoin": 0.032917,
+              "collection": 1.104417,
+              "writeBeforeCheckpoint": 0.432958,
+              "checkpoint": 36.986417,
+              "durableToReturn": 108.827333,
+              "afterStoreReturn": 3.253
+            },
+            "longestPhase": "durableToReturn",
+            "ownGroup": {
+              "sequence": 45081,
+              "size": 3,
+              "writerThread": 34,
+              "writeUtc": "2026-12-07T06:37:47.324703967Z",
+              "checkpointUtc": "2026-12-07T06:37:47.325136925Z",
+              "durableUtc": "2026-12-07T06:37:47.362123342Z"
+            },
+            "requestThread": 36,
+            "serverEnteredUtc": "2026-12-07T06:37:47.318183425Z",
+            "serverExitedUtc": "2026-12-07T06:37:47.474203675Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:37:47.318252175Z",
+              "acquiredUtc": "2026-12-07T06:37:47.323566633Z",
+              "joinedUtc": "2026-12-07T06:37:47.323599550Z",
+              "releasedUtc": "2026-12-07T06:37:47.470950675Z",
+              "snapshotUtc": "2026-12-07T06:37:47.477618800Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:37:47.323599633Z",
+                "2026-12-07T06:37:47.470948092Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 45080,
+                "size": 1,
+                "writerThread": 29,
+                "writeUtc": "2026-12-07T06:37:47.317990217Z",
+                "checkpointUtc": "2026-12-07T06:37:47.319166425Z",
+                "durableUtc": "2026-12-07T06:37:47.323466008Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 5.213833
+          },
+          {
+            "servletElapsedMs": 153.55125,
+            "status": 202,
+            "acceptanceRank": 10990,
+            "acceptedUtc": "2026-12-07T06:35:20.647112593Z",
+            "phasesMs": {
+              "servletToStore": 2.472333,
+              "initialMonitor": 36.250375,
+              "insideStoreBeforeJoin": 4.379,
+              "collection": 0.001,
+              "writeBeforeCheckpoint": 2.508375,
+              "checkpoint": 50.337042,
+              "durableToReturn": 0.096834,
+              "afterStoreReturn": 57.609041
+            },
+            "longestPhase": "afterStoreReturn",
+            "ownGroup": {
+              "sequence": 5706,
+              "size": 2,
+              "writerThread": 29,
+              "writeUtc": "2026-12-07T06:35:20.537172301Z",
+              "checkpointUtc": "2026-12-07T06:35:20.539680676Z",
+              "durableUtc": "2026-12-07T06:35:20.590017718Z"
+            },
+            "requestThread": 29,
+            "serverEnteredUtc": "2026-12-07T06:35:20.494069593Z",
+            "serverExitedUtc": "2026-12-07T06:35:20.647723593Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:35:20.496541926Z",
+              "acquiredUtc": "2026-12-07T06:35:20.532792301Z",
+              "joinedUtc": "2026-12-07T06:35:20.537171301Z",
+              "releasedUtc": "2026-12-07T06:35:20.590114552Z",
+              "snapshotUtc": "2026-12-07T06:35:20.810192260Z"
+            },
+            "objectWaitIntervalsUtc": [],
+            "objectWaitCount": 0,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 5705,
+                "size": 2,
+                "writerThread": 36,
+                "writeUtc": "2026-12-07T06:35:20.492684426Z",
+                "checkpointUtc": "2026-12-07T06:35:20.499252635Z",
+                "durableUtc": "2026-12-07T06:35:20.531946801Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 35.404875
+          },
+          {
+            "servletElapsedMs": 129.109709,
+            "status": 202,
+            "acceptanceRank": 10912,
+            "acceptedUtc": "2026-12-07T06:35:20.083338135Z",
+            "phasesMs": {
+              "servletToStore": 0.769958,
+              "initialMonitor": 37.802084,
+              "insideStoreBeforeJoin": 0.131541,
+              "collection": 22.095584,
+              "writeBeforeCheckpoint": 9.853875,
+              "checkpoint": 55.992625,
+              "durableToReturn": 0.069833,
+              "afterStoreReturn": 2.394417
+            },
+            "longestPhase": "checkpoint",
+            "ownGroup": {
+              "sequence": 5651,
+              "size": 1,
+              "writerThread": 36,
+              "writeUtc": "2026-12-07T06:35:20.015100635Z",
+              "checkpointUtc": "2026-12-07T06:35:20.024954510Z",
+              "durableUtc": "2026-12-07T06:35:20.080947135Z"
+            },
+            "requestThread": 36,
+            "serverEnteredUtc": "2026-12-07T06:35:19.954301468Z",
+            "serverExitedUtc": "2026-12-07T06:35:20.083411385Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:35:19.955071426Z",
+              "acquiredUtc": "2026-12-07T06:35:19.992873510Z",
+              "joinedUtc": "2026-12-07T06:35:19.993005051Z",
+              "releasedUtc": "2026-12-07T06:35:20.081016968Z",
+              "snapshotUtc": "2026-12-07T06:35:20.083476010Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:35:19.993005426Z",
+                "2026-12-07T06:35:20.015095801Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 5650,
+                "size": 2,
+                "writerThread": 34,
+                "writeUtc": "2026-12-07T06:35:19.951060343Z",
+                "checkpointUtc": "2026-12-07T06:35:19.954174926Z",
+                "durableUtc": "2026-12-07T06:35:19.992659385Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 37.587959
+          },
+          {
+            "servletElapsedMs": 128.151708,
+            "status": 202,
+            "acceptanceRank": 3662,
+            "acceptedUtc": "2026-12-07T06:35:07.188029878Z",
+            "phasesMs": {
+              "servletToStore": 0.183667,
+              "initialMonitor": 0.000458,
+              "insideStoreBeforeJoin": 0.039917,
+              "collection": 1.156916,
+              "writeBeforeCheckpoint": 0.185584,
+              "checkpoint": 0.732166,
+              "durableToReturn": 0.002542,
+              "afterStoreReturn": 125.851
+            },
+            "longestPhase": "afterStoreReturn",
+            "ownGroup": {
+              "sequence": 1981,
+              "size": 3,
+              "writerThread": 33,
+              "writeUtc": "2026-12-07T06:35:07.061310253Z",
+              "checkpointUtc": "2026-12-07T06:35:07.061495837Z",
+              "durableUtc": "2026-12-07T06:35:07.062228003Z"
+            },
+            "requestThread": 33,
+            "serverEnteredUtc": "2026-12-07T06:35:07.059929295Z",
+            "serverExitedUtc": "2026-12-07T06:35:07.188081545Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:35:07.060112962Z",
+              "acquiredUtc": "2026-12-07T06:35:07.060113420Z",
+              "joinedUtc": "2026-12-07T06:35:07.060153337Z",
+              "releasedUtc": "2026-12-07T06:35:07.062230545Z",
+              "snapshotUtc": "2026-12-07T06:35:07.192017170Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:35:07.060153503Z",
+                "2026-12-07T06:35:07.061309378Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [],
+            "foreignWriteWhileBlockedMs": 0.0
+          },
+          {
+            "servletElapsedMs": 128.125916,
+            "status": 202,
+            "acceptanceRank": 3661,
+            "acceptedUtc": "2026-12-07T06:35:07.184393337Z",
+            "phasesMs": {
+              "servletToStore": 0.03225,
+              "initialMonitor": 0.036083,
+              "insideStoreBeforeJoin": 0.019,
+              "collection": 1.124875,
+              "writeBeforeCheckpoint": 0.185584,
+              "checkpoint": 0.732166,
+              "durableToReturn": 0.048959,
+              "afterStoreReturn": 125.947708
+            },
+            "longestPhase": "afterStoreReturn",
+            "ownGroup": {
+              "sequence": 1981,
+              "size": 3,
+              "writerThread": 33,
+              "writeUtc": "2026-12-07T06:35:07.061310253Z",
+              "checkpointUtc": "2026-12-07T06:35:07.061495837Z",
+              "durableUtc": "2026-12-07T06:35:07.062228003Z"
+            },
+            "requestThread": 34,
+            "serverEnteredUtc": "2026-12-07T06:35:07.060098045Z",
+            "serverExitedUtc": "2026-12-07T06:35:07.188224670Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:35:07.060130295Z",
+              "acquiredUtc": "2026-12-07T06:35:07.060166378Z",
+              "joinedUtc": "2026-12-07T06:35:07.060185378Z",
+              "releasedUtc": "2026-12-07T06:35:07.062276962Z",
+              "snapshotUtc": "2026-12-07T06:35:07.192806462Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:35:07.060185545Z",
+                "2026-12-07T06:35:07.062276712Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [],
+            "foreignWriteWhileBlockedMs": 0.0
+          }
+        ]
+      },
+      "requestTraceSha256": "8479dbd47ca8fe98f37debe4f34e24e55d6fc8fd6a181a71e97312d3cbd2572e",
+      "verifiedCohorts": {
+        "measured": 100000,
+        "realtime": 985,
+        "warm": 2400
+      },
+      "h2Rows": 103385,
+      "httpRequests": 103385,
+      "acceptedByDeadline": 74925,
+      "tailDistinctH2Writes": {
+        "count": 16869,
+        "groupsAlsoInEarly": 0,
+        "insert": {
+          "count": 16869,
+          "sumMs": 8752.949917,
+          "meanMs": 0.518877818305768,
+          "p95Ms": 1.48925,
+          "p99Ms": 5.0235,
+          "maxMs": 113.004667
+        },
+        "checkpoint": {
+          "count": 16869,
+          "sumMs": 56591.824514,
+          "meanMs": 3.354782412354022,
+          "p95Ms": 6.934833,
+          "p99Ms": 9.481042,
+          "maxMs": 72.345416
+        },
+        "write": {
+          "count": 16869,
+          "sumMs": 65344.774431,
+          "meanMs": 3.87366023065979,
+          "p95Ms": 7.606167,
+          "p99Ms": 11.94225,
+          "maxMs": 113.8255
+        }
+      }
+    },
+    {
+      "run": "02-layer",
+      "mockRamMiB": 768,
+      "mockSwapMiB": 384,
+      "startedUtc": "2026-12-07T06:38:28.216649+00:00",
+      "finishedUtc": "2026-12-07T06:44:14.266199+00:00",
+      "exitCode": 0,
+      "scheduledUtc": "2026-12-07T06:41:07Z",
+      "rawReportSha256": "9e109a776c87895d82f5e7b5317e5b30d2ca69bf72f33a6ea1cd901f67c45579",
+      "status": "completed",
+      "acceptanceMs": {
+        "first": 121.906545,
+        "p95": 172428.336291,
+        "last": 180957.57642
+      },
+      "acceptedPerSecond": 552.6157123584668,
+      "mixedRealtimeApi": {
+        "max": 132.017,
+        "p99": 32.002083,
+        "p50": 5.944667,
+        "count": 867,
+        "p95": 15.740292
+      },
+      "meetsLastAcceptance": false,
+      "meetsRealtimeP95": true,
+      "meetsBoth": false,
+      "mockMemory": {
+        "limitEvents": 3443,
+        "fileRefaults": 2446,
+        "pagesScanned": 218399,
+        "reclaimedMiB": 853.10546875,
+        "pressureSomePercent": 0.036297836484620406,
+        "oomKills": 0,
+        "heapMaxBytes": 129761280,
+        "fileCacheAtEndBytes": 419868672,
+        "h2FileAtEndBytes": 680243200
+      },
+      "roleUtilization": {
+        "campaign-a": {
+          "averageCores": 0.17325183172434902,
+          "cpuSomePercent": 1.1960628439576313,
+          "ioSomePercent": 0.0
+        },
+        "app": {
+          "averageCores": 0.08757588923428411,
+          "cpuSomePercent": 0.6281993907243275,
+          "ioSomePercent": 1.105327095362843e-06
+        },
+        "campaign-b": {
+          "averageCores": 0.17300926216663617,
+          "cpuSomePercent": 1.1753351976018396,
+          "ioSomePercent": 0.0
+        },
+        "mock": {
+          "averageCores": 0.2456904763997871,
+          "cpuSomePercent": 2.0033130655326903,
+          "ioSomePercent": 4.511824169954183
+        },
+        "mysql": {
+          "averageCores": 0.4510442179486851,
+          "cpuSomePercent": 3.7732048130572986,
+          "ioSomePercent": 8.24953969329712
+        }
+      },
+      "workerStages": {
+        "worker.claim.initial": {
+          "calls": 20000,
+          "meanMs": 0.5549006533499999
+        },
+        "worker.claim.admitted": {
+          "calls": 20000,
+          "meanMs": 4.683663747800001
+        },
+        "worker.provider": {
+          "calls": 100000,
+          "meanMs": 5.12774141152
+        },
+        "worker.complete": {
+          "calls": 20038,
+          "meanMs": 4.504405002944406
+        }
+      },
+      "measuredWorkByProcess": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 50000,
+          "providerCalls": 50000
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 50000,
+          "providerCalls": 50000
+        }
+      },
+      "precheckCommits": 20000,
+      "peakMockActiveRequests": 5,
+      "campaignAccepted": 100000,
+      "warmAccepted": 2400,
+      "realtimeAccepted": 917,
+      "matchedReceipts": 103317,
+      "missingCampaignAcceptances": 0,
+      "extraStoredAcceptances": 0,
+      "attempts": 103317,
+      "idempotencyReplays": 0,
+      "matchedOutbox": 1941,
+      "kafkaReplays": 0,
+      "endLag": 0,
+      "partitionsChecked": 19,
+      "dlq": 0,
+      "checkpointSha256": "935c6c370b98a8ce0fa1ca9bd23ab973400217a50e332baeddf1f20e72e627ec",
+      "junit": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "layout": "layer",
+      "storage": {
+        "engineDriver": "overlay2",
+        "mysql": {
+          "file": "/var/lib/mysql/ibdata1",
+          "dockerMount": "volume",
+          "volumeDriver": "local",
+          "mountPoint": "/var/lib/mysql",
+          "device": "254:1",
+          "filesystem": "ext4",
+          "writable": true
+        },
+        "h2": {
+          "dockerMount": "writable-layer",
+          "mountPoint": "/",
+          "device": "0:69",
+          "filesystem": "overlay",
+          "writable": true
+        },
+        "rawSha256": "3bc2086daf7f42b5c041962ceaffc0c43e0f3330f7b7720d89b8d03126109197"
+      },
+      "receiptSyncBatchSize": 5,
+      "receiptSync": {
+        "waitMs": 1,
+        "preCampaignReceipts": 2450,
+        "campaignAndMixedReceipts": 100867,
+        "checkpointSyncs": 50768,
+        "receiptsPerSync": 1.986822407815947,
+        "byGroupSize": {
+          "1": 17570,
+          "2": 20022,
+          "3": 9489,
+          "4": 3649,
+          "5": 38
+        },
+        "fullProcessByGroupSize": {
+          "1": 18222,
+          "2": 20526,
+          "3": 9691,
+          "4": 3695,
+          "5": 38
+        }
+      },
+      "retryReconciliation": {
+        "retriedTargets": 0,
+        "sameReceiptTargets": 0,
+        "priorAttemptErrors": {},
+        "finalOutcomes": {},
+        "repeatedHttp202": 0,
+        "extraAttempts": 0
+      },
+      "tail": {
+        "run": "02-layer",
+        "receiptSyncBatchSize": 5,
+        "status": "completed",
+        "first70000": {
+          "targets": 70000,
+          "elapsedMs": 116357.438127,
+          "mockWriteMsPerReceipt": 1.4235891143428572,
+          "mockFillMsPerReceipt": 1.0269875596142857,
+          "claimCommitCount": 14001,
+          "claimMsPerCommit": 1.8541340032854796,
+          "resultCommitCount": 14023,
+          "resultMsPerCommit": 1.9052047502674179
+        },
+        "last30000": {
+          "targets": 30000,
+          "elapsedMs": 64600.138292999996,
+          "mockWriteMsPerReceipt": 2.3281389020666667,
+          "mockFillMsPerReceipt": 1.0358121641,
+          "claimCommitCount": 5999,
+          "claimMsPerCommit": 3.0945945817636273,
+          "resultCommitCount": 6014,
+          "resultMsPerCommit": 3.043018701363485
+        },
+        "lateToEarlyRatio": {
+          "mockWriteMsPerReceipt": 1.635400888227049,
+          "claimMsPerCommit": 1.6690242324880953,
+          "resultMsPerCommit": 1.597213475841041
+        }
+      },
+      "traceSha256": "d27a1bca36704ef77fc204372180a5f317d976180318bb5a4f8a4c49f4855f03",
+      "windows": [
+        {
+          "through": 10000,
+          "elapsedMs": 16446.930261,
+          "mockMsPerReceipt": {
+            "lock": 0.3418100038,
+            "fill": 1.0404515681000002,
+            "insert": 0.290437656,
+            "checkpoint": 0.8226652486000001,
+            "write": 1.1131029046,
+            "resume": 0.0325498383,
+            "observedPath": 2.5279143148
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2002,
+              "meanMs": 0.07461156943056943,
+              "sumMs": 149.372362,
+              "p95Ms": 0.213042
+            },
+            "ADMITTED": {
+              "count": 2002,
+              "meanMs": 1.439947256743257,
+              "sumMs": 2882.774408,
+              "p95Ms": 3.244042
+            },
+            "RESULT": {
+              "count": 2003,
+              "meanMs": 1.5219502651023467,
+              "sumMs": 3048.466381,
+              "p95Ms": 3.362625
+            }
+          }
+        },
+        {
+          "through": 20000,
+          "elapsedMs": 12847.5532,
+          "mockMsPerReceipt": {
+            "lock": 0.3053033849,
+            "fill": 1.0212102913999999,
+            "insert": 0.2422141205,
+            "checkpoint": 0.5802212625000001,
+            "write": 0.822435383,
+            "resume": 0.0202577326,
+            "observedPath": 2.1692067919
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 1998,
+              "meanMs": 0.04426545095095095,
+              "sumMs": 88.442371,
+              "p95Ms": 0.086541
+            },
+            "ADMITTED": {
+              "count": 1998,
+              "meanMs": 1.1236914144144143,
+              "sumMs": 2245.135446,
+              "p95Ms": 1.908834
+            },
+            "RESULT": {
+              "count": 2002,
+              "meanMs": 1.1558648366633368,
+              "sumMs": 2314.041403,
+              "p95Ms": 2.097083
+            }
+          }
+        },
+        {
+          "through": 30000,
+          "elapsedMs": 13395.028757,
+          "mockMsPerReceipt": {
+            "lock": 0.3177740934,
+            "fill": 1.0193369582,
+            "insert": 0.2717675161,
+            "checkpoint": 0.6457989215,
+            "write": 0.9175664376000001,
+            "resume": 0.0226531308,
+            "observedPath": 2.27733062
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2001,
+              "meanMs": 0.04631762068965517,
+              "sumMs": 92.681559,
+              "p95Ms": 0.093833
+            },
+            "ADMITTED": {
+              "count": 2001,
+              "meanMs": 1.2106679475262367,
+              "sumMs": 2422.546563,
+              "p95Ms": 2.36025
+            },
+            "RESULT": {
+              "count": 2005,
+              "meanMs": 1.2678257476309227,
+              "sumMs": 2541.990624,
+              "p95Ms": 2.463042
+            }
+          }
+        },
+        {
+          "through": 40000,
+          "elapsedMs": 13803.334575,
+          "mockMsPerReceipt": {
+            "lock": 0.32476936359999997,
+            "fill": 1.011295615,
+            "insert": 0.3199475805,
+            "checkpoint": 0.6955454289,
+            "write": 1.0154930093999999,
+            "resume": 0.0213684205,
+            "observedPath": 2.3729264084999997
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2001,
+              "meanMs": 0.05098341829085457,
+              "sumMs": 102.01782,
+              "p95Ms": 0.116375
+            },
+            "ADMITTED": {
+              "count": 2001,
+              "meanMs": 1.2745497821089455,
+              "sumMs": 2550.374114,
+              "p95Ms": 2.507334
+            },
+            "RESULT": {
+              "count": 2000,
+              "meanMs": 1.2971817065,
+              "sumMs": 2594.363413,
+              "p95Ms": 2.38125
+            }
+          }
+        },
+        {
+          "through": 50000,
+          "elapsedMs": 13803.20884,
+          "mockMsPerReceipt": {
+            "lock": 0.3195210062,
+            "fill": 1.002182249,
+            "insert": 0.3344892505,
+            "checkpoint": 0.6879685163,
+            "write": 1.0224577668,
+            "resume": 0.0203123913,
+            "observedPath": 2.3644734133000003
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2001,
+              "meanMs": 0.05220271514242879,
+              "sumMs": 104.457633,
+              "p95Ms": 0.112375
+            },
+            "ADMITTED": {
+              "count": 1999,
+              "meanMs": 1.2351378289144572,
+              "sumMs": 2469.04052,
+              "p95Ms": 2.289708
+            },
+            "RESULT": {
+              "count": 2004,
+              "meanMs": 1.253292847305389,
+              "sumMs": 2511.598866,
+              "p95Ms": 2.347542
+            }
+          }
+        },
+        {
+          "through": 60000,
+          "elapsedMs": 21585.812913,
+          "mockMsPerReceipt": {
+            "lock": 1.4202344765,
+            "fill": 1.0470307902,
+            "insert": 0.3888231742,
+            "checkpoint": 1.8953152305,
+            "write": 2.2841384046999997,
+            "resume": 0.0253624724,
+            "observedPath": 4.776766143800001
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 1998,
+              "meanMs": 0.04380267517517518,
+              "sumMs": 87.517745,
+              "p95Ms": 0.083042
+            },
+            "ADMITTED": {
+              "count": 2000,
+              "meanMs": 3.091185203,
+              "sumMs": 6182.370406,
+              "p95Ms": 8.21225
+            },
+            "RESULT": {
+              "count": 2000,
+              "meanMs": 3.0767110735000003,
+              "sumMs": 6153.422147,
+              "p95Ms": 8.5245
+            }
+          }
+        },
+        {
+          "through": 70000,
+          "elapsedMs": 24475.569581,
+          "mockMsPerReceipt": {
+            "lock": 1.6798533423000002,
+            "fill": 1.0474054454,
+            "insert": 0.43606975359999994,
+            "checkpoint": 2.3538601406999997,
+            "write": 2.7899298943,
+            "resume": 0.027097481399999998,
+            "observedPath": 5.5442861634
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2000,
+              "meanMs": 0.0440483465,
+              "sumMs": 88.096693,
+              "p95Ms": 0.084958
+            },
+            "ADMITTED": {
+              "count": 2000,
+              "meanMs": 3.6037443615,
+              "sumMs": 7207.488723,
+              "p95Ms": 9.61575
+            },
+            "RESULT": {
+              "count": 2009,
+              "meanMs": 3.7594840114484818,
+              "sumMs": 7552.803379,
+              "p95Ms": 9.648416
+            }
+          }
+        },
+        {
+          "through": 80000,
+          "elapsedMs": 24463.172345,
+          "mockMsPerReceipt": {
+            "lock": 1.7664339627,
+            "fill": 1.0477026765000002,
+            "insert": 0.4361144623,
+            "checkpoint": 2.3896833564,
+            "write": 2.8257978187,
+            "resume": 0.0290004894,
+            "observedPath": 5.6689349473
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2000,
+              "meanMs": 0.041510520499999995,
+              "sumMs": 83.021041,
+              "p95Ms": 0.074167
+            },
+            "ADMITTED": {
+              "count": 2000,
+              "meanMs": 3.763272884,
+              "sumMs": 7526.545768,
+              "p95Ms": 9.37575
+            },
+            "RESULT": {
+              "count": 2007,
+              "meanMs": 3.592996206278027,
+              "sumMs": 7211.143386,
+              "p95Ms": 9.134708
+            }
+          }
+        },
+        {
+          "through": 90000,
+          "elapsedMs": 23109.02833,
+          "mockMsPerReceipt": {
+            "lock": 1.617926045,
+            "fill": 1.0433026006,
+            "insert": 0.3815010135,
+            "checkpoint": 2.2564845558,
+            "write": 2.6379855693,
+            "resume": 0.0263943459,
+            "observedPath": 5.3256085608
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2001,
+              "meanMs": 0.041499970014992504,
+              "sumMs": 83.04144,
+              "p95Ms": 0.071125
+            },
+            "ADMITTED": {
+              "count": 2001,
+              "meanMs": 3.4052489655172415,
+              "sumMs": 6813.90318,
+              "p95Ms": 9.061167
+            },
+            "RESULT": {
+              "count": 2002,
+              "meanMs": 3.4697892632367635,
+              "sumMs": 6946.518105,
+              "p95Ms": 9.00675
+            }
+          }
+        },
+        {
+          "through": 100000,
+          "elapsedMs": 17027.937618,
+          "mockMsPerReceipt": {
+            "lock": 0.7671843589,
+            "fill": 1.0164312152000001,
+            "insert": 0.4066020402,
+            "checkpoint": 1.1140312780000001,
+            "write": 1.5206333182,
+            "resume": 0.0324398916,
+            "observedPath": 3.3366887839
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 1998,
+              "meanMs": 0.042343217717717714,
+              "sumMs": 84.601749,
+              "p95Ms": 0.076083
+            },
+            "ADMITTED": {
+              "count": 1998,
+              "meanMs": 2.1141261001001,
+              "sumMs": 4224.023948,
+              "p95Ms": 6.010083
+            },
+            "RESULT": {
+              "count": 2005,
+              "meanMs": 2.066360588029925,
+              "sumMs": 4143.052979,
+              "p95Ms": 5.3385
+            }
+          }
+        }
+      ],
+      "requestTrace": {
+        "campaignAttempts": 100000,
+        "campaignHttp202": 100000,
+        "mixedAttempts": 867,
+        "unmatchedRequests": 0,
+        "dominantPhaseCounts": {
+          "initialMonitor": 3,
+          "writeBeforeCheckpoint": 3,
+          "servletToStore": 2,
+          "checkpoint": 2
+        },
+        "slowest": [
+          {
+            "servletElapsedMs": 141.772792,
+            "status": 202,
+            "acceptanceRank": 62796,
+            "acceptedUtc": "2026-12-07T06:42:43.744233798Z",
+            "phasesMs": {
+              "servletToStore": 0.864375,
+              "initialMonitor": 60.29775,
+              "insideStoreBeforeJoin": 0.015625,
+              "collection": 12.353208,
+              "writeBeforeCheckpoint": 27.720417,
+              "checkpoint": 25.644625,
+              "durableToReturn": 0.004625,
+              "afterStoreReturn": 14.872375
+            },
+            "longestPhase": "initialMonitor",
+            "ownGroup": {
+              "sequence": 30723,
+              "size": 2,
+              "writerThread": 35,
+              "writeUtc": "2026-12-07T06:42:43.688515048Z",
+              "checkpointUtc": "2026-12-07T06:42:43.716235465Z",
+              "durableUtc": "2026-12-07T06:42:43.741880090Z"
+            },
+            "requestThread": 35,
+            "serverEnteredUtc": "2026-12-07T06:42:43.614984090Z",
+            "serverExitedUtc": "2026-12-07T06:42:43.756757090Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:42:43.615848465Z",
+              "acquiredUtc": "2026-12-07T06:42:43.676146215Z",
+              "joinedUtc": "2026-12-07T06:42:43.676161840Z",
+              "releasedUtc": "2026-12-07T06:42:43.741884715Z",
+              "snapshotUtc": "2026-12-07T06:42:43.780848882Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:42:43.676162090Z",
+                "2026-12-07T06:42:43.688511298Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 30722,
+                "size": 1,
+                "writerThread": 36,
+                "writeUtc": "2026-12-07T06:42:43.614716840Z",
+                "checkpointUtc": "2026-12-07T06:42:43.615018381Z",
+                "durableUtc": "2026-12-07T06:42:43.675110548Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 59.262083
+          },
+          {
+            "servletElapsedMs": 129.619167,
+            "status": 202,
+            "acceptanceRank": 62798,
+            "acceptedUtc": "2026-12-07T06:42:43.842199590Z",
+            "phasesMs": {
+              "servletToStore": 0.455167,
+              "initialMonitor": 31.161583,
+              "insideStoreBeforeJoin": 0.178708,
+              "collection": 1.898875,
+              "writeBeforeCheckpoint": 93.499125,
+              "checkpoint": 1.070917,
+              "durableToReturn": 0.0085,
+              "afterStoreReturn": 1.374167
+            },
+            "longestPhase": "writeBeforeCheckpoint",
+            "ownGroup": {
+              "sequence": 30724,
+              "size": 1,
+              "writerThread": 28,
+              "writeUtc": "2026-12-07T06:42:43.746261548Z",
+              "checkpointUtc": "2026-12-07T06:42:43.839760673Z",
+              "durableUtc": "2026-12-07T06:42:43.840831590Z"
+            },
+            "requestThread": 28,
+            "serverEnteredUtc": "2026-12-07T06:42:43.712567215Z",
+            "serverExitedUtc": "2026-12-07T06:42:43.842214257Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:42:43.713022382Z",
+              "acquiredUtc": "2026-12-07T06:42:43.744183965Z",
+              "joinedUtc": "2026-12-07T06:42:43.744362673Z",
+              "releasedUtc": "2026-12-07T06:42:43.840840090Z",
+              "snapshotUtc": "2026-12-07T06:42:43.842255423Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:42:43.744363173Z",
+                "2026-12-07T06:42:43.746260423Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 30723,
+                "size": 2,
+                "writerThread": 35,
+                "writeUtc": "2026-12-07T06:42:43.688515048Z",
+                "checkpointUtc": "2026-12-07T06:42:43.716235465Z",
+                "durableUtc": "2026-12-07T06:42:43.741880090Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 28.857708
+          },
+          {
+            "servletElapsedMs": 128.130708,
+            "status": 202,
+            "acceptanceRank": 62940,
+            "acceptedUtc": "2026-12-07T06:42:44.262934382Z",
+            "phasesMs": {
+              "servletToStore": 122.746292,
+              "initialMonitor": 8.3e-05,
+              "insideStoreBeforeJoin": 0.213583,
+              "collection": 0.521625,
+              "writeBeforeCheckpoint": 2.265667,
+              "checkpoint": 0.670417,
+              "durableToReturn": 0.076791,
+              "afterStoreReturn": 1.636375
+            },
+            "longestPhase": "servletToStore",
+            "ownGroup": {
+              "sequence": 30798,
+              "size": 5,
+              "writerThread": 36,
+              "writeUtc": "2026-12-07T06:42:44.258291048Z",
+              "checkpointUtc": "2026-12-07T06:42:44.260556715Z",
+              "durableUtc": "2026-12-07T06:42:44.261227132Z"
+            },
+            "requestThread": 34,
+            "serverEnteredUtc": "2026-12-07T06:42:44.134809465Z",
+            "serverExitedUtc": "2026-12-07T06:42:44.262940298Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:42:44.257555757Z",
+              "acquiredUtc": "2026-12-07T06:42:44.257555840Z",
+              "joinedUtc": "2026-12-07T06:42:44.257769423Z",
+              "releasedUtc": "2026-12-07T06:42:44.261303923Z",
+              "snapshotUtc": "2026-12-07T06:42:44.263462132Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:42:44.257771340Z",
+                "2026-12-07T06:42:44.261303757Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [],
+            "foreignWriteWhileBlockedMs": 0.0
+          },
+          {
+            "servletElapsedMs": 128.106375,
+            "status": 202,
+            "acceptanceRank": 62939,
+            "acceptedUtc": "2026-12-07T06:42:44.262896298Z",
+            "phasesMs": {
+              "servletToStore": 123.005625,
+              "initialMonitor": 0.124041,
+              "insideStoreBeforeJoin": 0.04675,
+              "collection": 0.322125,
+              "writeBeforeCheckpoint": 2.265667,
+              "checkpoint": 0.670417,
+              "durableToReturn": 0.059541,
+              "afterStoreReturn": 1.612292
+            },
+            "longestPhase": "servletToStore",
+            "ownGroup": {
+              "sequence": 30798,
+              "size": 5,
+              "writerThread": 36,
+              "writeUtc": "2026-12-07T06:42:44.258291048Z",
+              "checkpointUtc": "2026-12-07T06:42:44.260556715Z",
+              "durableUtc": "2026-12-07T06:42:44.261227132Z"
+            },
+            "requestThread": 23,
+            "serverEnteredUtc": "2026-12-07T06:42:44.134792507Z",
+            "serverExitedUtc": "2026-12-07T06:42:44.262898965Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:42:44.257798132Z",
+              "acquiredUtc": "2026-12-07T06:42:44.257922173Z",
+              "joinedUtc": "2026-12-07T06:42:44.257968923Z",
+              "releasedUtc": "2026-12-07T06:42:44.261286673Z",
+              "snapshotUtc": "2026-12-07T06:42:44.262911673Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:42:44.257969090Z",
+                "2026-12-07T06:42:44.261286548Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [],
+            "foreignWriteWhileBlockedMs": 0.0
+          },
+          {
+            "servletElapsedMs": 127.002459,
+            "status": 202,
+            "acceptanceRank": 62797,
+            "acceptedUtc": "2026-12-07T06:42:43.756765465Z",
+            "phasesMs": {
+              "servletToStore": 11.637959,
+              "initialMonitor": 33.761541,
+              "insideStoreBeforeJoin": 0.906959,
+              "collection": 12.426541,
+              "writeBeforeCheckpoint": 27.720417,
+              "checkpoint": 25.644625,
+              "durableToReturn": 2.505958,
+              "afterStoreReturn": 12.39875
+            },
+            "longestPhase": "initialMonitor",
+            "ownGroup": {
+              "sequence": 30723,
+              "size": 2,
+              "writerThread": 35,
+              "writeUtc": "2026-12-07T06:42:43.688515048Z",
+              "checkpointUtc": "2026-12-07T06:42:43.716235465Z",
+              "durableUtc": "2026-12-07T06:42:43.741880090Z"
+            },
+            "requestThread": 33,
+            "serverEnteredUtc": "2026-12-07T06:42:43.629782048Z",
+            "serverExitedUtc": "2026-12-07T06:42:43.756784798Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:42:43.641420007Z",
+              "acquiredUtc": "2026-12-07T06:42:43.675181548Z",
+              "joinedUtc": "2026-12-07T06:42:43.676088507Z",
+              "releasedUtc": "2026-12-07T06:42:43.744386048Z",
+              "snapshotUtc": "2026-12-07T06:42:43.805111923Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:42:43.676089382Z",
+                "2026-12-07T06:42:43.744385298Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 30722,
+                "size": 1,
+                "writerThread": 36,
+                "writeUtc": "2026-12-07T06:42:43.614716840Z",
+                "checkpointUtc": "2026-12-07T06:42:43.615018381Z",
+                "durableUtc": "2026-12-07T06:42:43.675110548Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 33.690541
+          },
+          {
+            "servletElapsedMs": 104.676917,
+            "status": 202,
+            "acceptanceRank": 11643,
+            "acceptedUtc": "2026-12-07T06:41:25.671811137Z",
+            "phasesMs": {
+              "servletToStore": 0.012708,
+              "initialMonitor": 101.151833,
+              "insideStoreBeforeJoin": 0.135875,
+              "collection": 1.048292,
+              "writeBeforeCheckpoint": 0.678625,
+              "checkpoint": 0.501917,
+              "durableToReturn": 0.0145,
+              "afterStoreReturn": 1.13325
+            },
+            "longestPhase": "initialMonitor",
+            "ownGroup": {
+              "sequence": 5842,
+              "size": 3,
+              "writerThread": 28,
+              "writeUtc": "2026-12-07T06:41:25.669486804Z",
+              "checkpointUtc": "2026-12-07T06:41:25.670165429Z",
+              "durableUtc": "2026-12-07T06:41:25.670667346Z"
+            },
+            "requestThread": 34,
+            "serverEnteredUtc": "2026-12-07T06:41:25.567138096Z",
+            "serverExitedUtc": "2026-12-07T06:41:25.671815096Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:41:25.567150804Z",
+              "acquiredUtc": "2026-12-07T06:41:25.668302637Z",
+              "joinedUtc": "2026-12-07T06:41:25.668438512Z",
+              "releasedUtc": "2026-12-07T06:41:25.670681846Z",
+              "snapshotUtc": "2026-12-07T06:41:25.671820804Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:41:25.668438637Z",
+                "2026-12-07T06:41:25.670681596Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 5841,
+                "size": 1,
+                "writerThread": 35,
+                "writeUtc": "2026-12-07T06:41:25.567110762Z",
+                "checkpointUtc": "2026-12-07T06:41:25.667711304Z",
+                "durableUtc": "2026-12-07T06:41:25.668209221Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 101.058417
+          },
+          {
+            "servletElapsedMs": 104.182125,
+            "status": 202,
+            "acceptanceRank": 11641,
+            "acceptedUtc": "2026-12-07T06:41:25.669679346Z",
+            "phasesMs": {
+              "servletToStore": 0.017792,
+              "initialMonitor": 0.477875,
+              "insideStoreBeforeJoin": 0.020375,
+              "collection": 1.080416,
+              "writeBeforeCheckpoint": 100.600542,
+              "checkpoint": 0.497917,
+              "durableToReturn": 0.002208,
+              "afterStoreReturn": 1.485083
+            },
+            "longestPhase": "writeBeforeCheckpoint",
+            "ownGroup": {
+              "sequence": 5841,
+              "size": 1,
+              "writerThread": 35,
+              "writeUtc": "2026-12-07T06:41:25.567110762Z",
+              "checkpointUtc": "2026-12-07T06:41:25.667711304Z",
+              "durableUtc": "2026-12-07T06:41:25.668209221Z"
+            },
+            "requestThread": 35,
+            "serverEnteredUtc": "2026-12-07T06:41:25.565514304Z",
+            "serverExitedUtc": "2026-12-07T06:41:25.669696512Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:41:25.565532096Z",
+              "acquiredUtc": "2026-12-07T06:41:25.566009971Z",
+              "joinedUtc": "2026-12-07T06:41:25.566030346Z",
+              "releasedUtc": "2026-12-07T06:41:25.668211429Z",
+              "snapshotUtc": "2026-12-07T06:41:25.669717846Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:41:25.566030429Z",
+                "2026-12-07T06:41:25.567110512Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 5840,
+                "size": 2,
+                "writerThread": 28,
+                "writeUtc": "2026-12-07T06:41:25.565340262Z",
+                "checkpointUtc": "2026-12-07T06:41:25.565517804Z",
+                "durableUtc": "2026-12-07T06:41:25.565997346Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 0.46525
+          },
+          {
+            "servletElapsedMs": 101.143791,
+            "status": 202,
+            "acceptanceRank": 63646,
+            "acceptedUtc": "2026-12-07T06:42:46.748408133Z",
+            "phasesMs": {
+              "servletToStore": 0.28325,
+              "initialMonitor": 13.75125,
+              "insideStoreBeforeJoin": 0.152375,
+              "collection": 4.923625,
+              "writeBeforeCheckpoint": 62.284333,
+              "checkpoint": 17.491209,
+              "durableToReturn": 0.023166,
+              "afterStoreReturn": 2.234959
+            },
+            "longestPhase": "writeBeforeCheckpoint",
+            "ownGroup": {
+              "sequence": 31210,
+              "size": 1,
+              "writerThread": 23,
+              "writeUtc": "2026-12-07T06:42:46.666428258Z",
+              "checkpointUtc": "2026-12-07T06:42:46.728712591Z",
+              "durableUtc": "2026-12-07T06:42:46.746203800Z"
+            },
+            "requestThread": 23,
+            "serverEnteredUtc": "2026-12-07T06:42:46.647317758Z",
+            "serverExitedUtc": "2026-12-07T06:42:46.748461925Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:42:46.647601008Z",
+              "acquiredUtc": "2026-12-07T06:42:46.661352258Z",
+              "joinedUtc": "2026-12-07T06:42:46.661504633Z",
+              "releasedUtc": "2026-12-07T06:42:46.746226966Z",
+              "snapshotUtc": "2026-12-07T06:42:46.748742341Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:42:46.661504925Z",
+                "2026-12-07T06:42:46.666426758Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 31209,
+                "size": 3,
+                "writerThread": 34,
+                "writeUtc": "2026-12-07T06:42:46.645032133Z",
+                "checkpointUtc": "2026-12-07T06:42:46.647855091Z",
+                "durableUtc": "2026-12-07T06:42:46.661305133Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 13.704125
+          },
+          {
+            "servletElapsedMs": 100.989166,
+            "status": 202,
+            "acceptanceRank": 77667,
+            "acceptedUtc": "2026-12-07T06:43:19.795793509Z",
+            "phasesMs": {
+              "servletToStore": 0.03375,
+              "initialMonitor": 18.036625,
+              "insideStoreBeforeJoin": 0.011708,
+              "collection": 1.359583,
+              "writeBeforeCheckpoint": 7.212209,
+              "checkpoint": 43.166375,
+              "durableToReturn": 0.006958,
+              "afterStoreReturn": 31.162375
+            },
+            "longestPhase": "checkpoint",
+            "ownGroup": {
+              "sequence": 38859,
+              "size": 3,
+              "writerThread": 28,
+              "writeUtc": "2026-12-07T06:43:19.714286134Z",
+              "checkpointUtc": "2026-12-07T06:43:19.721498343Z",
+              "durableUtc": "2026-12-07T06:43:19.764664718Z"
+            },
+            "requestThread": 28,
+            "serverEnteredUtc": "2026-12-07T06:43:19.694844468Z",
+            "serverExitedUtc": "2026-12-07T06:43:19.795834051Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:43:19.694878218Z",
+              "acquiredUtc": "2026-12-07T06:43:19.712914843Z",
+              "joinedUtc": "2026-12-07T06:43:19.712926551Z",
+              "releasedUtc": "2026-12-07T06:43:19.764671676Z",
+              "snapshotUtc": "2026-12-07T06:43:19.796588176Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:43:19.712926718Z",
+                "2026-12-07T06:43:19.714285676Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 38858,
+                "size": 1,
+                "writerThread": 35,
+                "writeUtc": "2026-12-07T06:43:19.694584426Z",
+                "checkpointUtc": "2026-12-07T06:43:19.694841926Z",
+                "durableUtc": "2026-12-07T06:43:19.712839218Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 17.961
+          },
+          {
+            "servletElapsedMs": 97.28975,
+            "status": 202,
+            "acceptanceRank": 64694,
+            "acceptedUtc": "2026-12-07T06:42:50.495920176Z",
+            "phasesMs": {
+              "servletToStore": 0.021375,
+              "initialMonitor": 1.712292,
+              "insideStoreBeforeJoin": 0.021375,
+              "collection": 1.021917,
+              "writeBeforeCheckpoint": 0.231666,
+              "checkpoint": 93.060625,
+              "durableToReturn": 0.023459,
+              "afterStoreReturn": 1.197125
+            },
+            "longestPhase": "checkpoint",
+            "ownGroup": {
+              "sequence": 31837,
+              "size": 2,
+              "writerThread": 34,
+              "writeUtc": "2026-12-07T06:42:50.401413635Z",
+              "checkpointUtc": "2026-12-07T06:42:50.401645301Z",
+              "durableUtc": "2026-12-07T06:42:50.494705926Z"
+            },
+            "requestThread": 33,
+            "serverEnteredUtc": "2026-12-07T06:42:50.398636676Z",
+            "serverExitedUtc": "2026-12-07T06:42:50.495926510Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:42:50.398658051Z",
+              "acquiredUtc": "2026-12-07T06:42:50.400370343Z",
+              "joinedUtc": "2026-12-07T06:42:50.400391718Z",
+              "releasedUtc": "2026-12-07T06:42:50.494729385Z",
+              "snapshotUtc": "2026-12-07T06:42:50.496208260Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:42:50.400391843Z",
+                "2026-12-07T06:42:50.494729135Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 31836,
+                "size": 1,
+                "writerThread": 36,
+                "writeUtc": "2026-12-07T06:42:50.398414635Z",
+                "checkpointUtc": "2026-12-07T06:42:50.398573385Z",
+                "durableUtc": "2026-12-07T06:42:50.400324510Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 1.666459
+          }
+        ]
+      },
+      "requestTraceSha256": "a7bb95bf5b62457b1a0ca8ead0e854bd71f4fd0667362ea64ac305c36a185bdb",
+      "verifiedCohorts": {
+        "measured": 100000,
+        "realtime": 917,
+        "warm": 2400
+      },
+      "h2Rows": 103317,
+      "httpRequests": 103317,
+      "acceptedByDeadline": 72566,
+      "tailDistinctH2Writes": {
+        "count": 15995,
+        "groupsAlsoInEarly": 0,
+        "insert": {
+          "count": 15995,
+          "sumMs": 6316.690135,
+          "meanMs": 0.39491654485776806,
+          "p95Ms": 0.863666,
+          "p99Ms": 2.957708,
+          "maxMs": 88.3035
+        },
+        "checkpoint": {
+          "count": 15995,
+          "sumMs": 32306.807406,
+          "meanMs": 2.019806652453892,
+          "p95Ms": 5.892875,
+          "p99Ms": 8.108083,
+          "maxMs": 72.036834
+        },
+        "write": {
+          "count": 15995,
+          "sumMs": 38623.497541,
+          "meanMs": 2.41472319731166,
+          "p95Ms": 6.617541,
+          "p99Ms": 9.069375,
+          "maxMs": 89.019958
+        }
+      }
+    },
+    {
+      "run": "03-layer",
+      "mockRamMiB": 768,
+      "mockSwapMiB": 384,
+      "startedUtc": "2026-12-07T06:44:16.973978+00:00",
+      "finishedUtc": "2026-12-07T06:49:19.533173+00:00",
+      "exitCode": 0,
+      "scheduledUtc": "2026-12-07T06:46:55Z",
+      "rawReportSha256": "f323d85ae4f0057801136a7c4272d948d6519730841bdd6af0fa4f38c7635b3a",
+      "status": "completed",
+      "acceptanceMs": {
+        "first": 257.803262,
+        "p95": 130652.578961,
+        "last": 138356.02134
+      },
+      "acceptedPerSecond": 722.7730244877248,
+      "mixedRealtimeApi": {
+        "p99": 23.470000000000002,
+        "max": 288.391917,
+        "p95": 13.009125,
+        "count": 666,
+        "p50": 4.688625
+      },
+      "meetsLastAcceptance": false,
+      "meetsRealtimeP95": true,
+      "meetsBoth": false,
+      "mockMemory": {
+        "limitEvents": 3208,
+        "fileRefaults": 17772,
+        "pagesScanned": 202614,
+        "reclaimedMiB": 791.375,
+        "pressureSomePercent": 0.04290906223367487,
+        "oomKills": 0,
+        "heapMaxBytes": 129761280,
+        "fileCacheAtEndBytes": 419930112,
+        "h2FileAtEndBytes": 784678912
+      },
+      "roleUtilization": {
+        "mock": {
+          "averageCores": 0.2908966382376508,
+          "cpuSomePercent": 2.495654237610921,
+          "ioSomePercent": 1.9831634627268304
+        },
+        "mysql": {
+          "averageCores": 0.5505996387819196,
+          "cpuSomePercent": 4.902911903568046,
+          "ioSomePercent": 5.383520146462944
+        },
+        "campaign-a": {
+          "averageCores": 0.21314653790565072,
+          "cpuSomePercent": 1.5773619941475707,
+          "ioSomePercent": 0.0
+        },
+        "campaign-b": {
+          "averageCores": 0.21607393928183338,
+          "cpuSomePercent": 1.5928529173899502,
+          "ioSomePercent": 0.0
+        },
+        "app": {
+          "averageCores": 0.09809025360987725,
+          "cpuSomePercent": 0.8204225710586723,
+          "ioSomePercent": 0.0
+        }
+      },
+      "workerStages": {
+        "worker.claim.initial": {
+          "calls": 20000,
+          "meanMs": 0.52993025615
+        },
+        "worker.claim.admitted": {
+          "calls": 20000,
+          "meanMs": 3.6194330492
+        },
+        "worker.provider": {
+          "calls": 100000,
+          "meanMs": 3.8480089414300003
+        },
+        "worker.complete": {
+          "calls": 20024,
+          "meanMs": 3.475835358320016
+        }
+      },
+      "measuredWorkByProcess": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 50000,
+          "providerCalls": 50000
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 50000,
+          "providerCalls": 50000
+        }
+      },
+      "precheckCommits": 20000,
+      "peakMockActiveRequests": 5,
+      "campaignAccepted": 100000,
+      "warmAccepted": 2400,
+      "realtimeAccepted": 716,
+      "matchedReceipts": 103116,
+      "missingCampaignAcceptances": 0,
+      "extraStoredAcceptances": 0,
+      "attempts": 103116,
+      "idempotencyReplays": 0,
+      "matchedOutbox": 1740,
+      "kafkaReplays": 0,
+      "endLag": 0,
+      "partitionsChecked": 19,
+      "dlq": 0,
+      "checkpointSha256": "88f86328057eb50653a95d3345c031a5da54a89effdebff2de535b31a5e1abb6",
+      "junit": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "layout": "layer",
+      "storage": {
+        "engineDriver": "overlay2",
+        "mysql": {
+          "file": "/var/lib/mysql/ibdata1",
+          "dockerMount": "volume",
+          "volumeDriver": "local",
+          "mountPoint": "/var/lib/mysql",
+          "device": "254:1",
+          "filesystem": "ext4",
+          "writable": true
+        },
+        "h2": {
+          "dockerMount": "writable-layer",
+          "mountPoint": "/",
+          "device": "0:69",
+          "filesystem": "overlay",
+          "writable": true
+        },
+        "rawSha256": "9575c43f98d580b60b9ff1fb2ee431ef048aae1fd00a95f7da37d4b628173a42"
+      },
+      "receiptSyncBatchSize": 5,
+      "receiptSync": {
+        "waitMs": 1,
+        "preCampaignReceipts": 2450,
+        "campaignAndMixedReceipts": 100666,
+        "checkpointSyncs": 46399,
+        "receiptsPerSync": 2.1695726200995713,
+        "byGroupSize": {
+          "1": 13897,
+          "2": 16350,
+          "3": 10591,
+          "4": 5509,
+          "5": 52
+        },
+        "fullProcessByGroupSize": {
+          "1": 14640,
+          "2": 16895,
+          "3": 10778,
+          "4": 5523,
+          "5": 52
+        }
+      },
+      "retryReconciliation": {
+        "retriedTargets": 0,
+        "sameReceiptTargets": 0,
+        "priorAttemptErrors": {},
+        "finalOutcomes": {},
+        "repeatedHttp202": 0,
+        "extraAttempts": 0
+      },
+      "tail": {
+        "run": "03-layer",
+        "receiptSyncBatchSize": 5,
+        "status": "completed",
+        "first70000": {
+          "targets": 70000,
+          "elapsedMs": 93850.602472,
+          "mockWriteMsPerReceipt": 0.9340187038142858,
+          "mockFillMsPerReceipt": 1.0040479039999999,
+          "claimCommitCount": 14002,
+          "claimMsPerCommit": 1.1372703053135267,
+          "resultCommitCount": 14011,
+          "resultMsPerCommit": 1.190988451787881
+        },
+        "last30000": {
+          "targets": 30000,
+          "elapsedMs": 44505.418868,
+          "mockWriteMsPerReceipt": 1.2326629755666667,
+          "mockFillMsPerReceipt": 0.9764658136333333,
+          "claimCommitCount": 5998,
+          "claimMsPerCommit": 1.5629008389463155,
+          "resultCommitCount": 6012,
+          "resultMsPerCommit": 1.6505223454757152
+        },
+        "lateToEarlyRatio": {
+          "mockWriteMsPerReceipt": 1.319741211319213,
+          "claimMsPerCommit": 1.3742562622484453,
+          "resultMsPerCommit": 1.3858424428868255
+        }
+      },
+      "traceSha256": "4ef1b8aa12ab982fe50dc08c9766d5979a259df043820c3a19c61f917c2aa413",
+      "windows": [
+        {
+          "through": 10000,
+          "elapsedMs": 16179.742422,
+          "mockMsPerReceipt": {
+            "lock": 0.3101925164,
+            "fill": 1.0092649994,
+            "insert": 0.2877084564,
+            "checkpoint": 0.7897069562,
+            "write": 1.0774154126,
+            "resume": 0.032736551200000005,
+            "observedPath": 2.4296094796000003
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2002,
+              "meanMs": 0.08094245354645355,
+              "sumMs": 162.046792,
+              "p95Ms": 0.251584
+            },
+            "ADMITTED": {
+              "count": 2002,
+              "meanMs": 1.4782787397602397,
+              "sumMs": 2959.514037,
+              "p95Ms": 3.428708
+            },
+            "RESULT": {
+              "count": 2002,
+              "meanMs": 1.4461721693306693,
+              "sumMs": 2895.236683,
+              "p95Ms": 3.18725
+            }
+          }
+        },
+        {
+          "through": 20000,
+          "elapsedMs": 13396.457756,
+          "mockMsPerReceipt": {
+            "lock": 0.2664297134,
+            "fill": 1.0091277393,
+            "insert": 0.2821756759,
+            "checkpoint": 0.6228281116,
+            "write": 0.9050037875,
+            "resume": 0.0200125017,
+            "observedPath": 2.2005737419
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2001,
+              "meanMs": 0.05626936531734133,
+              "sumMs": 112.595,
+              "p95Ms": 0.124209
+            },
+            "ADMITTED": {
+              "count": 2000,
+              "meanMs": 1.1508105554999999,
+              "sumMs": 2301.621111,
+              "p95Ms": 2.1905
+            },
+            "RESULT": {
+              "count": 2006,
+              "meanMs": 1.2283534491525423,
+              "sumMs": 2464.077019,
+              "p95Ms": 2.453333
+            }
+          }
+        },
+        {
+          "through": 30000,
+          "elapsedMs": 12645.874117,
+          "mockMsPerReceipt": {
+            "lock": 0.2691720642,
+            "fill": 1.0106273699,
+            "insert": 0.2675112882,
+            "checkpoint": 0.5713277748000001,
+            "write": 0.838839063,
+            "resume": 0.0194141659,
+            "observedPath": 2.138052663
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 1998,
+              "meanMs": 0.04448097097097097,
+              "sumMs": 88.87298,
+              "p95Ms": 0.084792
+            },
+            "ADMITTED": {
+              "count": 1998,
+              "meanMs": 1.0727587662662663,
+              "sumMs": 2143.372015,
+              "p95Ms": 1.955666
+            },
+            "RESULT": {
+              "count": 1998,
+              "meanMs": 1.135046701201201,
+              "sumMs": 2267.823309,
+              "p95Ms": 2.208625
+            }
+          }
+        },
+        {
+          "through": 40000,
+          "elapsedMs": 13281.102881,
+          "mockMsPerReceipt": {
+            "lock": 0.29727628559999997,
+            "fill": 1.0126298556,
+            "insert": 0.3165879199,
+            "checkpoint": 0.6206766248,
+            "write": 0.9372645447000001,
+            "resume": 0.0216976764,
+            "observedPath": 2.2688683623
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2001,
+              "meanMs": 0.04849875512243878,
+              "sumMs": 97.046009,
+              "p95Ms": 0.100791
+            },
+            "ADMITTED": {
+              "count": 2001,
+              "meanMs": 1.123899435782109,
+              "sumMs": 2248.922771,
+              "p95Ms": 2.205
+            },
+            "RESULT": {
+              "count": 2001,
+              "meanMs": 1.1759275427286355,
+              "sumMs": 2353.031013,
+              "p95Ms": 2.331625
+            }
+          }
+        },
+        {
+          "through": 50000,
+          "elapsedMs": 12521.384534,
+          "mockMsPerReceipt": {
+            "lock": 0.2442381644,
+            "fill": 1.0007468571,
+            "insert": 0.3098282701,
+            "checkpoint": 0.5734368169,
+            "write": 0.883265087,
+            "resume": 0.0192071435,
+            "observedPath": 2.147457252
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2000,
+              "meanMs": 0.044556566,
+              "sumMs": 89.113132,
+              "p95Ms": 0.085666
+            },
+            "ADMITTED": {
+              "count": 2001,
+              "meanMs": 0.9996229740129935,
+              "sumMs": 2000.245571,
+              "p95Ms": 1.817709
+            },
+            "RESULT": {
+              "count": 2002,
+              "meanMs": 1.1009167632367631,
+              "sumMs": 2204.03536,
+              "p95Ms": 1.966792
+            }
+          }
+        },
+        {
+          "through": 60000,
+          "elapsedMs": 13067.518714,
+          "mockMsPerReceipt": {
+            "lock": 0.2781290016,
+            "fill": 0.9999262766,
+            "insert": 0.3433150006,
+            "checkpoint": 0.5943678377,
+            "write": 0.9376828383,
+            "resume": 0.0213956511,
+            "observedPath": 2.2371337676
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2001,
+              "meanMs": 0.04851806096951524,
+              "sumMs": 97.08464,
+              "p95Ms": 0.106542
+            },
+            "ADMITTED": {
+              "count": 2001,
+              "meanMs": 1.0591246856571714,
+              "sumMs": 2119.308496,
+              "p95Ms": 2.010875
+            },
+            "RESULT": {
+              "count": 2001,
+              "meanMs": 1.1993730299850074,
+              "sumMs": 2399.945433,
+              "p95Ms": 2.348625
+            }
+          }
+        },
+        {
+          "through": 70000,
+          "elapsedMs": 12758.522048,
+          "mockMsPerReceipt": {
+            "lock": 0.2633243829,
+            "fill": 0.9860122300999999,
+            "insert": 0.3622232301,
+            "checkpoint": 0.5964369635,
+            "write": 0.9586601935999999,
+            "resume": 0.019989374900000002,
+            "observedPath": 2.2279861815
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 1999,
+              "meanMs": 0.042854042521260634,
+              "sumMs": 85.665231,
+              "p95Ms": 0.077542
+            },
+            "ADMITTED": {
+              "count": 1999,
+              "meanMs": 1.0760754447223613,
+              "sumMs": 2151.074814,
+              "p95Ms": 1.8425
+            },
+            "RESULT": {
+              "count": 2001,
+              "meanMs": 1.0508697556221889,
+              "sumMs": 2102.790381,
+              "p95Ms": 1.842792
+            }
+          }
+        },
+        {
+          "through": 80000,
+          "elapsedMs": 12867.880075,
+          "mockMsPerReceipt": {
+            "lock": 0.28269119340000004,
+            "fill": 0.9917296745999999,
+            "insert": 0.3689089626,
+            "checkpoint": 0.5788100699,
+            "write": 0.9477190325,
+            "resume": 0.0220709477,
+            "observedPath": 2.2442108482
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 1999,
+              "meanMs": 0.04254177738869435,
+              "sumMs": 85.041013,
+              "p95Ms": 0.086667
+            },
+            "ADMITTED": {
+              "count": 1998,
+              "meanMs": 1.101364926926927,
+              "sumMs": 2200.527124,
+              "p95Ms": 1.9305
+            },
+            "RESULT": {
+              "count": 1999,
+              "meanMs": 1.1564313066533267,
+              "sumMs": 2311.706182,
+              "p95Ms": 2.021542
+            }
+          }
+        },
+        {
+          "through": 90000,
+          "elapsedMs": 12662.257173,
+          "mockMsPerReceipt": {
+            "lock": 0.2495474232,
+            "fill": 0.9377576918,
+            "insert": 0.3615782439,
+            "checkpoint": 0.6109188139,
+            "write": 0.9724970578000001,
+            "resume": 0.022898988,
+            "observedPath": 2.1827011608
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2001,
+              "meanMs": 0.04237413043478261,
+              "sumMs": 84.790635,
+              "p95Ms": 0.07575
+            },
+            "ADMITTED": {
+              "count": 2001,
+              "meanMs": 0.9755071254372814,
+              "sumMs": 1951.989758,
+              "p95Ms": 1.723541
+            },
+            "RESULT": {
+              "count": 2007,
+              "meanMs": 1.0258857957149976,
+              "sumMs": 2058.952792,
+              "p95Ms": 1.770042
+            }
+          }
+        },
+        {
+          "through": 100000,
+          "elapsedMs": 18975.28162,
+          "mockMsPerReceipt": {
+            "lock": 0.8884140095,
+            "fill": 0.9999100745,
+            "insert": 0.45689571489999997,
+            "checkpoint": 1.3208771215000001,
+            "write": 1.7777728363999998,
+            "resume": 0.05458485910000001,
+            "observedPath": 3.7206817795000005
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 1998,
+              "meanMs": 0.04685017967967968,
+              "sumMs": 93.606659,
+              "p95Ms": 0.094083
+            },
+            "ADMITTED": {
+              "count": 1999,
+              "meanMs": 2.612187268634317,
+              "sumMs": 5221.76235,
+              "p95Ms": 8.01625
+            },
+            "RESULT": {
+              "count": 2006,
+              "meanMs": 2.7678371719840476,
+              "sumMs": 5552.281367,
+              "p95Ms": 7.730041
+            }
+          }
+        }
+      ],
+      "requestTrace": {
+        "campaignAttempts": 100000,
+        "campaignHttp202": 100000,
+        "mixedAttempts": 666,
+        "unmatchedRequests": 0,
+        "dominantPhaseCounts": {
+          "checkpoint": 2,
+          "afterStoreReturn": 2,
+          "initialMonitor": 2,
+          "servletToStore": 2,
+          "collection": 1,
+          "writeBeforeCheckpoint": 1
+        },
+        "slowest": [
+          {
+            "servletElapsedMs": 141.204,
+            "status": 202,
+            "acceptanceRank": 94315,
+            "acceptedUtc": "2026-12-07T06:49:02.820506376Z",
+            "phasesMs": {
+              "servletToStore": 5.043208,
+              "initialMonitor": 0.000459,
+              "insideStoreBeforeJoin": 1.085625,
+              "collection": 1.477666,
+              "writeBeforeCheckpoint": 7.6495,
+              "checkpoint": 123.95375,
+              "durableToReturn": 0.043,
+              "afterStoreReturn": 1.951209
+            },
+            "longestPhase": "checkpoint",
+            "ownGroup": {
+              "sequence": 43505,
+              "size": 1,
+              "writerThread": 36,
+              "writeUtc": "2026-12-07T06:49:02.686949376Z",
+              "checkpointUtc": "2026-12-07T06:49:02.694598876Z",
+              "durableUtc": "2026-12-07T06:49:02.818552626Z"
+            },
+            "requestThread": 36,
+            "serverEnteredUtc": "2026-12-07T06:49:02.679342418Z",
+            "serverExitedUtc": "2026-12-07T06:49:02.820546835Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:49:02.684385626Z",
+              "acquiredUtc": "2026-12-07T06:49:02.684386085Z",
+              "joinedUtc": "2026-12-07T06:49:02.685471710Z",
+              "releasedUtc": "2026-12-07T06:49:02.818595626Z",
+              "snapshotUtc": "2026-12-07T06:49:02.820655001Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:49:02.685471918Z",
+                "2026-12-07T06:49:02.686850376Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [],
+            "foreignWriteWhileBlockedMs": 0.0
+          },
+          {
+            "servletElapsedMs": 123.524583,
+            "status": 202,
+            "acceptanceRank": 82464,
+            "acceptedUtc": "2026-12-07T06:48:44.850047382Z",
+            "phasesMs": {
+              "servletToStore": 0.012042,
+              "initialMonitor": 0.181,
+              "insideStoreBeforeJoin": 0.146208,
+              "collection": 0.273792,
+              "writeBeforeCheckpoint": 0.282875,
+              "checkpoint": 0.749542,
+              "durableToReturn": 0.012208,
+              "afterStoreReturn": 121.867083
+            },
+            "longestPhase": "afterStoreReturn",
+            "ownGroup": {
+              "sequence": 38104,
+              "size": 3,
+              "writerThread": 34,
+              "writeUtc": "2026-12-07T06:48:44.727152882Z",
+              "checkpointUtc": "2026-12-07T06:48:44.727435757Z",
+              "durableUtc": "2026-12-07T06:48:44.728185299Z"
+            },
+            "requestThread": 24,
+            "serverEnteredUtc": "2026-12-07T06:48:44.726539840Z",
+            "serverExitedUtc": "2026-12-07T06:48:44.850064590Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:48:44.726551882Z",
+              "acquiredUtc": "2026-12-07T06:48:44.726732882Z",
+              "joinedUtc": "2026-12-07T06:48:44.726879090Z",
+              "releasedUtc": "2026-12-07T06:48:44.728197507Z",
+              "snapshotUtc": "2026-12-07T06:48:44.850084965Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:48:44.726879174Z",
+                "2026-12-07T06:48:44.728197382Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [],
+            "foreignWriteWhileBlockedMs": 0.0
+          },
+          {
+            "servletElapsedMs": 105.409375,
+            "status": 202,
+            "acceptanceRank": 16603,
+            "acceptedUtc": "2026-12-07T06:47:19.813267759Z",
+            "phasesMs": {
+              "servletToStore": 0.696667,
+              "initialMonitor": 54.671292,
+              "insideStoreBeforeJoin": 0.470166,
+              "collection": 3.930042,
+              "writeBeforeCheckpoint": 10.031958,
+              "checkpoint": 32.945875,
+              "durableToReturn": 0.008834,
+              "afterStoreReturn": 2.655666
+            },
+            "longestPhase": "initialMonitor",
+            "ownGroup": {
+              "sequence": 8164,
+              "size": 1,
+              "writerThread": 33,
+              "writeUtc": "2026-12-07T06:47:19.768741801Z",
+              "checkpointUtc": "2026-12-07T06:47:19.778773759Z",
+              "durableUtc": "2026-12-07T06:47:19.811719634Z"
+            },
+            "requestThread": 33,
+            "serverEnteredUtc": "2026-12-07T06:47:19.708973634Z",
+            "serverExitedUtc": "2026-12-07T06:47:19.814384134Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:47:19.709670301Z",
+              "acquiredUtc": "2026-12-07T06:47:19.764341593Z",
+              "joinedUtc": "2026-12-07T06:47:19.764811759Z",
+              "releasedUtc": "2026-12-07T06:47:19.811728468Z",
+              "snapshotUtc": "2026-12-07T06:47:19.818558801Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:47:19.764811968Z",
+                "2026-12-07T06:47:19.768739009Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 8163,
+                "size": 1,
+                "writerThread": 24,
+                "writeUtc": "2026-12-07T06:47:19.700849926Z",
+                "checkpointUtc": "2026-12-07T06:47:19.702701384Z",
+                "durableUtc": "2026-12-07T06:47:19.764199134Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 54.528833
+          },
+          {
+            "servletElapsedMs": 104.706959,
+            "status": 202,
+            "acceptanceRank": 62911,
+            "acceptedUtc": "2026-12-07T06:48:19.788195426Z",
+            "phasesMs": {
+              "servletToStore": 0.036375,
+              "initialMonitor": 84.734209,
+              "insideStoreBeforeJoin": 0.872458,
+              "collection": 1.428458,
+              "writeBeforeCheckpoint": 12.709959,
+              "checkpoint": 3.452958,
+              "durableToReturn": 0.01675,
+              "afterStoreReturn": 1.455958
+            },
+            "longestPhase": "initialMonitor",
+            "ownGroup": {
+              "sequence": 29401,
+              "size": 1,
+              "writerThread": 33,
+              "writeUtc": "2026-12-07T06:48:19.770586759Z",
+              "checkpointUtc": "2026-12-07T06:48:19.783296718Z",
+              "durableUtc": "2026-12-07T06:48:19.786749676Z"
+            },
+            "requestThread": 33,
+            "serverEnteredUtc": "2026-12-07T06:48:19.683515259Z",
+            "serverExitedUtc": "2026-12-07T06:48:19.788222384Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:48:19.683551634Z",
+              "acquiredUtc": "2026-12-07T06:48:19.768285843Z",
+              "joinedUtc": "2026-12-07T06:48:19.769158301Z",
+              "releasedUtc": "2026-12-07T06:48:19.786766426Z",
+              "snapshotUtc": "2026-12-07T06:48:19.788248259Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:48:19.769158634Z",
+                "2026-12-07T06:48:19.770585718Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 29400,
+                "size": 1,
+                "writerThread": 29,
+                "writeUtc": "2026-12-07T06:48:19.683223301Z",
+                "checkpointUtc": "2026-12-07T06:48:19.683464343Z",
+                "durableUtc": "2026-12-07T06:48:19.766971384Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 83.41975
+          },
+          {
+            "servletElapsedMs": 104.657625,
+            "status": 202,
+            "acceptanceRank": 63830,
+            "acceptedUtc": "2026-12-07T06:48:21.214183635Z",
+            "phasesMs": {
+              "servletToStore": 98.645291,
+              "initialMonitor": 2.446834,
+              "insideStoreBeforeJoin": 0.059541,
+              "collection": 1.286375,
+              "writeBeforeCheckpoint": 0.253292,
+              "checkpoint": 0.531042,
+              "durableToReturn": 0.000708,
+              "afterStoreReturn": 1.434583
+            },
+            "longestPhase": "servletToStore",
+            "ownGroup": {
+              "sequence": 29824,
+              "size": 3,
+              "writerThread": 34,
+              "writeUtc": "2026-12-07T06:48:21.211969093Z",
+              "checkpointUtc": "2026-12-07T06:48:21.212222385Z",
+              "durableUtc": "2026-12-07T06:48:21.212753427Z"
+            },
+            "requestThread": 34,
+            "serverEnteredUtc": "2026-12-07T06:48:21.109531052Z",
+            "serverExitedUtc": "2026-12-07T06:48:21.214188718Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:48:21.208176343Z",
+              "acquiredUtc": "2026-12-07T06:48:21.210623177Z",
+              "joinedUtc": "2026-12-07T06:48:21.210682718Z",
+              "releasedUtc": "2026-12-07T06:48:21.212754135Z",
+              "snapshotUtc": "2026-12-07T06:48:21.214192427Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:48:21.210682927Z",
+                "2026-12-07T06:48:21.211968760Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 29823,
+                "size": 1,
+                "writerThread": 35,
+                "writeUtc": "2026-12-07T06:48:21.207391677Z",
+                "checkpointUtc": "2026-12-07T06:48:21.209929760Z",
+                "durableUtc": "2026-12-07T06:48:21.210598927Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 2.422584
+          },
+          {
+            "servletElapsedMs": 104.511708,
+            "status": 202,
+            "acceptanceRank": 638,
+            "acceptedUtc": "2026-12-07T06:46:56.836035554Z",
+            "phasesMs": {
+              "servletToStore": 0.162083,
+              "initialMonitor": 0.70975,
+              "insideStoreBeforeJoin": 0.018875,
+              "collection": 1.002417,
+              "writeBeforeCheckpoint": 0.198792,
+              "checkpoint": 95.696625,
+              "durableToReturn": 3.928791,
+              "afterStoreReturn": 2.794459
+            },
+            "longestPhase": "checkpoint",
+            "ownGroup": {
+              "sequence": 372,
+              "size": 2,
+              "writerThread": 34,
+              "writeUtc": "2026-12-07T06:46:56.733439346Z",
+              "checkpointUtc": "2026-12-07T06:46:56.733638138Z",
+              "durableUtc": "2026-12-07T06:46:56.829334763Z"
+            },
+            "requestThread": 33,
+            "serverEnteredUtc": "2026-12-07T06:46:56.731546221Z",
+            "serverExitedUtc": "2026-12-07T06:46:56.836058013Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:46:56.731708304Z",
+              "acquiredUtc": "2026-12-07T06:46:56.732418054Z",
+              "joinedUtc": "2026-12-07T06:46:56.732436929Z",
+              "releasedUtc": "2026-12-07T06:46:56.833263554Z",
+              "snapshotUtc": "2026-12-07T06:46:56.836067763Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:46:56.732437221Z",
+                "2026-12-07T06:46:56.833261638Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 371,
+                "size": 1,
+                "writerThread": 35,
+                "writeUtc": "2026-12-07T06:46:56.730452221Z",
+                "checkpointUtc": "2026-12-07T06:46:56.730695221Z",
+                "durableUtc": "2026-12-07T06:46:56.732356179Z"
+              },
+              {
+                "sequence": 373,
+                "size": 2,
+                "writerThread": 24,
+                "writeUtc": "2026-12-07T06:46:56.830827013Z",
+                "checkpointUtc": "2026-12-07T06:46:56.831329596Z",
+                "durableUtc": "2026-12-07T06:46:56.832491138Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 2.312
+          },
+          {
+            "servletElapsedMs": 102.913792,
+            "status": 202,
+            "acceptanceRank": 63827,
+            "acceptedUtc": "2026-12-07T06:48:21.211988260Z",
+            "phasesMs": {
+              "servletToStore": 0.02925,
+              "initialMonitor": 0.000125,
+              "insideStoreBeforeJoin": 0.025542,
+              "collection": 98.256792,
+              "writeBeforeCheckpoint": 2.538083,
+              "checkpoint": 0.669167,
+              "durableToReturn": 0.002041,
+              "afterStoreReturn": 1.392875
+            },
+            "longestPhase": "collection",
+            "ownGroup": {
+              "sequence": 29823,
+              "size": 1,
+              "writerThread": 35,
+              "writeUtc": "2026-12-07T06:48:21.207391677Z",
+              "checkpointUtc": "2026-12-07T06:48:21.209929760Z",
+              "durableUtc": "2026-12-07T06:48:21.210598927Z"
+            },
+            "requestThread": 35,
+            "serverEnteredUtc": "2026-12-07T06:48:21.109079968Z",
+            "serverExitedUtc": "2026-12-07T06:48:21.211993843Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:48:21.109109218Z",
+              "acquiredUtc": "2026-12-07T06:48:21.109109343Z",
+              "joinedUtc": "2026-12-07T06:48:21.109134885Z",
+              "releasedUtc": "2026-12-07T06:48:21.210600968Z",
+              "snapshotUtc": "2026-12-07T06:48:21.211999427Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:48:21.109134927Z",
+                "2026-12-07T06:48:21.207386427Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [],
+            "foreignWriteWhileBlockedMs": 0.0
+          },
+          {
+            "servletElapsedMs": 100.95525,
+            "status": 202,
+            "acceptanceRank": 10922,
+            "acceptedUtc": "2026-12-07T06:47:12.499112506Z",
+            "phasesMs": {
+              "servletToStore": 96.382125,
+              "initialMonitor": 0.66825,
+              "insideStoreBeforeJoin": 0.097292,
+              "collection": 1.073208,
+              "writeBeforeCheckpoint": 0.650375,
+              "checkpoint": 0.898083,
+              "durableToReturn": 0.015709,
+              "afterStoreReturn": 1.17025
+            },
+            "longestPhase": "servletToStore",
+            "ownGroup": {
+              "sequence": 5488,
+              "size": 2,
+              "writerThread": 34,
+              "writeUtc": "2026-12-07T06:47:12.496381881Z",
+              "checkpointUtc": "2026-12-07T06:47:12.497032256Z",
+              "durableUtc": "2026-12-07T06:47:12.497930339Z"
+            },
+            "requestThread": 24,
+            "serverEnteredUtc": "2026-12-07T06:47:12.398161006Z",
+            "serverExitedUtc": "2026-12-07T06:47:12.499116298Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:47:12.494543131Z",
+              "acquiredUtc": "2026-12-07T06:47:12.495211381Z",
+              "joinedUtc": "2026-12-07T06:47:12.495308673Z",
+              "releasedUtc": "2026-12-07T06:47:12.497946048Z",
+              "snapshotUtc": "2026-12-07T06:47:12.499122089Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:47:12.495308756Z",
+                "2026-12-07T06:47:12.497945839Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 5487,
+                "size": 2,
+                "writerThread": 35,
+                "writeUtc": "2026-12-07T06:47:12.398028839Z",
+                "checkpointUtc": "2026-12-07T06:47:12.494500256Z",
+                "durableUtc": "2026-12-07T06:47:12.495187631Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 0.6445
+          },
+          {
+            "servletElapsedMs": 100.784083,
+            "status": 202,
+            "acceptanceRank": 63826,
+            "acceptedUtc": "2026-12-07T06:48:21.207587802Z",
+            "phasesMs": {
+              "servletToStore": 0.049042,
+              "initialMonitor": 0.00025,
+              "insideStoreBeforeJoin": 0.033583,
+              "collection": 1.066167,
+              "writeBeforeCheckpoint": 0.215166,
+              "checkpoint": 0.409209,
+              "durableToReturn": 0.001083,
+              "afterStoreReturn": 99.009625
+            },
+            "longestPhase": "afterStoreReturn",
+            "ownGroup": {
+              "sequence": 29822,
+              "size": 1,
+              "writerThread": 33,
+              "writeUtc": "2026-12-07T06:48:21.107966677Z",
+              "checkpointUtc": "2026-12-07T06:48:21.108181843Z",
+              "durableUtc": "2026-12-07T06:48:21.108591052Z"
+            },
+            "requestThread": 33,
+            "serverEnteredUtc": "2026-12-07T06:48:21.106817635Z",
+            "serverExitedUtc": "2026-12-07T06:48:21.207601760Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:48:21.106866677Z",
+              "acquiredUtc": "2026-12-07T06:48:21.106866927Z",
+              "joinedUtc": "2026-12-07T06:48:21.106900510Z",
+              "releasedUtc": "2026-12-07T06:48:21.108592135Z",
+              "snapshotUtc": "2026-12-07T06:48:21.207615093Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:48:21.106900635Z",
+                "2026-12-07T06:48:21.107966385Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [],
+            "foreignWriteWhileBlockedMs": 0.0
+          },
+          {
+            "servletElapsedMs": 100.616708,
+            "status": 202,
+            "acceptanceRank": 10920,
+            "acceptedUtc": "2026-12-07T06:47:12.496750214Z",
+            "phasesMs": {
+              "servletToStore": 0.034667,
+              "initialMonitor": 0.795041,
+              "insideStoreBeforeJoin": 0.006042,
+              "collection": 1.054458,
+              "writeBeforeCheckpoint": 96.471417,
+              "checkpoint": 0.687375,
+              "durableToReturn": 0.145917,
+              "afterStoreReturn": 1.421833
+            },
+            "longestPhase": "writeBeforeCheckpoint",
+            "ownGroup": {
+              "sequence": 5487,
+              "size": 2,
+              "writerThread": 35,
+              "writeUtc": "2026-12-07T06:47:12.398028839Z",
+              "checkpointUtc": "2026-12-07T06:47:12.494500256Z",
+              "durableUtc": "2026-12-07T06:47:12.495187631Z"
+            },
+            "requestThread": 29,
+            "serverEnteredUtc": "2026-12-07T06:47:12.396138631Z",
+            "serverExitedUtc": "2026-12-07T06:47:12.496755381Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:47:12.396173298Z",
+              "acquiredUtc": "2026-12-07T06:47:12.396968339Z",
+              "joinedUtc": "2026-12-07T06:47:12.396974381Z",
+              "releasedUtc": "2026-12-07T06:47:12.495333548Z",
+              "snapshotUtc": "2026-12-07T06:47:12.496757548Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:47:12.396974464Z",
+                "2026-12-07T06:47:12.495331506Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 5486,
+                "size": 1,
+                "writerThread": 33,
+                "writeUtc": "2026-12-07T06:47:12.396033548Z",
+                "checkpointUtc": "2026-12-07T06:47:12.396234756Z",
+                "durableUtc": "2026-12-07T06:47:12.396911298Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 0.738
+          }
+        ]
+      },
+      "requestTraceSha256": "8c298cf04a7f063f9944b8bafa28fd4fbb66e4b6c28c052a74515a704d5e23c0",
+      "verifiedCohorts": {
+        "measured": 100000,
+        "realtime": 716,
+        "warm": 2400
+      },
+      "h2Rows": 103116,
+      "httpRequests": 103116,
+      "acceptedByDeadline": 90464,
+      "tailDistinctH2Writes": {
+        "count": 13814,
+        "groupsAlsoInEarly": 1,
+        "insert": {
+          "count": 13814,
+          "sumMs": 5257.105925,
+          "meanMs": 0.38056362566961055,
+          "p95Ms": 0.730417,
+          "p99Ms": 2.696417,
+          "maxMs": 20.534542
+        },
+        "checkpoint": {
+          "count": 13814,
+          "sumMs": 12644.600225,
+          "meanMs": 0.9153467659620674,
+          "p95Ms": 3.114958,
+          "p99Ms": 6.248042,
+          "maxMs": 123.955292
+        },
+        "write": {
+          "count": 13814,
+          "sumMs": 17901.70615,
+          "meanMs": 1.295910391631678,
+          "p95Ms": 4.174334,
+          "p99Ms": 7.466292,
+          "maxMs": 131.603375
+        }
+      }
+    },
+    {
+      "run": "04-volume",
+      "mockRamMiB": 768,
+      "mockSwapMiB": 384,
+      "startedUtc": "2026-12-07T06:49:23.027020+00:00",
+      "finishedUtc": "2026-12-07T06:54:26.583032+00:00",
+      "exitCode": 0,
+      "scheduledUtc": "2026-12-07T06:52:00Z",
+      "rawReportSha256": "0b1100101e7f8d6aa0d63ecbd25c723e7d06d71ac3403729dc3f5f08380d1498",
+      "status": "completed",
+      "acceptanceMs": {
+        "first": 230.36,
+        "p95": 132679.478881,
+        "last": 139891.533176
+      },
+      "acceptedPerSecond": 714.8395455369572,
+      "mixedRealtimeApi": {
+        "max": 107.838166,
+        "p95": 14.881917,
+        "count": 672,
+        "p50": 4.891042,
+        "p99": 33.27612499999999
+      },
+      "meetsLastAcceptance": false,
+      "meetsRealtimeP95": true,
+      "meetsBoth": false,
+      "mockMemory": {
+        "limitEvents": 3347,
+        "fileRefaults": 27341,
+        "pagesScanned": 210357,
+        "reclaimedMiB": 821.5078125,
+        "pressureSomePercent": 0.04733863296415232,
+        "oomKills": 0,
+        "heapMaxBytes": 129761280,
+        "fileCacheAtEndBytes": 417558528,
+        "h2FileAtEndBytes": 796008448
+      },
+      "roleUtilization": {
+        "app": {
+          "averageCores": 0.10569695075154255,
+          "cpuSomePercent": 0.9525969618452125,
+          "ioSomePercent": 0.0
+        },
+        "mock": {
+          "averageCores": 0.31736661836121044,
+          "cpuSomePercent": 2.8206081433531387,
+          "ioSomePercent": 1.6801615173195823
+        },
+        "mysql": {
+          "averageCores": 0.5844691982032807,
+          "cpuSomePercent": 5.4221826188648485,
+          "ioSomePercent": 4.968391024577002
+        },
+        "campaign-a": {
+          "averageCores": 0.22852392812970032,
+          "cpuSomePercent": 1.793567057977366,
+          "ioSomePercent": 0.0
+        },
+        "campaign-b": {
+          "averageCores": 0.23213302259008914,
+          "cpuSomePercent": 1.7856223575510308,
+          "ioSomePercent": 0.0
+        }
+      },
+      "workerStages": {
+        "worker.claim.initial": {
+          "calls": 20000,
+          "meanMs": 0.58379770165
+        },
+        "worker.claim.admitted": {
+          "calls": 20000,
+          "meanMs": 3.6909923806499996
+        },
+        "worker.provider": {
+          "calls": 100000,
+          "meanMs": 3.85242748311
+        },
+        "worker.complete": {
+          "calls": 20030,
+          "meanMs": 3.5500186590114833
+        }
+      },
+      "measuredWorkByProcess": {
+        "campaign-a": {
+          "requestPartitions": [
+            0,
+            1
+          ],
+          "completed": 50000,
+          "providerCalls": 50000
+        },
+        "campaign-b": {
+          "requestPartitions": [
+            2,
+            3
+          ],
+          "completed": 50000,
+          "providerCalls": 50000
+        }
+      },
+      "precheckCommits": 20000,
+      "peakMockActiveRequests": 5,
+      "campaignAccepted": 100000,
+      "warmAccepted": 2400,
+      "realtimeAccepted": 722,
+      "matchedReceipts": 103122,
+      "missingCampaignAcceptances": 0,
+      "extraStoredAcceptances": 0,
+      "attempts": 103122,
+      "idempotencyReplays": 0,
+      "matchedOutbox": 1746,
+      "kafkaReplays": 0,
+      "endLag": 0,
+      "partitionsChecked": 19,
+      "dlq": 0,
+      "checkpointSha256": "8f139e5544a178247249bbb08b722f94e33c6699a4e092a4bb7e9a1481f076c5",
+      "junit": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "layout": "volume",
+      "storage": {
+        "engineDriver": "overlay2",
+        "mysql": {
+          "file": "/var/lib/mysql/ibdata1",
+          "dockerMount": "volume",
+          "volumeDriver": "local",
+          "mountPoint": "/var/lib/mysql",
+          "device": "254:1",
+          "filesystem": "ext4",
+          "writable": true
+        },
+        "h2": {
+          "dockerMount": "volume",
+          "volumeDriver": "local",
+          "mountPoint": "/lab/.mock-data",
+          "device": "254:1",
+          "filesystem": "ext4",
+          "writable": true
+        },
+        "rawSha256": "100354153ce695edad00c7c34fcdf4b45c50b9d2561f27b2e485c7d8c9316906"
+      },
+      "receiptSyncBatchSize": 5,
+      "receiptSync": {
+        "waitMs": 1,
+        "preCampaignReceipts": 2450,
+        "campaignAndMixedReceipts": 100672,
+        "checkpointSyncs": 47419,
+        "receiptsPerSync": 2.1230308526118224,
+        "byGroupSize": {
+          "1": 14873,
+          "2": 16990,
+          "3": 10443,
+          "4": 5075,
+          "5": 38
+        },
+        "fullProcessByGroupSize": {
+          "1": 15561,
+          "2": 17548,
+          "3": 10617,
+          "4": 5106,
+          "5": 38
+        }
+      },
+      "retryReconciliation": {
+        "retriedTargets": 0,
+        "sameReceiptTargets": 0,
+        "priorAttemptErrors": {},
+        "finalOutcomes": {},
+        "repeatedHttp202": 0,
+        "extraAttempts": 0
+      },
+      "tail": {
+        "run": "04-volume",
+        "receiptSyncBatchSize": 5,
+        "status": "completed",
+        "first70000": {
+          "targets": 70000,
+          "elapsedMs": 98363.114462,
+          "mockWriteMsPerReceipt": 1.0069039073857142,
+          "mockFillMsPerReceipt": 1.0073297664285714,
+          "claimCommitCount": 14002,
+          "claimMsPerCommit": 1.1908774915726326,
+          "resultCommitCount": 14023,
+          "resultMsPerCommit": 1.2463105558724952
+        },
+        "last30000": {
+          "targets": 30000,
+          "elapsedMs": 41528.418714,
+          "mockWriteMsPerReceipt": 1.0580412971333333,
+          "mockFillMsPerReceipt": 0.9683114828,
+          "claimCommitCount": 5998,
+          "claimMsPerCommit": 1.1267532834278093,
+          "resultCommitCount": 6006,
+          "resultMsPerCommit": 1.1806563892773894
+        },
+        "lateToEarlyRatio": {
+          "mockWriteMsPerReceipt": 1.050786762641919,
+          "claimMsPerCommit": 0.9461538163256886,
+          "resultMsPerCommit": 0.9473211822801711
+        }
+      },
+      "traceSha256": "ab0fa1c4a01e022600642d6daf2637209ab73649e8c6966933fc4ec88674dee7",
+      "windows": [
+        {
+          "through": 10000,
+          "elapsedMs": 17296.386717,
+          "mockMsPerReceipt": {
+            "lock": 0.386279679,
+            "fill": 1.0146693376,
+            "insert": 0.3266096391,
+            "checkpoint": 0.8601484477,
+            "write": 1.1867580867999998,
+            "resume": 0.0359688563,
+            "observedPath": 2.6236759597
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2001,
+              "meanMs": 0.08277499250374812,
+              "sumMs": 165.63276,
+              "p95Ms": 0.254667
+            },
+            "ADMITTED": {
+              "count": 2001,
+              "meanMs": 1.5285833778110944,
+              "sumMs": 3058.695339,
+              "p95Ms": 3.337458
+            },
+            "RESULT": {
+              "count": 2000,
+              "meanMs": 1.581120919,
+              "sumMs": 3162.241838,
+              "p95Ms": 3.596375
+            }
+          }
+        },
+        {
+          "through": 20000,
+          "elapsedMs": 14300.614325,
+          "mockMsPerReceipt": {
+            "lock": 0.2889925137,
+            "fill": 1.0010053975000002,
+            "insert": 0.3145026863,
+            "checkpoint": 0.6920284300999999,
+            "write": 1.0065311164000001,
+            "resume": 0.0262837833,
+            "observedPath": 2.3228128109
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2001,
+              "meanMs": 0.06317836431784107,
+              "sumMs": 126.419907,
+              "p95Ms": 0.155
+            },
+            "ADMITTED": {
+              "count": 1999,
+              "meanMs": 1.201418683841921,
+              "sumMs": 2401.635949,
+              "p95Ms": 2.748458
+            },
+            "RESULT": {
+              "count": 2013,
+              "meanMs": 1.2442294654744164,
+              "sumMs": 2504.633914,
+              "p95Ms": 2.58225
+            }
+          }
+        },
+        {
+          "through": 30000,
+          "elapsedMs": 12762.443423,
+          "mockMsPerReceipt": {
+            "lock": 0.2599699826,
+            "fill": 1.000150921,
+            "insert": 0.2736169585,
+            "checkpoint": 0.6109407927999999,
+            "write": 0.8845577513,
+            "resume": 0.0197897644,
+            "observedPath": 2.1644684193
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 1998,
+              "meanMs": 0.049147926926926926,
+              "sumMs": 98.197558,
+              "p95Ms": 0.103666
+            },
+            "ADMITTED": {
+              "count": 2000,
+              "meanMs": 1.0281253655,
+              "sumMs": 2056.250731,
+              "p95Ms": 1.944458
+            },
+            "RESULT": {
+              "count": 1998,
+              "meanMs": 1.0706493478478478,
+              "sumMs": 2139.157397,
+              "p95Ms": 1.932833
+            }
+          }
+        },
+        {
+          "through": 40000,
+          "elapsedMs": 13036.66109,
+          "mockMsPerReceipt": {
+            "lock": 0.2965363756,
+            "fill": 1.0137080272999999,
+            "insert": 0.3080651036,
+            "checkpoint": 0.6088990884,
+            "write": 0.916964192,
+            "resume": 0.0210670743,
+            "observedPath": 2.2482756692
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2002,
+              "meanMs": 0.047119166333666335,
+              "sumMs": 94.332571,
+              "p95Ms": 0.095083
+            },
+            "ADMITTED": {
+              "count": 2000,
+              "meanMs": 1.0709817270000002,
+              "sumMs": 2141.963454,
+              "p95Ms": 2.004208
+            },
+            "RESULT": {
+              "count": 2003,
+              "meanMs": 1.1402045332001995,
+              "sumMs": 2283.82968,
+              "p95Ms": 2.173292
+            }
+          }
+        },
+        {
+          "through": 50000,
+          "elapsedMs": 12549.0787,
+          "mockMsPerReceipt": {
+            "lock": 0.23644638810000002,
+            "fill": 1.0034722721,
+            "insert": 0.3088419293,
+            "checkpoint": 0.5717428890999999,
+            "write": 0.8805848184,
+            "resume": 0.0191103765,
+            "observedPath": 2.1396138551
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2000,
+              "meanMs": 0.0423608225,
+              "sumMs": 84.721645,
+              "p95Ms": 0.0785
+            },
+            "ADMITTED": {
+              "count": 2001,
+              "meanMs": 0.999571631684158,
+              "sumMs": 2000.142835,
+              "p95Ms": 1.897458
+            },
+            "RESULT": {
+              "count": 2001,
+              "meanMs": 1.068572355822089,
+              "sumMs": 2138.213284,
+              "p95Ms": 1.981125
+            }
+          }
+        },
+        {
+          "through": 60000,
+          "elapsedMs": 14558.373632,
+          "mockMsPerReceipt": {
+            "lock": 0.3835325439,
+            "fill": 1.0153580034,
+            "insert": 0.38122219150000003,
+            "checkpoint": 0.7158860425,
+            "write": 1.097108234,
+            "resume": 0.0222243443,
+            "observedPath": 2.5182231256
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2001,
+              "meanMs": 0.08192072513743129,
+              "sumMs": 163.923371,
+              "p95Ms": 0.112792
+            },
+            "ADMITTED": {
+              "count": 2002,
+              "meanMs": 1.300126631868132,
+              "sumMs": 2602.853517,
+              "p95Ms": 2.532584
+            },
+            "RESULT": {
+              "count": 2005,
+              "meanMs": 1.3721139097256858,
+              "sumMs": 2751.088389,
+              "p95Ms": 2.444792
+            }
+          }
+        },
+        {
+          "through": 70000,
+          "elapsedMs": 13859.556575,
+          "mockMsPerReceipt": {
+            "lock": 0.300324769,
+            "fill": 1.0029444061,
+            "insert": 0.4350218589,
+            "checkpoint": 0.6408012939000001,
+            "write": 1.0758231528,
+            "resume": 0.0204466839,
+            "observedPath": 2.3995390118
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2000,
+              "meanMs": 0.046428291000000003,
+              "sumMs": 92.856582,
+              "p95Ms": 0.090041
+            },
+            "ADMITTED": {
+              "count": 1999,
+              "meanMs": 1.2071659889944972,
+              "sumMs": 2413.124812,
+              "p95Ms": 2.104583
+            },
+            "RESULT": {
+              "count": 2003,
+              "meanMs": 1.24705363105342,
+              "sumMs": 2497.848423,
+              "p95Ms": 2.265916
+            }
+          }
+        },
+        {
+          "through": 80000,
+          "elapsedMs": 13379.424132,
+          "mockMsPerReceipt": {
+            "lock": 0.309494494,
+            "fill": 0.9612437748,
+            "insert": 0.3713654901,
+            "checkpoint": 0.6250068303,
+            "write": 0.9963723204,
+            "resume": 0.0247254761,
+            "observedPath": 2.2918360653
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 1999,
+              "meanMs": 0.04638690645322661,
+              "sumMs": 92.727426,
+              "p95Ms": 0.09375
+            },
+            "ADMITTED": {
+              "count": 2000,
+              "meanMs": 1.1158681684999998,
+              "sumMs": 2231.736337,
+              "p95Ms": 2.139625
+            },
+            "RESULT": {
+              "count": 1999,
+              "meanMs": 1.1624834972486242,
+              "sumMs": 2323.804511,
+              "p95Ms": 2.2315
+            }
+          }
+        },
+        {
+          "through": 90000,
+          "elapsedMs": 13628.193075,
+          "mockMsPerReceipt": {
+            "lock": 0.3082409998,
+            "fill": 0.9621714744000001,
+            "insert": 0.41425178679999997,
+            "checkpoint": 0.6456407492999999,
+            "write": 1.0598925361,
+            "resume": 0.0275543995,
+            "observedPath": 2.3578594098
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 2000,
+              "meanMs": 0.046519621000000004,
+              "sumMs": 93.039242,
+              "p95Ms": 0.095917
+            },
+            "ADMITTED": {
+              "count": 2000,
+              "meanMs": 1.086663632,
+              "sumMs": 2173.327264,
+              "p95Ms": 2.000083
+            },
+            "RESULT": {
+              "count": 2004,
+              "meanMs": 1.1456083038922156,
+              "sumMs": 2295.799041,
+              "p95Ms": 2.148291
+            }
+          }
+        },
+        {
+          "through": 100000,
+          "elapsedMs": 14520.801507,
+          "mockMsPerReceipt": {
+            "lock": 0.3177926687,
+            "fill": 0.9815191992,
+            "insert": 0.41959173010000006,
+            "checkpoint": 0.6982673048,
+            "write": 1.1178590349,
+            "resume": 0.0259168633,
+            "observedPath": 2.4430877660999997
+          },
+          "jdbcCommit": {
+            "INITIAL": {
+              "count": 1998,
+              "meanMs": 0.05213519269269269,
+              "sumMs": 104.166115,
+              "p95Ms": 0.12725
+            },
+            "ADMITTED": {
+              "count": 1998,
+              "meanMs": 1.1777790755755755,
+              "sumMs": 2353.202593,
+              "p95Ms": 2.471209
+            },
+            "RESULT": {
+              "count": 2003,
+              "meanMs": 1.2338585731402896,
+              "sumMs": 2471.418722,
+              "p95Ms": 2.51125
+            }
+          }
+        }
+      ],
+      "requestTrace": {
+        "campaignAttempts": 100000,
+        "campaignHttp202": 100000,
+        "mixedAttempts": 672,
+        "unmatchedRequests": 0,
+        "dominantPhaseCounts": {
+          "writeBeforeCheckpoint": 4,
+          "initialMonitor": 3,
+          "servletToStore": 1,
+          "checkpoint": 2
+        },
+        "slowest": [
+          {
+            "servletElapsedMs": 205.492334,
+            "status": 202,
+            "acceptanceRank": 65261,
+            "acceptedUtc": "2026-12-07T06:53:31.758228292Z",
+            "phasesMs": {
+              "servletToStore": 5.441417,
+              "initialMonitor": 0.001,
+              "insideStoreBeforeJoin": 10.594542,
+              "collection": 1.775208,
+              "writeBeforeCheckpoint": 179.995833,
+              "checkpoint": 4.637625,
+              "durableToReturn": 0.024459,
+              "afterStoreReturn": 3.022833
+            },
+            "longestPhase": "writeBeforeCheckpoint",
+            "ownGroup": {
+              "sequence": 31434,
+              "size": 1,
+              "writerThread": 28,
+              "writeUtc": "2026-12-07T06:53:31.570604459Z",
+              "checkpointUtc": "2026-12-07T06:53:31.750600292Z",
+              "durableUtc": "2026-12-07T06:53:31.755237917Z"
+            },
+            "requestThread": 28,
+            "serverEnteredUtc": "2026-12-07T06:53:31.552792292Z",
+            "serverExitedUtc": "2026-12-07T06:53:31.758285209Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:53:31.558233709Z",
+              "acquiredUtc": "2026-12-07T06:53:31.558234709Z",
+              "joinedUtc": "2026-12-07T06:53:31.568829251Z",
+              "releasedUtc": "2026-12-07T06:53:31.755262376Z",
+              "snapshotUtc": "2026-12-07T06:53:31.758735876Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:53:31.569477042Z",
+                "2026-12-07T06:53:31.570603084Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [],
+            "foreignWriteWhileBlockedMs": 0.0
+          },
+          {
+            "servletElapsedMs": 160.064458,
+            "status": 202,
+            "acceptanceRank": 4,
+            "acceptedUtc": "2026-12-07T06:52:00.241571083Z",
+            "phasesMs": {
+              "servletToStore": 26.048875,
+              "initialMonitor": 126.073667,
+              "insideStoreBeforeJoin": 0.122458,
+              "collection": 3.311,
+              "writeBeforeCheckpoint": 0.566917,
+              "checkpoint": 0.936791,
+              "durableToReturn": 0.473667,
+              "afterStoreReturn": 2.535375
+            },
+            "longestPhase": "initialMonitor",
+            "ownGroup": {
+              "sequence": 3,
+              "size": 2,
+              "writerThread": 34,
+              "writeUtc": "2026-12-07T06:52:00.237090Z",
+              "checkpointUtc": "2026-12-07T06:52:00.237656917Z",
+              "durableUtc": "2026-12-07T06:52:00.238593708Z"
+            },
+            "requestThread": 30,
+            "serverEnteredUtc": "2026-12-07T06:52:00.081534Z",
+            "serverExitedUtc": "2026-12-07T06:52:00.241602750Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:52:00.107582875Z",
+              "acquiredUtc": "2026-12-07T06:52:00.233656542Z",
+              "joinedUtc": "2026-12-07T06:52:00.233779Z",
+              "releasedUtc": "2026-12-07T06:52:00.239067375Z",
+              "snapshotUtc": "2026-12-07T06:52:00.241606458Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:52:00.233786292Z",
+                "2026-12-07T06:52:00.239066792Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 1,
+                "size": 1,
+                "writerThread": 28,
+                "writeUtc": "2026-12-07T06:52:00.111662208Z",
+                "checkpointUtc": "2026-12-07T06:52:00.225082292Z",
+                "durableUtc": "2026-12-07T06:52:00.226722792Z"
+              },
+              {
+                "sequence": 2,
+                "size": 2,
+                "writerThread": 34,
+                "writeUtc": "2026-12-07T06:52:00.228553Z",
+                "checkpointUtc": "2026-12-07T06:52:00.232362167Z",
+                "durableUtc": "2026-12-07T06:52:00.233592167Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 120.099751
+          },
+          {
+            "servletElapsedMs": 154.557667,
+            "status": 202,
+            "acceptanceRank": 65262,
+            "acceptedUtc": "2026-12-07T06:53:31.830592084Z",
+            "phasesMs": {
+              "servletToStore": 0.312667,
+              "initialMonitor": 103.153792,
+              "insideStoreBeforeJoin": 0.319416,
+              "collection": 1.977292,
+              "writeBeforeCheckpoint": 38.915292,
+              "checkpoint": 7.144125,
+              "durableToReturn": 0.048541,
+              "afterStoreReturn": 2.687459
+            },
+            "longestPhase": "initialMonitor",
+            "ownGroup": {
+              "sequence": 31435,
+              "size": 2,
+              "writerThread": 30,
+              "writeUtc": "2026-12-07T06:53:31.781826084Z",
+              "checkpointUtc": "2026-12-07T06:53:31.820741376Z",
+              "durableUtc": "2026-12-07T06:53:31.827885501Z"
+            },
+            "requestThread": 34,
+            "serverEnteredUtc": "2026-12-07T06:53:31.676062917Z",
+            "serverExitedUtc": "2026-12-07T06:53:31.830621501Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:53:31.676375584Z",
+              "acquiredUtc": "2026-12-07T06:53:31.779529376Z",
+              "joinedUtc": "2026-12-07T06:53:31.779848792Z",
+              "releasedUtc": "2026-12-07T06:53:31.827934042Z",
+              "snapshotUtc": "2026-12-07T06:53:31.830668917Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:53:31.779849667Z",
+                "2026-12-07T06:53:31.827933459Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 31434,
+                "size": 1,
+                "writerThread": 28,
+                "writeUtc": "2026-12-07T06:53:31.570604459Z",
+                "checkpointUtc": "2026-12-07T06:53:31.750600292Z",
+                "durableUtc": "2026-12-07T06:53:31.755237917Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 78.862333
+          },
+          {
+            "servletElapsedMs": 139.352458,
+            "status": 202,
+            "acceptanceRank": 12434,
+            "acceptedUtc": "2026-12-07T06:52:21.512578510Z",
+            "phasesMs": {
+              "servletToStore": 0.024791,
+              "initialMonitor": 0.481292,
+              "insideStoreBeforeJoin": 0.026417,
+              "collection": 1.102541,
+              "writeBeforeCheckpoint": 134.265042,
+              "checkpoint": 1.136042,
+              "durableToReturn": 0.421667,
+              "afterStoreReturn": 1.89475
+            },
+            "longestPhase": "writeBeforeCheckpoint",
+            "ownGroup": {
+              "sequence": 6675,
+              "size": 2,
+              "writerThread": 33,
+              "writeUtc": "2026-12-07T06:52:21.374866968Z",
+              "checkpointUtc": "2026-12-07T06:52:21.509132010Z",
+              "durableUtc": "2026-12-07T06:52:21.510268052Z"
+            },
+            "requestThread": 28,
+            "serverEnteredUtc": "2026-12-07T06:52:21.373231927Z",
+            "serverExitedUtc": "2026-12-07T06:52:21.512584469Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:52:21.373256718Z",
+              "acquiredUtc": "2026-12-07T06:52:21.373738010Z",
+              "joinedUtc": "2026-12-07T06:52:21.373764427Z",
+              "releasedUtc": "2026-12-07T06:52:21.510689719Z",
+              "snapshotUtc": "2026-12-07T06:52:21.512590177Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:52:21.373764552Z",
+                "2026-12-07T06:52:21.510688802Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 6674,
+                "size": 1,
+                "writerThread": 34,
+                "writeUtc": "2026-12-07T06:52:21.373088635Z",
+                "checkpointUtc": "2026-12-07T06:52:21.373229218Z",
+                "durableUtc": "2026-12-07T06:52:21.373701802Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 0.445084
+          },
+          {
+            "servletElapsedMs": 138.308917,
+            "status": 202,
+            "acceptanceRank": 12433,
+            "acceptedUtc": "2026-12-07T06:52:21.511634510Z",
+            "phasesMs": {
+              "servletToStore": 0.017959,
+              "initialMonitor": 0.349208,
+              "insideStoreBeforeJoin": 0.012625,
+              "collection": 1.138958,
+              "writeBeforeCheckpoint": 134.265042,
+              "checkpoint": 1.136042,
+              "durableToReturn": 0.002417,
+              "afterStoreReturn": 1.386875
+            },
+            "longestPhase": "writeBeforeCheckpoint",
+            "ownGroup": {
+              "sequence": 6675,
+              "size": 2,
+              "writerThread": 33,
+              "writeUtc": "2026-12-07T06:52:21.374866968Z",
+              "checkpointUtc": "2026-12-07T06:52:21.509132010Z",
+              "durableUtc": "2026-12-07T06:52:21.510268052Z"
+            },
+            "requestThread": 33,
+            "serverEnteredUtc": "2026-12-07T06:52:21.373348218Z",
+            "serverExitedUtc": "2026-12-07T06:52:21.511657344Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:52:21.373366177Z",
+              "acquiredUtc": "2026-12-07T06:52:21.373715385Z",
+              "joinedUtc": "2026-12-07T06:52:21.373728010Z",
+              "releasedUtc": "2026-12-07T06:52:21.510270469Z",
+              "snapshotUtc": "2026-12-07T06:52:21.511673177Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:52:21.373728260Z",
+                "2026-12-07T06:52:21.374866802Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 6674,
+                "size": 1,
+                "writerThread": 34,
+                "writeUtc": "2026-12-07T06:52:21.373088635Z",
+                "checkpointUtc": "2026-12-07T06:52:21.373229218Z",
+                "durableUtc": "2026-12-07T06:52:21.373701802Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 0.335625
+          },
+          {
+            "servletElapsedMs": 129.426375,
+            "status": 202,
+            "acceptanceRank": 1,
+            "acceptedUtc": "2026-12-07T06:52:00.230360Z",
+            "phasesMs": {
+              "servletToStore": 3.23175,
+              "initialMonitor": 0.170042,
+              "insideStoreBeforeJoin": 6.219041,
+              "collection": 0.276125,
+              "writeBeforeCheckpoint": 113.420084,
+              "checkpoint": 1.6405,
+              "durableToReturn": 0.116416,
+              "afterStoreReturn": 4.35825
+            },
+            "longestPhase": "writeBeforeCheckpoint",
+            "ownGroup": {
+              "sequence": 1,
+              "size": 1,
+              "writerThread": 28,
+              "writeUtc": "2026-12-07T06:52:00.111662208Z",
+              "checkpointUtc": "2026-12-07T06:52:00.225082292Z",
+              "durableUtc": "2026-12-07T06:52:00.226722792Z"
+            },
+            "requestThread": 28,
+            "serverEnteredUtc": "2026-12-07T06:52:00.101765250Z",
+            "serverExitedUtc": "2026-12-07T06:52:00.231197458Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:52:00.104997Z",
+              "acquiredUtc": "2026-12-07T06:52:00.105167042Z",
+              "joinedUtc": "2026-12-07T06:52:00.111386083Z",
+              "releasedUtc": "2026-12-07T06:52:00.226839208Z",
+              "snapshotUtc": "2026-12-07T06:52:00.231268542Z"
+            },
+            "objectWaitIntervalsUtc": [],
+            "objectWaitCount": 0,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [],
+            "foreignWriteWhileBlockedMs": 0.0
+          },
+          {
+            "servletElapsedMs": 116.756876,
+            "status": 202,
+            "acceptanceRank": 30087,
+            "acceptedUtc": "2026-12-07T06:52:44.591415132Z",
+            "phasesMs": {
+              "servletToStore": 0.015083,
+              "initialMonitor": 112.227917,
+              "insideStoreBeforeJoin": 0.069708,
+              "collection": 1.182667,
+              "writeBeforeCheckpoint": 1.2895,
+              "checkpoint": 0.711625,
+              "durableToReturn": 0.002708,
+              "afterStoreReturn": 1.25775
+            },
+            "longestPhase": "initialMonitor",
+            "ownGroup": {
+              "sequence": 14976,
+              "size": 3,
+              "writerThread": 28,
+              "writeUtc": "2026-12-07T06:52:44.588162882Z",
+              "checkpointUtc": "2026-12-07T06:52:44.589452382Z",
+              "durableUtc": "2026-12-07T06:52:44.590164007Z"
+            },
+            "requestThread": 28,
+            "serverEnteredUtc": "2026-12-07T06:52:44.474667507Z",
+            "serverExitedUtc": "2026-12-07T06:52:44.591424465Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:52:44.474682590Z",
+              "acquiredUtc": "2026-12-07T06:52:44.586910507Z",
+              "joinedUtc": "2026-12-07T06:52:44.586980215Z",
+              "releasedUtc": "2026-12-07T06:52:44.590166715Z",
+              "snapshotUtc": "2026-12-07T06:52:44.591435132Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:52:44.586982257Z",
+                "2026-12-07T06:52:44.588159299Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 14975,
+                "size": 2,
+                "writerThread": 30,
+                "writeUtc": "2026-12-07T06:52:44.474539590Z",
+                "checkpointUtc": "2026-12-07T06:52:44.474700340Z",
+                "durableUtc": "2026-12-07T06:52:44.586879090Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 112.1965
+          },
+          {
+            "servletElapsedMs": 116.691125,
+            "status": 202,
+            "acceptanceRank": 30088,
+            "acceptedUtc": "2026-12-07T06:52:44.591507924Z",
+            "phasesMs": {
+              "servletToStore": 112.7085,
+              "initialMonitor": 0.000209,
+              "insideStoreBeforeJoin": 0.012333,
+              "collection": 0.6195,
+              "writeBeforeCheckpoint": 1.2895,
+              "checkpoint": 0.711625,
+              "durableToReturn": 0.178167,
+              "afterStoreReturn": 1.171375
+            },
+            "longestPhase": "servletToStore",
+            "ownGroup": {
+              "sequence": 14976,
+              "size": 3,
+              "writerThread": 28,
+              "writeUtc": "2026-12-07T06:52:44.588162882Z",
+              "checkpointUtc": "2026-12-07T06:52:44.589452382Z",
+              "durableUtc": "2026-12-07T06:52:44.590164007Z"
+            },
+            "requestThread": 33,
+            "serverEnteredUtc": "2026-12-07T06:52:44.474822340Z",
+            "serverExitedUtc": "2026-12-07T06:52:44.591513549Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:52:44.587530840Z",
+              "acquiredUtc": "2026-12-07T06:52:44.587531049Z",
+              "joinedUtc": "2026-12-07T06:52:44.587543382Z",
+              "releasedUtc": "2026-12-07T06:52:44.590342174Z",
+              "snapshotUtc": "2026-12-07T06:52:44.591519132Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:52:44.587543549Z",
+                "2026-12-07T06:52:44.590341924Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [],
+            "foreignWriteWhileBlockedMs": 0.0
+          },
+          {
+            "servletElapsedMs": 115.529584,
+            "status": 202,
+            "acceptanceRank": 30085,
+            "acceptedUtc": "2026-12-07T06:52:44.588215674Z",
+            "phasesMs": {
+              "servletToStore": 0.013959,
+              "initialMonitor": 0.5125,
+              "insideStoreBeforeJoin": 0.023416,
+              "collection": 1.282917,
+              "writeBeforeCheckpoint": 0.16075,
+              "checkpoint": 112.17875,
+              "durableToReturn": 0.003875,
+              "afterStoreReturn": 1.353542
+            },
+            "longestPhase": "checkpoint",
+            "ownGroup": {
+              "sequence": 14975,
+              "size": 2,
+              "writerThread": 30,
+              "writeUtc": "2026-12-07T06:52:44.474539590Z",
+              "checkpointUtc": "2026-12-07T06:52:44.474700340Z",
+              "durableUtc": "2026-12-07T06:52:44.586879090Z"
+            },
+            "requestThread": 30,
+            "serverEnteredUtc": "2026-12-07T06:52:44.472706798Z",
+            "serverExitedUtc": "2026-12-07T06:52:44.588236507Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:52:44.472720757Z",
+              "acquiredUtc": "2026-12-07T06:52:44.473233257Z",
+              "joinedUtc": "2026-12-07T06:52:44.473256673Z",
+              "releasedUtc": "2026-12-07T06:52:44.586882965Z",
+              "snapshotUtc": "2026-12-07T06:52:44.588271507Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:52:44.473256798Z",
+                "2026-12-07T06:52:44.474539340Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 14974,
+                "size": 2,
+                "writerThread": 35,
+                "writeUtc": "2026-12-07T06:52:44.472588923Z",
+                "checkpointUtc": "2026-12-07T06:52:44.472776798Z",
+                "durableUtc": "2026-12-07T06:52:44.473186965Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 0.466208
+          },
+          {
+            "servletElapsedMs": 115.313292,
+            "status": 202,
+            "acceptanceRank": 30086,
+            "acceptedUtc": "2026-12-07T06:52:44.588360924Z",
+            "phasesMs": {
+              "servletToStore": 0.023083,
+              "initialMonitor": 0.136375,
+              "insideStoreBeforeJoin": 0.007,
+              "collection": 1.318542,
+              "writeBeforeCheckpoint": 0.16075,
+              "checkpoint": 112.17875,
+              "durableToReturn": 0.11525,
+              "afterStoreReturn": 1.373709
+            },
+            "longestPhase": "checkpoint",
+            "ownGroup": {
+              "sequence": 14975,
+              "size": 2,
+              "writerThread": 30,
+              "writeUtc": "2026-12-07T06:52:44.474539590Z",
+              "checkpointUtc": "2026-12-07T06:52:44.474700340Z",
+              "durableUtc": "2026-12-07T06:52:44.586879090Z"
+            },
+            "requestThread": 34,
+            "serverEnteredUtc": "2026-12-07T06:52:44.473054590Z",
+            "serverExitedUtc": "2026-12-07T06:52:44.588368049Z",
+            "storeBoundariesUtc": {
+              "tryingUtc": "2026-12-07T06:52:44.473077673Z",
+              "acquiredUtc": "2026-12-07T06:52:44.473214048Z",
+              "joinedUtc": "2026-12-07T06:52:44.473221048Z",
+              "releasedUtc": "2026-12-07T06:52:44.586994340Z",
+              "snapshotUtc": "2026-12-07T06:52:44.588594840Z"
+            },
+            "objectWaitIntervalsUtc": [
+              [
+                "2026-12-07T06:52:44.473221173Z",
+                "2026-12-07T06:52:44.586992757Z"
+              ]
+            ],
+            "objectWaitCount": 1,
+            "waitsComplete": true,
+            "foreignHistoryCovered": true,
+            "foreignGroups": [
+              {
+                "sequence": 14974,
+                "size": 2,
+                "writerThread": 35,
+                "writeUtc": "2026-12-07T06:52:44.472588923Z",
+                "checkpointUtc": "2026-12-07T06:52:44.472776798Z",
+                "durableUtc": "2026-12-07T06:52:44.473186965Z"
+              }
+            ],
+            "foreignWriteWhileBlockedMs": 0.109292
+          }
+        ]
+      },
+      "requestTraceSha256": "f5620fd4bf7e2c0fa658d0f85c390855e38661a336c366e48f695ec507c92246",
+      "verifiedCohorts": {
+        "measured": 100000,
+        "realtime": 722,
+        "warm": 2400
+      },
+      "h2Rows": 103122,
+      "httpRequests": 103122,
+      "acceptedByDeadline": 86295,
+      "tailDistinctH2Writes": {
+        "count": 13770,
+        "groupsAlsoInEarly": 1,
+        "insert": {
+          "count": 13770,
+          "sumMs": 5330.469095,
+          "meanMs": 0.38710741430646334,
+          "p95Ms": 0.695042,
+          "p99Ms": 2.548,
+          "maxMs": 79.138875
+        },
+        "checkpoint": {
+          "count": 13770,
+          "sumMs": 9536.376175,
+          "meanMs": 0.6925472893972403,
+          "p95Ms": 1.277959,
+          "p99Ms": 3.573959,
+          "maxMs": 56.799834
+        },
+        "write": {
+          "count": 13770,
+          "sumMs": 14866.84527,
+          "meanMs": 1.0796547037037036,
+          "p95Ms": 2.057042,
+          "p99Ms": 5.445625,
+          "maxMs": 80.151166
+        }
+      }
+    }
+  ],
+  "pairs": [
+    {
+      "layerRun": "02-layer",
+      "volumeRun": "01-volume",
+      "elapsedMs": {
+        "layer": 64600.138292999996,
+        "volume": 93907.720585,
+        "volumeMinusLayer": 29307.582292000006,
+        "changePercent": 45.367677324578956
+      },
+      "mockWriteMsPerReceipt": {
+        "layer": 2.3281389020666667,
+        "volume": 3.8687073640666667,
+        "volumeMinusLayer": 1.540568462,
+        "changePercent": 66.17167303172728
+      },
+      "claimMsPerCommit": {
+        "layer": 3.0945945817636273,
+        "volume": 5.132906192865478,
+        "volumeMinusLayer": 2.03831161110185,
+        "changePercent": 65.86683836110785
+      },
+      "resultMsPerCommit": {
+        "layer": 3.043018701363485,
+        "volume": 5.224333702554745,
+        "volumeMinusLayer": 2.1813150011912597,
+        "changePercent": 71.68260254903717
+      },
+      "lastAcceptanceMs": {
+        "layer": 180957.57642,
+        "volume": 197688.039383,
+        "volumeMinusLayer": 16730.462962999998,
+        "changePercent": 9.245516708385182
+      },
+      "mixedApiP95Ms": {
+        "layer": 15.740292,
+        "volume": 21.697999999999997,
+        "volumeMinusLayer": 5.957707999999997,
+        "changePercent": 37.85004750864849
+      },
+      "status": "completed"
+    },
+    {
+      "layerRun": "03-layer",
+      "volumeRun": "04-volume",
+      "elapsedMs": {
+        "layer": 44505.418868,
+        "volume": 41528.418714,
+        "volumeMinusLayer": -2977.000154000001,
+        "changePercent": -6.6890734425611775
+      },
+      "mockWriteMsPerReceipt": {
+        "layer": 1.2326629755666667,
+        "volume": 1.0580412971333333,
+        "volumeMinusLayer": -0.17462167843333343,
+        "changePercent": -14.166214277106704
+      },
+      "claimMsPerCommit": {
+        "layer": 1.5629008389463155,
+        "volume": 1.1267532834278093,
+        "volumeMinusLayer": -0.43614755551850615,
+        "changePercent": -27.90628456073709
+      },
+      "resultMsPerCommit": {
+        "layer": 1.6505223454757152,
+        "volume": 1.1806563892773894,
+        "volumeMinusLayer": -0.46986595619832583,
+        "changePercent": -28.467712508484734
+      },
+      "lastAcceptanceMs": {
+        "layer": 138356.02134,
+        "volume": 139891.533176,
+        "volumeMinusLayer": 1535.5118359999906,
+        "changePercent": 1.1098265338424174
+      },
+      "mixedApiP95Ms": {
+        "layer": 13.009125,
+        "volume": 14.881917,
+        "volumeMinusLayer": 1.8727920000000005,
+        "changePercent": 14.39598743189876
+      },
+      "status": "completed"
+    }
+  ],
+  "byLayout": {
+    "volume": {
+      "completedRuns": 2,
+      "scheduledRuns": 2,
+      "meanLastMs": 168789.7862795,
+      "acceptedPerSecond": 592.4529096470885,
+      "meanTailMs": 67718.0696495,
+      "tail": {
+        "targets": 60000,
+        "elapsedMs": 135436.139299,
+        "mockWriteMsPerReceipt": 2.4633743306,
+        "mockFillMsPerReceipt": 1.0180692189,
+        "claimCommitCount": 11997,
+        "claimMsPerCommit": 3.1299967029257316,
+        "resultCommitCount": 12034,
+        "resultMsPerCommit": 3.2061912774638524
+      },
+      "h2MsPerDistinctTailGroup": 2.6179581481445218,
+      "mixedApi": {
+        "count": 1607,
+        "pooledP95Ms": 18.502417
+      },
+      "meetsLast": 0,
+      "meetsApi": 2,
+      "meetsBoth": 0,
+      "accepted": 200000,
+      "matchedReceipts": 206507,
+      "extraAttempts": 0,
+      "idempotencyReplays": 0
+    },
+    "layer": {
+      "completedRuns": 2,
+      "scheduledRuns": 2,
+      "meanLastMs": 159656.79888000002,
+      "acceptedPerSecond": 626.3435112159627,
+      "meanTailMs": 54552.7785805,
+      "tail": {
+        "targets": 60000,
+        "elapsedMs": 109105.557161,
+        "mockWriteMsPerReceipt": 1.7804009388166666,
+        "mockFillMsPerReceipt": 1.0061389888666668,
+        "claimCommitCount": 11997,
+        "claimMsPerCommit": 2.3288115468867217,
+        "resultCommitCount": 12026,
+        "resultMsPerCommit": 2.3468863139032097
+      },
+      "h2MsPerDistinctTailGroup": 1.896246223992754,
+      "mixedApi": {
+        "count": 1533,
+        "pooledP95Ms": 14.98025
+      },
+      "meetsLast": 0,
+      "meetsApi": 2,
+      "meetsBoth": 0,
+      "accepted": 200000,
+      "matchedReceipts": 206433,
+      "extraAttempts": 0,
+      "idempotencyReplays": 0
+    }
+  },
+  "tailComparison": {
+    "previous": {
+      "mockWriteMsPerReceipt": {
+        "pairVolumeMinusLayerMs": [
+          -1.6054587828666669,
+          -0.1405678352333336
+        ],
+        "completedPairs": 2,
+        "volumeFasterPairs": 2,
+        "pooled": {
+          "layer": 2.0952774752,
+          "volume": 1.22226416615,
+          "volumeMinusLayer": -0.8730133090500001,
+          "changePercent": -41.665761188344206
+        }
+      },
+      "claimMsPerCommit": {
+        "pairVolumeMinusLayerMs": [
+          -1.964727506417736,
+          -0.2161871557185726
+        ],
+        "completedPairs": 2,
+        "volumeFasterPairs": 2,
+        "pooled": {
+          "layer": 2.5863350360923563,
+          "volume": 1.4958048309577396,
+          "volumeMinusLayer": -1.0905302051346166,
+          "changePercent": -42.16507876652662
+        }
+      },
+      "resultMsPerCommit": {
+        "pairVolumeMinusLayerMs": [
+          -4.9983531939525765,
+          -0.23162257885095783
+        ],
+        "completedPairs": 2,
+        "volumeFasterPairs": 2,
+        "pooled": {
+          "layer": 4.172958770793598,
+          "volume": 1.546147682128581,
+          "volumeMinusLayer": -2.6268110886650176,
+          "changePercent": -62.948407423768046
+        }
+      }
+    },
+    "current": {
+      "mockWriteMsPerReceipt": {
+        "pairVolumeMinusLayerMs": [
+          1.540568462,
+          -0.17462167843333343
+        ],
+        "completedPairs": 2,
+        "volumeFasterPairs": 1,
+        "pooled": {
+          "layer": 1.7804009388166666,
+          "volume": 2.4633743306,
+          "volumeMinusLayer": 0.6829733917833336,
+          "changePercent": 38.360651069824094
+        }
+      },
+      "claimMsPerCommit": {
+        "pairVolumeMinusLayerMs": [
+          2.03831161110185,
+          -0.43614755551850615
+        ],
+        "completedPairs": 2,
+        "volumeFasterPairs": 1,
+        "pooled": {
+          "layer": 2.3288115468867217,
+          "volume": 3.1299967029257316,
+          "volumeMinusLayer": 0.80118515603901,
+          "changePercent": 34.40317689553183
+        }
+      },
+      "resultMsPerCommit": {
+        "pairVolumeMinusLayerMs": [
+          2.1813150011912597,
+          -0.46986595619832583
+        ],
+        "completedPairs": 2,
+        "volumeFasterPairs": 1,
+        "pooled": {
+          "layer": 2.3468863139032097,
+          "volume": 3.2061912774638524,
+          "volumeMinusLayer": 0.8593049635606427,
+          "changePercent": 36.614682120306675
+        }
+      }
+    }
+  }
+}

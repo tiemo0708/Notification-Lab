@@ -1,6 +1,8 @@
 import unittest
 
-from .compare_campaign_receipt_storage import distinct_writes, pair, pool, verify_mount
+from .compare_campaign_receipt_storage import (
+    TAIL_COSTS, adjacent_pairs, distinct_writes, pair, pool, tail_comparison, verify_mount,
+)
 from .compare_receipt_group_timing import Receipt
 from .summarize_worker_window import MS
 
@@ -49,3 +51,26 @@ class CampaignReceiptStorageTest(unittest.TestCase):
         layer = dict(run="04-layer", layout="layer", status="interrupted")
         volume = dict(run="03-volume", layout="volume", status="completed")
         self.assertEqual(pair(layer, volume), dict(layerRun="04-layer", volumeRun="03-volume", status="incomplete"))
+
+    def test_reverse_order_keeps_volume_minus_layer_sign_for_both_pairs(self):
+        def row(slot, cost):
+            tail = dict.fromkeys(TAIL_COSTS, cost)
+            return dict(run=slot, layout=slot.split("-")[1], status="completed",
+                        tail=dict(last30000=dict(elapsedMs=cost, **tail)),
+                        acceptanceMs=dict(last=cost), mixedRealtimeApi=dict(p95=cost))
+
+        pairs = adjacent_pairs([row("01-volume", 2), row("02-layer", 5), row("03-layer", 3), row("04-volume", 8)])
+        self.assertEqual([(p["layerRun"], p["volumeRun"]) for p in pairs],
+                         [("02-layer", "01-volume"), ("03-layer", "04-volume")])
+        pools = {label: dict(tail=dict.fromkeys(TAIL_COSTS, cost)) for label, cost in (("volume", 5), ("layer", 4))}
+        summary = tail_comparison(dict(pairs=pairs, byLayout=pools))
+        for cost in summary.values():
+            self.assertEqual(cost["pairVolumeMinusLayerMs"], [-3, 5])
+            self.assertEqual(cost["volumeFasterPairs"], 1)
+            self.assertEqual(cost["pooled"]["volumeMinusLayer"], 1)
+
+    def test_tail_comparison_retains_an_interruption_and_does_not_count_a_tie_as_faster(self):
+        completed = {m: dict(volumeMinusLayer=0) for m in TAIL_COSTS}
+        summary = tail_comparison(dict(pairs=[dict(status="incomplete"), dict(status="completed", **completed)]))
+        for cost in summary.values():
+            self.assertEqual(cost, dict(pairVolumeMinusLayerMs=[None, 0], completedPairs=1, volumeFasterPairs=0))
