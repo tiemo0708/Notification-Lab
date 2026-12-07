@@ -67,36 +67,28 @@ def period(windows):
                                  for role in ROLES}}
 
 
-def summarize(directory, runtime):
-    base = verify_segments(directory, runtime)
-    case, = directory.glob("01-*")
-    launch = read(case / "launch.json")
-    assert "-Dcampaign.delivery.fileIo=true" in launch["flags"]
-    raw = case / "file-io.json"
+def observe(raw, acceptance_marks):
+    """Match each 2,000th durable campaign acceptance to the independent file observer."""
     observation = read(raw)
     assert "measurementError" not in observation, observation.get("measurementError")
     assert observation["historyCapacity"] == 65536
-    start = epoch_ns(base["run"]["scheduledUtc"])
-    receipts, edges, _ = receipt_windows((case / "receipt-segments.bin").read_bytes(), start)
     samples = observation["samples"]
     assert [s["accepted"] for s in samples] == list(range(0, 100_001, 2_000))
-    for s in samples:
-        cut = start if s["accepted"] == 0 else receipts[s["accepted"] - 1][0]
+    for s, cut in zip(samples, acceptance_marks, strict=True):
         assert cut == epoch_ns(s["cutoffUtc"])
         assert cut <= epoch_ns(s["fromUtc"]) <= epoch_ns(s["toUtc"]) <= epoch_ns(s["finishedUtc"])
         assert all(set(s[k]) == set(FILES) for k in ("beforeFileCounts", "afterFileCounts"))
     assert all(epoch_ns(a["finishedUtc"]) < epoch_ns(b["fromUtc"]) for a, b in zip(samples, samples[1:]))
     jfr = observation["fileForces"]
-    assert epoch_ns(jfr["beginUtc"]) < start and epoch_ns(jfr["endUtc"]) >= edges[-1]
+    assert epoch_ns(jfr["beginUtc"]) < acceptance_marks[0] and epoch_ns(jfr["endUtc"]) >= acceptance_marks[-1]
     assert jfr["ledgerFiles"] == 1 and jfr["lostBytes"] == 0 and 0 < jfr["bytes"] < jfr["limitBytes"] // 2
-    assert len(jfr["windows"]) == len(edges)
+    assert len(jfr["windows"]) == 10
     rings = [history_delta(a, b) for a, b in zip(samples, samples[1:])]
     outside = {k: sum(r[k]["outsideReference"] for r in rings) for k in FILES}
     assert not any(outside.values()), f"MySQL file events do not agree with independent reference counts: {outside}"
     windows = []
-    for i, segment in enumerate(base["windows"]):
+    for i, force in enumerate(jfr["windows"]):
         first, last = samples[i * 5], samples[(i + 1) * 5]
-        assert last["accepted"] == segment["acceptedThrough"]
         # Linux counter reads occur inside the recorded brackets just after each acceptance boundary.
         a, b = epoch_ns(first["fromUtc"]), epoch_ns(last["fromUtc"])
         observed_ms = (b - a) / MS
@@ -112,14 +104,10 @@ def summarize(directory, runtime):
                 "syncMeanMs": total_ms / count if count else None,
                 "outsideReference": accumulated["outsideReference"],
             }
-        force = jfr["windows"][i]
         assert 0 < force["count"] and 0 <= force["maxNs"] <= force["totalNs"]
         windows.append({
-            "acceptedThrough": last["accepted"], "durationMs": segment["windowMs"],
-            "h2InsertPlusCheckpointMeanMs": segment["receiptWrite"]["meanMs"],
-            "h2CheckpointMeanMs": segment["receiptCheckpointSync"]["meanMs"],
-            "claimCommitMeanMs": segment["worker"]["ADMITTED.COMMIT"]["meanMs"],
-            "resultCommitMeanMs": segment["worker"]["RESULT.COMMIT"]["meanMs"],
+            "acceptedThrough": last["accepted"],
+            "durationMs": (acceptance_marks[(i + 1) * 5] - acceptance_marks[i * 5]) / MS,
             "h2FileForce": {"count": force["count"], "totalMs": force["totalNs"] / MS,
                             "meanMs": force["totalNs"] / (force["count"] * MS), "maxMs": force["maxNs"] / MS},
             "mysqlFileWaits": mysql, "linux": {role: linux_delta(first, last, role, observed_ms) for role in ROLES},
@@ -127,16 +115,39 @@ def summarize(directory, runtime):
             "maxEndBoundaryLagMs": (epoch_ns(last["toUtc"]) - epoch_ns(last["cutoffUtc"])) / MS,
         })
     return {
-        "conditions": base["conditions"], "runtime": base["runtime"], "run": base["run"],
-        "campaignRetries": base["campaignRetries"], "windows": windows,
-        "first40000": period(windows[:4]), "last60000": period(windows[4:]), "all100000": period(windows),
+        "windows": windows,
         "history": {"samples": len(samples), "capacity": observation["historyCapacity"],
                     "minRetainedPriorRows": min(s["history"]["previousCursorRows"] for s in samples[1:]),
                     "maxBoundaryEndLagMs": max((epoch_ns(s["toUtc"]) - epoch_ns(s["cutoffUtc"])) / MS for s in samples),
                     "maxObserverWorkMs": max((epoch_ns(s["finishedUtc"]) - epoch_ns(s["fromUtc"])) / MS for s in samples),
                     "outsideReferenceByFile": outside},
         "jfr": {k: v for k, v in jfr.items() if k != "windows"},
-        "rawObservationSha256": sha256(raw.read_bytes()).hexdigest(), "receiptTraceSha256": base["receiptTraceSha256"],
+        "rawObservationSha256": sha256(raw.read_bytes()).hexdigest(),
+    }
+
+
+def summarize(directory, runtime):
+    base = verify_segments(directory, runtime)
+    case, = directory.glob("01-*")
+    assert "-Dcampaign.delivery.fileIo=true" in read(case / "launch.json")["flags"]
+    start = epoch_ns(base["run"]["scheduledUtc"])
+    receipts, _, _ = receipt_windows((case / "receipt-segments.bin").read_bytes(), start)
+    observation = observe(case / "file-io.json", [start, *(r[0] for r in receipts[1999::2000])])
+    windows = []
+    for row, segment in zip(observation.pop("windows"), base["windows"], strict=True):
+        assert row["acceptedThrough"] == segment["acceptedThrough"] and row["durationMs"] == segment["windowMs"]
+        windows.append({
+            "acceptedThrough": row["acceptedThrough"], "durationMs": row["durationMs"],
+            "h2InsertPlusCheckpointMeanMs": segment["receiptWrite"]["meanMs"],
+            "h2CheckpointMeanMs": segment["receiptCheckpointSync"]["meanMs"],
+            "claimCommitMeanMs": segment["worker"]["ADMITTED.COMMIT"]["meanMs"],
+            "resultCommitMeanMs": segment["worker"]["RESULT.COMMIT"]["meanMs"], **row,
+        })
+    return {
+        "conditions": base["conditions"], "runtime": base["runtime"], "run": base["run"],
+        "campaignRetries": base["campaignRetries"], "windows": windows,
+        "first40000": period(windows[:4]), "last60000": period(windows[4:]), "all100000": period(windows),
+        **observation, "receiptTraceSha256": base["receiptTraceSha256"],
         "workerTraceSha256": {k: v["sha256"] for k, v in base["workerTraces"].items()},
     }
 

@@ -510,10 +510,10 @@ def main():
             args.precheck_100k and args.mock_memory_boundaries_only and args.isolated_mock_memory_mib == 768
             and args.campaign_precheck_batch == "true" and not args.segment_timing and not args.reproduce_realtime_timeout):
         parser.error("--receipt-sync-batch-size requires grouped 100k prechecks, 768 MiB and boundary-only measurements")
-    if args.file_io and not (args.segment_timing and args.isolated_mock_memory_mib == 768
+    if args.file_io and not ((args.segment_timing or args.receipt_group_timing) and args.isolated_mock_memory_mib == 768
                              and args.mock_memory_boundaries_only and args.campaign_precheck_batch == "true"
                              and not args.reproduce_realtime_timeout):
-        parser.error("--file-io requires grouped segment timing and the 768 MiB boundary-only Mock")
+        parser.error("--file-io requires segment or receipt-group timing and the 768 MiB boundary-only Mock")
     if args.segment_timing and not args.precheck_100k:
         parser.error("--segment-timing requires --precheck-100k")
     if args.reproduce_realtime_timeout and not (args.isolated_roles and args.compare == "unforced-retry"):
