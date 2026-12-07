@@ -14,10 +14,10 @@ from .summarize_worker_window import epoch_ns
 ORDER = ("01-layer", "02-volume", "03-volume", "04-layer")
 
 
-def check_storage(storage, layout):
+def check_storage(storage, layout, *, h2_file="/lab/.mock-data/acceptances.mv.db"):
     assert storage["layout"] == layout and storage["engineDriver"]
     h2, db = storage["h2"], storage["mysql"]
-    assert h2["file"] == "/lab/.mock-data/acceptances.mv.db" and db["file"] == "/var/lib/mysql/ibdata1"
+    assert h2["file"] == h2_file and db["file"] == "/var/lib/mysql/ibdata1"
     assert h2["writable"] and db["writable"]
     assert (db["mountPoint"], db["dockerMount"], db["volumeDriver"]) == ("/var/lib/mysql", "volume", "local")
     if layout == "layer":

@@ -93,6 +93,36 @@ def inspect_requests(raw, data, counts, proof):
                 dominantPhaseCounts=dict(Counter(r["longestPhase"] for r in rows)), slowest=rows)
 
 
+def add_receipt_evidence(directory, row, *, traced):
+    case, = directory.glob("01-*")
+    slow_file = case / "slow-receipts.json"
+    if row["status"] == "completed":
+        row["receiptSyncBatchSize"] = 5
+        row["receiptSync"] = sync_counts(read(case / "receipt-sync.json"), 5, row)
+        report = read(next((case / "reports").rglob("result.json")))
+        evidence = report["retryEvidence"]
+        repeated = evidence["deliveries"]["multiAttemptTargets"]
+        row["retryReconciliation"] = dict(
+            retriedTargets=len(repeated), sameReceiptTargets=sum(t["receiptMatched"] for t in repeated),
+            priorAttemptErrors=dict(Counter(a["errorCode"] for t in repeated for a in t["history"][:-1])),
+            finalOutcomes=dict(Counter(t["history"][-1]["outcome"] for t in repeated)),
+            repeatedHttp202=evidence["httpAudit"]["duplicates"], extraAttempts=row["attempts"] - row["matchedReceipts"])
+        group_trace = timing(case, report, row)
+        row["tail"] = compare_tail(dict(row, timing=group_trace))
+        row["traceSha256"] = group_trace["receiptTraceSha256"]
+        row["windows"] = group_trace["windows"]
+        if traced and slow_file.is_file():
+            row["requestTrace"] = inspect_requests(read(slow_file), (case / "receipt-groups.bin").read_bytes(),
+                                                   row["receiptSync"], read(directory / "summary.json"))
+    elif traced and slow_file.is_file():
+        row["requestSnapshotAtInterruption"] = read(slow_file)
+    if traced:
+        if slow_file.is_file():
+            row["requestTraceSha256"] = sha256(slow_file.read_bytes()).hexdigest()
+        else:
+            row["requestCaptureError"] = read(case / "slow-receipts-error.json")
+
+
 def summarize(root, baseline, prior):
     if not __debug__:
         raise RuntimeError("Enable assertions for evidence verification")
@@ -107,7 +137,6 @@ def summarize(root, baseline, prior):
         variants.append(("03-traced-repeat", root / "runtime-final"))
     for name, runtime in variants:
         directory = root / name
-        case, = directory.glob("01-*")
         traced = name != "01-control"
         settings, row = trial(directory, runtime, 768)
         for field in ("flags", "peerFlags"):
@@ -121,32 +150,7 @@ def summarize(root, baseline, prior):
         assert conditions == settings
         if rows:
             assert epoch_ns(rows[-1]["finishedUtc"]) < epoch_ns(row["startedUtc"])
-        slow_file = case / "slow-receipts.json"
-        if row["status"] == "completed":
-            row["receiptSyncBatchSize"] = 5
-            row["receiptSync"] = sync_counts(read(case / "receipt-sync.json"), 5, row)
-            report = read(next((case / "reports").rglob("result.json")))
-            evidence = report["retryEvidence"]
-            repeated = evidence["deliveries"]["multiAttemptTargets"]
-            row["retryReconciliation"] = dict(
-                retriedTargets=len(repeated), sameReceiptTargets=sum(t["receiptMatched"] for t in repeated),
-                priorAttemptErrors=dict(Counter(a["errorCode"] for t in repeated for a in t["history"][:-1])),
-                finalOutcomes=dict(Counter(t["history"][-1]["outcome"] for t in repeated)),
-                repeatedHttp202=evidence["httpAudit"]["duplicates"], extraAttempts=row["attempts"] - row["matchedReceipts"])
-            group_trace = timing(case, report, row)
-            row["tail"] = compare_tail(dict(row, timing=group_trace))
-            row["traceSha256"] = group_trace["receiptTraceSha256"]
-            row["windows"] = group_trace["windows"]
-            if traced and slow_file.is_file():
-                row["requestTrace"] = inspect_requests(read(slow_file), (case / "receipt-groups.bin").read_bytes(),
-                                                       row["receiptSync"], read(directory / "summary.json"))
-        elif traced and slow_file.is_file():
-            row["requestSnapshotAtInterruption"] = read(slow_file)
-        if traced:
-            if slow_file.is_file():
-                row["requestTraceSha256"] = sha256(slow_file.read_bytes()).hexdigest()
-            else:
-                row["requestCaptureError"] = read(case / "slow-receipts-error.json")
+        add_receipt_evidence(directory, row, traced=traced)
         rows.append(row)
     artifact = dict(targetsPerRun=100_000, thresholds=dict(lastAcceptanceMs=LAST_MS, mixedRealtimeP95Ms=API_P95_MS),
                 timings="Scheduled instant to unique campaign acceptance. Mixed API POST p95. Slowest requests by elapsed Mock servlet time.",

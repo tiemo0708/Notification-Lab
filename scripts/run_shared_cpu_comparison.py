@@ -37,7 +37,7 @@ import time
 import uuid
 from contextlib import ExitStack
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 IMAGES = {"mysql": "mysql:8.4.8", "kafka": "apache/kafka:4.0.2",
           "redis": "redis:7.4.11-alpine", "app": "eclipse-temurin:21-jre"}
@@ -114,6 +114,50 @@ def wait_ready(name, *command):
             time.sleep(1)
     raise RuntimeError(f"{name} did not become ready")
 
+def backing_mount(mountinfo, filename):
+    """Return the most specific kernel mount containing the known container path."""
+    path = PurePosixPath(filename)
+    candidates = []
+    for line in mountinfo.splitlines():
+        before, after = line.split(" - ", 1)
+        fields = before.split()
+        point = PurePosixPath(fields[4])
+        if path.is_relative_to(point):
+            candidates.append((len(point.parts), dict(mountPoint=str(point), device=fields[2],
+                                                       filesystem=after.split()[0], writable="rw" in fields[5].split(","))))
+    return max(candidates, key=lambda candidate: candidate[0])[1]
+
+
+def storage_evidence(container, filename, destination, *, expected_volume=None):
+    wait_ready(container, "test", "-s", filename)
+    mount = backing_mount(output("exec", container, "cat", "/proc/self/mountinfo"), filename)
+    mounts = json.loads(output("inspect", "--format", "{{json .Mounts}}", container))
+    covering = [m for m in mounts if PurePosixPath(filename).is_relative_to(m["Destination"])]
+    if mount["mountPoint"] != destination or not mount["writable"]:
+        raise RuntimeError(f"Unexpected kernel mount for {filename}: {mount}")
+    if destination == "/":
+        if covering:
+            raise RuntimeError(f"Expected the container writable layer for {filename}")
+        return dict(file=filename, dockerMount="writable-layer", **mount)
+    entry = next((m for m in covering if m["Destination"] == destination), {})
+    if (entry.get("Type") != "volume" or entry.get("Driver") != "local" or not entry.get("RW")
+            or (expected_volume is not None and entry.get("Name") != expected_volume)):
+        raise RuntimeError(f"Expected a writable local volume at {destination}")
+    return dict(file=filename, dockerMount="volume", volumeDriver=entry["Driver"], **mount)
+
+
+def scheduled_receipt_storage(names, layout, receipt_volume):
+    # The isolated Mock chooses a new H2 basename each run. Read its actual file before the coordinator starts.
+    mock = names["mock"]
+    wait_ready(mock, "test", "-s", "/lab/shared/mock-ready")
+    filename = output("exec", mock, "sh", "-ec",
+                      'set -- /lab/.mock-data/*.mv.db; test "$#" -eq 1; test -s "$1"; echo "$1"')
+    h2 = storage_evidence(mock, filename, "/lab/.mock-data" if layout == "volume" else "/",
+                          expected_volume=receipt_volume)
+    mysql = storage_evidence(names["mysql"], "/var/lib/mysql/ibdata1", "/var/lib/mysql")
+    return dict(layout=layout, engineDriver=output("info", "--format", "{{.Driver}}"), h2=h2, mysql=mysql)
+
+
 def cpu_ids(value):
     result = set()
     for part in value.split(","):
@@ -150,7 +194,7 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
              isolated_roles=False, isolated_mock_memory_mib=256, mock_memory_profile=False,
              mock_memory_boundaries_only=False, campaign_precheck_batch=None, precheck_100k=False,
              reproduce_realtime_timeout=None, segment_timing=False, file_io=False, receipt_sync_batch_size=None,
-             receipt_group_timing=False, slow_receipts=False):
+             receipt_group_timing=False, slow_receipts=False, receipt_storage=None):
     measure_mock_memory = mock_memory_profile or mock_memory_boundaries_only
     if measure_mock_memory and (not isolated_roles or (mock_memory_profile and mock_memory_boundaries_only)):
         raise ValueError("Select one Mock memory mode with isolated roles")
@@ -266,11 +310,18 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         if isolated_roles:
             docker("volume", "create", "--label", label, network, stdout=subprocess.DEVNULL)
             stack.callback(docker, "volume", "rm", network, stdout=subprocess.DEVNULL)
+            receipt_volume = None
+            if receipt_storage == "volume":
+                receipt_volume = network + "-receipts"
+                docker("volume", "create", "--driver", "local", "--label", label, receipt_volume, stdout=subprocess.DEVNULL)
+                stack.callback(docker, "volume", "rm", receipt_volume, stdout=subprocess.DEVNULL)
             shared = ["-Dcampaign.delivery.sharedCpuSet=" + mask, "-cp", "/runtime/classes:/runtime/lib/*"]
             forwarded = [f for f in flags if f.startswith(("-Dcampaign.delivery.", "-Dapp.worker."))]
             for role in peers:
                 if role == "mock":
                     options = [f"--memory={isolated_mock_memory_mib}m", "-e", "CAMPAIGN_EXPERIMENT_FIXED_ID", *db_cgroups]
+                    if receipt_volume:
+                        options.extend(["--mount", f"type=volume,source={receipt_volume},target=/lab/.mock-data,volume-nocopy"])
                     if isolated_mock_memory_mib == 768:
                         options.append("--memory-swap=1152m")  # Same 384 MiB swap allowance as the 384 MiB control.
                     command = ["java", "-Xms64m", "-Xmx128m", "-XX:ActiveProcessorCount=4", *forwarded, *shared,
@@ -295,6 +346,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
                                     "read-mock-limits", cgroup).splitlines()
                     memory_max, swap_max = limits
                     write_json(case / "mock-memory-limits.json", {"memory.max": memory_max, "memory.swap.max": swap_max})
+            if receipt_storage:
+                write_json(case / "storage.json", scheduled_receipt_storage(names, receipt_storage, receipt_volume))
         if mock_memory_boundaries_only:
             # The Mock reads both boundaries. The coordinator owns the optional sampling thread.
             flags.remove(MEMORY_PROFILE_FLAG)
@@ -438,6 +491,8 @@ def main():
                         help="Record group collection, durable writes and the two workers' JDBC commits")
     parser.add_argument("--slow-receipts", action="store_true",
                         help="Keep the ten slowest campaign requests at the Mock and their receipt-group waits")
+    parser.add_argument("--receipt-storage", choices=("layer", "volume"),
+                        help="Select and verify the isolated Mock's H2 storage before the scheduled run")
     parser.add_argument("--segment-timing", action="store_true",
                         help="Capture Mock receipt writes and actual worker commits for each 10,000 acceptances")
     parser.add_argument("--file-io", action="store_true",
@@ -445,6 +500,8 @@ def main():
     parser.add_argument("--reproduce-realtime-timeout", choices=("baseline", "mixed"),
                         help="Hold the first realtime POST in this phase until its five-second client deadline")
     args = parser.parse_args()
+    if args.receipt_storage and not args.isolated_roles:
+        parser.error("--receipt-storage requires the isolated Mock")
     if args.slow_receipts and not args.receipt_group_timing:
         parser.error("--slow-receipts requires --receipt-group-timing")
     if args.receipt_group_timing and args.receipt_sync_batch_size is None:
@@ -541,7 +598,8 @@ def main():
                  campaign_precheck_batch=args.campaign_precheck_batch, precheck_100k=args.precheck_100k,
                  reproduce_realtime_timeout=args.reproduce_realtime_timeout, segment_timing=args.segment_timing,
                  file_io=args.file_io, receipt_sync_batch_size=args.receipt_sync_batch_size,
-                 receipt_group_timing=args.receipt_group_timing, slow_receipts=args.slow_receipts)
+                 receipt_group_timing=args.receipt_group_timing, slow_receipts=args.slow_receipts,
+                 receipt_storage=args.receipt_storage)
         return
     if args.compare == "warm-partitions":
         failures = []

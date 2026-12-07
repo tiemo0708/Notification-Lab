@@ -4,7 +4,7 @@ from contextlib import ExitStack
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import secrets
 import shutil
 import subprocess
@@ -12,7 +12,7 @@ import tempfile
 import uuid
 
 from experiments.summarize_campaign_processes import binary_manifest
-from run_shared_cpu_comparison import IMAGES, docker, grant_file_observer, mysql_flags, output, utc, wait_ready, write_json
+from run_shared_cpu_comparison import IMAGES, docker, grant_file_observer, mysql_flags, output, storage_evidence, utc, wait_ready, write_json
 
 MAIN = "dev.jinhyeon.notificationlab.campaign.batch.DirectMockAcceptance"
 PROBE = Path(__file__).resolve().parent / "experiments" / "DirectMockAcceptance.java"
@@ -55,38 +55,6 @@ def run(runtime, directory, campaign_file):
             docker("cp", name + ":/lab/report.json", str(directory / "report.json"))
         finally:
             docker("rm", "--force", "--volumes", name, stdout=subprocess.DEVNULL)
-
-
-def backing_mount(mountinfo, filename):
-    """Return the most specific kernel mount containing the known container path."""
-    path = PurePosixPath(filename)
-    candidates = []
-    for line in mountinfo.splitlines():
-        before, after = line.split(" - ", 1)
-        fields = before.split()
-        point = PurePosixPath(fields[4])
-        if path.is_relative_to(point):
-            candidates.append((len(point.parts), dict(mountPoint=str(point), device=fields[2],
-                                                       filesystem=after.split()[0], writable="rw" in fields[5].split(","))))
-    return max(candidates, key=lambda candidate: candidate[0])[1]
-
-
-def storage_evidence(container, filename, destination, *, expected_volume=None):
-    wait_ready(container, "test", "-s", filename)
-    mount = backing_mount(output("exec", container, "cat", "/proc/self/mountinfo"), filename)
-    mounts = json.loads(output("inspect", "--format", "{{json .Mounts}}", container))
-    covering = [m for m in mounts if PurePosixPath(filename).is_relative_to(m["Destination"])]
-    if mount["mountPoint"] != destination or not mount["writable"]:
-        raise RuntimeError(f"Unexpected kernel mount for {filename}: {mount}")
-    if destination == "/":
-        if covering:
-            raise RuntimeError(f"Expected the container writable layer for {filename}")
-        return dict(file=filename, dockerMount="writable-layer", **mount)
-    entry = next((m for m in covering if m["Destination"] == destination), {})
-    if (entry.get("Type") != "volume" or entry.get("Driver") != "local" or not entry.get("RW")
-            or (expected_volume is not None and entry.get("Name") != expected_volume)):
-        raise RuntimeError(f"Expected a writable local volume at {destination}")
-    return dict(file=filename, dockerMount="volume", volumeDriver=entry["Driver"], **mount)
 
 
 def receipt_wait_sources(directory):
