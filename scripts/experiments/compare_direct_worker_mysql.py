@@ -76,12 +76,7 @@ def compare(directory, control, previous_directory):
                 **compare_runs(directory, baseline, run, full))
 
 
-def compare_runs(directory, baseline, run, full):
-    for key in ("runtime", "imageId", "cpus", "network", "targets", "warm", "clientProcesses", "sendersPerClient",
-                "mockRamMiB", "mockSwapMiB", "mockMaxHeapMiB", "receiptSyncBatchSize", "receiptSyncWaitMs"):
-        assert run["launch"][key] == baseline["launch"][key]
-    assert run["java"] == baseline["java"] and run["limits"] == baseline["limits"]
-    assert run["httpAudit"] == baseline["httpAudit"] and run["reopenedStore"] == baseline["reopenedStore"]
+def worker_commits(directory, run, full):
     setup = run["launch"]["workerMysql"]
     assert setup["jdbcLanes"] == 4 and setup["batchSize"] == 5 and setup["cpus"] == 2 and setup["ramMiB"] == 2048
     assert setup["imageId"] == json.loads(full.read_bytes())["conditions"]["environment"]["imageIds"]["mysql"]
@@ -102,15 +97,26 @@ def compare_runs(directory, baseline, run, full):
     assert all(bucket[phase]["count"] > 0 for bucket in bins[:-1] for phase in ("claim", "result"))
     assert all(sum(bucket[phase]["count"] for bucket in bins) * db["batchSize"] == TARGETS
                for phase in ("claim", "result"))
-    windows = []
-    for before, after, overlap in zip(baseline["measurement"]["windows"], measured["windows"], bins[:-1], strict=True):
-        windows.append(dict(**compare_window(before, after), mysqlCommits=overlap))
-    comparisons = {key: compare_window(baseline["measurement"][key], measured[key]) for key in ("early", "late", "all")}
-    assert isclose(sum(row["intervalMs"]["delta"] for row in windows[7:]), comparisons["late"]["intervalMs"]["delta"])
     for phase in ("claim", "result"):
         db[phase + "CommitsThroughLastAcceptance"] = sum(row[phase]["count"] for row in bins[:-1])
     db.update(commitsAfterLastAcceptance=bins[-1], lastResultMinusLastAcceptanceMs=tail,
               traceSha256=sha256(trace).hexdigest(), rawReportSha256=sha256(db_raw).hexdigest())
+    return db, bins[:-1]
+
+
+def compare_runs(directory, baseline, run, full):
+    for key in ("runtime", "imageId", "cpus", "network", "targets", "warm", "clientProcesses", "sendersPerClient",
+                "mockRamMiB", "mockSwapMiB", "mockMaxHeapMiB", "receiptSyncBatchSize", "receiptSyncWaitMs"):
+        assert run["launch"][key] == baseline["launch"][key]
+    assert run["java"] == baseline["java"] and run["limits"] == baseline["limits"]
+    assert run["httpAudit"] == baseline["httpAudit"] and run["reopenedStore"] == baseline["reopenedStore"]
+    db, bins = worker_commits(directory, run, full)
+    measured = run["measurement"]
+    windows = []
+    for before, after, overlap in zip(baseline["measurement"]["windows"], measured["windows"], bins, strict=True):
+        windows.append(dict(**compare_window(before, after), mysqlCommits=overlap))
+    comparisons = {key: compare_window(baseline["measurement"][key], measured[key]) for key in ("early", "late", "all")}
+    assert isclose(sum(row["intervalMs"]["delta"] for row in windows[7:]), comparisons["late"]["intervalMs"]["delta"])
     return dict(windows=windows, **comparisons, db=db,
                 measured={k: v for k, v in run.items() if k not in ("fullGrouped", "goal", "fullReference", "fullReferenceSha256")})
 
