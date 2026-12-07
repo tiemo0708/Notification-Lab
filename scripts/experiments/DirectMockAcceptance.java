@@ -189,7 +189,24 @@ public final class DirectMockAcceptance {
                              Consumer<UUID> observer) {
         for (var request : requests) {
             var result = client.send(request);
-            require(result.outcome() == PushResult.Outcome.ACCEPTED, "Direct HTTP request failed: " + result.errorCode());
+            if (result.outcome() != PushResult.Outcome.ACCEPTED) {
+                var failure = new IllegalStateException("Direct HTTP request failed: " + result.errorCode());
+                String slot = System.getProperty("direct.failureSlot");
+                if (slot != null) {
+                    try {
+                        var cutoff = Instant.now();
+                        var control = Path.of("/lab/shared");
+                        var file = control.resolve("direct-send-failure-" + slot + "-" + Thread.currentThread().threadId());
+                        var temporary = Files.createTempFile(control, "cutoff-", ".tmp");
+                        Files.writeString(temporary, cutoff.toString());
+                        Files.move(temporary, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                        Files.writeString(control.resolve("mock-failed"), "Direct sender stopped");
+                    } catch (java.io.IOException error) {
+                        failure.addSuppressed(error);
+                    }
+                }
+                throw failure;
+            }
             var receipt = UUID.fromString(result.providerMessageId().substring("http-mock-".length()));
             require(receipts.putIfAbsent(request.notificationId(), receipt) == null, "Repeated synthetic identity");
             if (observer != null) observer.accept(receipt);

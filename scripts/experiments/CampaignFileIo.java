@@ -44,25 +44,37 @@ final class CampaignFileIo implements AutoCloseable {
 
     static CampaignFileIo open(Map<String, Path> groups) throws Exception {
         if (!ENABLED) return null;
-        var password = System.getenv("LAB_IO_PASSWORD");
-        if (password == null || active != null) throw new IllegalStateException("Invalid observer setup");
-        var db = DriverManager.getConnection(
-                "jdbc:mysql://mysql:3306/?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectTimeout=4000&socketTimeout=8000",
-                "lab_io_observer", password);
+        return start(Map.of("mock", groups.get("mock"), "mysql", groups.get("mysql")), "mysql");
+    }
+
+    static CampaignFileIo openDirect(Map<String, Path> groups) throws Exception {
+        return ENABLED ? start(groups, "127.0.0.1") : null;
+    }
+
+    private static CampaignFileIo start(Map<String, Path> groups, String host) throws Exception {
+        if (active != null) throw new IllegalStateException("Observer already started");
+        Connection db = null;
+        if (groups.containsKey("mysql")) {
+            var password = System.getenv("LAB_IO_PASSWORD");
+            if (password == null) throw new IllegalStateException("Missing file observer password");
+            db = DriverManager.getConnection("jdbc:mysql://" + host
+                    + ":3306/?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectTimeout=4000&socketTimeout=8000",
+                    "lab_io_observer", password);
+        }
         try {
             var observer = new CampaignFileIo(groups, db);
             active = observer;
             return observer;
         } catch (Exception error) {
-            db.close();
+            if (db != null) db.close();
             throw error;
         }
     }
 
     private CampaignFileIo(Map<String, Path> groups, Connection db) throws Exception {
         this.db = db;
-        roles = Map.of("mock", groups.get("mock"), "mysql", groups.get("mysql"));
-        try (var s = db.createStatement(); var r = s.executeQuery(
+        roles = Map.copyOf(groups);
+        if (db != null) try (var s = db.createStatement(); var r = s.executeQuery(
                 "SELECT @@performance_schema_events_waits_history_long_size")) {
             if (!r.next() || r.getInt(1) != CAPACITY) throw new SQLException("Unexpected file wait buffer size");
         }
@@ -82,13 +94,23 @@ final class CampaignFileIo implements AutoCloseable {
         }
     }
 
-    private static Map<String, Object> linux(Path group) throws Exception {
+    private static Map<String, Long> pressure(Path file) throws Exception {
         var pressure = new LinkedHashMap<String, Long>();
-        for (String line : Files.readAllLines(group.resolve("io.pressure"))) {
+        for (String line : Files.readAllLines(file)) {
             var fields = line.split("\\s+");
             for (String field : fields) {
                 if (field.startsWith("total=")) pressure.put(fields[0], Long.parseLong(field.substring(6)));
             }
+        }
+        if (pressure.size() != 2) throw new IllegalStateException("Missing Linux pressure counters");
+        return pressure;
+    }
+
+    private static Map<String, Object> linux(Path group) throws Exception {
+        var cpu = new TreeMap<String, Long>();
+        for (String line : Files.readAllLines(group.resolve("cpu.stat"))) {
+            var fields = line.split("\\s+");
+            cpu.put(fields[0], Long.parseLong(fields[1]));
         }
         var devices = new TreeMap<String, Map<String, Long>>();
         for (String line : Files.readAllLines(group.resolve("io.stat"))) {
@@ -101,8 +123,8 @@ final class CampaignFileIo implements AutoCloseable {
             }
             devices.put(fields[0], counters);
         }
-        if (pressure.size() != 2) throw new IllegalStateException("Missing Linux I/O pressure counters");
-        return Map.of("stallUs", pressure, "devices", devices);
+        return Map.of("stallUs", pressure(group.resolve("io.pressure")), "devices", devices,
+                "cpuStallUs", pressure(group.resolve("cpu.pressure")), "cpuStat", cpu);
     }
 
     private Map<String, Long> fileCounts() throws SQLException {
@@ -160,15 +182,18 @@ final class CampaignFileIo implements AutoCloseable {
                 edges.add(mark.cutoff);
                 for (var role : roles.entrySet()) row.put(role.getKey(), linux(role.getValue()));
             }
-            row.put("beforeFileCounts", fileCounts());
-            long current = latest();
-            row.put("cursor", current);
-            row.put("afterFileCounts", fileCounts());
-            row.put("toUtc", Instant.now().toString());
-            if (previous > 0) row.put("history", between(previous, current));
+            row.put("linuxReadToUtc", Instant.now().toString());
+            if (db != null) {
+                row.put("beforeFileCounts", fileCounts());
+                long current = latest();
+                row.put("cursor", current);
+                row.put("afterFileCounts", fileCounts());
+                row.put("toUtc", Instant.now().toString());
+                if (previous > 0) row.put("history", between(previous, current));
+                previous = current;
+            }
             row.put("finishedUtc", Instant.now().toString());
             samples.add(row);
-            previous = current;
         }
     }
 
@@ -208,7 +233,7 @@ final class CampaignFileIo implements AutoCloseable {
 
     void finish(Path directory) throws Exception {
         var evidence = new LinkedHashMap<String, Object>();
-        evidence.put("historyCapacity", CAPACITY);
+        if (db != null) evidence.put("historyCapacity", CAPACITY);
         try {
             capture.get(25, TimeUnit.SECONDS);
             evidence.put("samples", samples);
@@ -233,7 +258,7 @@ final class CampaignFileIo implements AutoCloseable {
         active = null;
         capture.cancel(true);
         recording.close();
-        db.close();
+        if (db != null) db.close();
         thread.join(2000);
     }
 }

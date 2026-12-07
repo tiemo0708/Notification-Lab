@@ -24,3 +24,12 @@ class DirectWorkerMysqlTest(unittest.TestCase):
     def test_session_commits_must_match_trace(self):
         with self.assertRaises(AssertionError):
             commit_bins(trace([[(10, 1), (12, 1)]]), [11], 0, [1], 2)
+
+    def test_clock_step_preserves_a_known_bucket_but_rejects_an_ambiguous_one(self):
+        data = trace([[(110, 1), (108, 1)]])
+        steps = []
+        bins, _ = commit_bins(data, [100, 120], 0, [2], 2, clock_reversals=steps)
+        self.assertEqual([bins[1][phase]["count"] for phase in ("claim", "result")], [1, 1])
+        self.assertEqual((steps[0]["bucket"], steps[0]["reversalMs"]), (2, 2 / 1_000_000))
+        with self.assertRaisesRegex(AssertionError, "Ambiguous commit boundary"):
+            commit_bins(data, [109, 120], 0, [2], 2, clock_reversals=[])

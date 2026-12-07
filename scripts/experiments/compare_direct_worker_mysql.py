@@ -12,7 +12,7 @@ from .summarize_direct_receipt_groups import TARGETS, WARM, summarize
 from .summarize_worker_window import MS, epoch_ns
 
 
-def commit_bins(data, cuts, start, sessions, per_lane):
+def commit_bins(data, cuts, start, sessions, per_lane, *, clock_reversals=None):
     magic, lanes = struct.unpack_from(">4sI", data)
     assert magic == b"NDC1" and 0 < lanes == len(sessions)
     assert all(a < b for a, b in zip([start, *cuts[:-1]], cuts, strict=True))
@@ -27,10 +27,19 @@ def commit_bins(data, cuts, start, sessions, per_lane):
         for i in range(count):
             end, duration = struct.unpack_from(">qq", data, offset)
             offset += 16
-            assert end >= previous and duration > 0
+            assert end >= start and duration > 0
             phase = "claim" if i % 2 == 0 else "result"
-            buckets[bisect_left(cuts, end)][phase].append(duration)
-            previous = end
+            bucket = bisect_left(cuts, end)
+            if end < previous:
+                # UTC timestamps can step back on the VM. JDBC durations use nanoTime.
+                # Keep the raw times and accept the bucket only if either order gives the same assignment.
+                assert clock_reversals is not None and bucket == bisect_left(cuts, previous), "Ambiguous commit boundary"
+                left = start if bucket == 0 else cuts[bucket - 1]
+                clock_reversals.append(dict(lane=lane, commit=i + 1, phase=phase, bucket=bucket + 1,
+                        reversalMs=(previous - end) / MS, afterLowerBoundMs=(end - left) / MS,
+                        beforeUpperBoundMs=(cuts[bucket] - previous) / MS if bucket < len(cuts) else None))
+            buckets[bucket][phase].append(duration)
+            previous = max(previous, end)
         last = max(last, previous)
     assert offset == len(data)
     return [{phase: stats(values) for phase, values in row.items()} for row in buckets], (last - cuts[-1]) / MS
@@ -63,6 +72,11 @@ def compare(directory, control, previous_directory):
     normalized = json.loads(json.dumps(previous))
     assert normalized == baseline
     run = summarize(directory, full, mysql_load=True)
+    return dict(control=control.name, controlSha256=sha256(control.read_bytes()).hexdigest(),
+                **compare_runs(directory, baseline, run, full))
+
+
+def compare_runs(directory, baseline, run, full):
     for key in ("runtime", "imageId", "cpus", "network", "targets", "warm", "clientProcesses", "sendersPerClient",
                 "mockRamMiB", "mockSwapMiB", "mockMaxHeapMiB", "receiptSyncBatchSize", "receiptSyncWaitMs"):
         assert run["launch"][key] == baseline["launch"][key]
@@ -81,7 +95,10 @@ def compare(directory, control, previous_directory):
     measured = run["measurement"]
     cuts = [start + round(row["cumulativeMs"] * MS) for row in measured["windows"]]
     trace = (directory / "db-commits.bin").read_bytes()
-    bins, tail = commit_bins(trace, cuts, start, db["sessionComCommitDeltas"], 10_000)
+    clock_reversals = []
+    bins, tail = commit_bins(trace, cuts, start, db["sessionComCommitDeltas"], 10_000, clock_reversals=clock_reversals)
+    if clock_reversals:
+        db["sameWindowClockReversals"] = clock_reversals
     assert all(bucket[phase]["count"] > 0 for bucket in bins[:-1] for phase in ("claim", "result"))
     assert all(sum(bucket[phase]["count"] for bucket in bins) * db["batchSize"] == TARGETS
                for phase in ("claim", "result"))
@@ -94,8 +111,7 @@ def compare(directory, control, previous_directory):
         db[phase + "CommitsThroughLastAcceptance"] = sum(row[phase]["count"] for row in bins[:-1])
     db.update(commitsAfterLastAcceptance=bins[-1], lastResultMinusLastAcceptanceMs=tail,
               traceSha256=sha256(trace).hexdigest(), rawReportSha256=sha256(db_raw).hexdigest())
-    return dict(control=control.name, controlSha256=sha256(control.read_bytes()).hexdigest(),
-                windows=windows, **comparisons, db=db,
+    return dict(windows=windows, **comparisons, db=db,
                 measured={k: v for k, v in run.items() if k not in ("fullGrouped", "goal", "fullReference", "fullReferenceSha256")})
 
 

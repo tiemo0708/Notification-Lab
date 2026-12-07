@@ -58,7 +58,7 @@ public final class DirectMockReceiptTrial {
         app.setDefaultProperties(Map.of("spring.config.name", "mock-server"));
         app.addInitializers(ctx -> ctx.getBeanFactory().registerSingleton("pilotAudit", audit));
         var report = new LinkedHashMap<String, Object>();
-        var cgroup = Path.of("/sys/fs/cgroup");
+        var cgroup = CampaignFileIo.ENABLED ? SharedCpuSystem.group("app") : Path.of("/sys/fs/cgroup");
         String cpus = Files.readString(cgroup.resolve("cpuset.cpus.effective")).strip();
         long memory = Long.parseLong(Files.readString(cgroup.resolve("memory.max")).strip());
         long swap = Long.parseLong(Files.readString(cgroup.resolve("memory.swap.max")).strip());
@@ -88,10 +88,43 @@ public final class DirectMockReceiptTrial {
             var before = endpoint.receiptSyncs();
             report.put("before", endpoint.stats());
             ReceiptGroupTiming.arm(TARGETS, CampaignDeliveryBounds.forRun(true, TARGETS).maxRealtimeProbes());
-            var start = Instant.now();
-            signal("send");
-            awaitBoth("sent");
-            awaitAudit(audit, WARM + TARGETS);
+            Instant start;
+            var groups = new LinkedHashMap<String, Path>();
+            groups.put("mock", cgroup);
+            if (CampaignFileIo.ENABLED && MYSQL_LOAD) {
+                String line = Files.readString(CONTROL.resolve("mysql-cgroup")).strip();
+                require(line.startsWith("0::/") && line.length() > 4, "Missing private DB cgroup");
+                var root = Path.of("/sys/fs/cgroup");
+                var dbGroup = root.resolve(line.substring(4)).normalize();
+                require(dbGroup.startsWith(root) && !dbGroup.equals(cgroup) && !dbGroup.equals(root), "Invalid DB cgroup");
+                groups.put("mysql", dbGroup);
+            }
+            try (var observer = CampaignFileIo.openDirect(groups)) {
+                // The frozen HTTP audit counts boundaries only when its CPU window is armed.
+                if (observer != null) audit.startCpuWindow(new CampaignCpuWindow(groups));
+                start = Instant.now();
+                if (observer != null) CampaignFileIo.boundary(0, start);
+                signal("send");
+                try {
+                    awaitBoth("sent");
+                    awaitAudit(audit, WARM + TARGETS);
+                } catch (Exception failure) {
+                    try {
+                        var cutoff = Instant.now();
+                        try (var files = Files.newDirectoryStream(CONTROL, "direct-send-failure-*")) {
+                            for (Path file : files) {
+                                var observed = Instant.parse(Files.readString(file));
+                                if (observed.isBefore(cutoff)) cutoff = observed;
+                            }
+                        }
+                        CampaignAcceptanceCheckpoint.at(cutoff, audit.campaignAcceptanceTimes()).save(JSON, Path.of("."));
+                    } catch (Exception checkpointError) {
+                        failure.addSuppressed(checkpointError);
+                    }
+                    throw failure;
+                }
+                if (observer != null) observer.finish(Path.of("."));
+            }
             var after = endpoint.stats();
             DirectMockAcceptance.checkStats(after, WARM + TARGETS);
             require(after.maxActive() == 4, "Four concurrent HTTP calls were not observed");

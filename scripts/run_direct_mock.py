@@ -11,13 +11,14 @@ import tempfile
 import uuid
 
 from experiments.summarize_campaign_processes import binary_manifest
-from run_shared_cpu_comparison import IMAGES, docker, output, utc, wait_ready, write_json
+from run_shared_cpu_comparison import IMAGES, docker, grant_file_observer, mysql_flags, output, utc, wait_ready, write_json
 
 MAIN = "dev.jinhyeon.notificationlab.campaign.batch.DirectMockAcceptance"
 PROBE = Path(__file__).resolve().parent / "experiments" / "DirectMockAcceptance.java"
 GROUP_PROBE = PROBE.with_name("DirectMockReceiptTrial.java")
 FEED = PROBE.with_name("DirectReceiptFeed.java")
 DB_PROBE = PROBE.with_name("DirectWorkerMysqlLoad.java")
+FILE_PROBE = PROBE.with_name("CampaignFileIo.java")
 
 
 def run(runtime, directory, campaign_file):
@@ -55,7 +56,7 @@ def run(runtime, directory, campaign_file):
             docker("rm", "--force", "--volumes", name, stdout=subprocess.DEVNULL)
 
 
-def run_grouped(runtime, directory, campaign_file, *, mysql_load=False):
+def run_grouped(runtime, directory, campaign_file, *, mysql_load=False, resource_waits=False):
     uuid.UUID(campaign_file.read_text().strip())
     endpoint = os.environ.get("DOCKER_HOST")
     if os.environ.get("DOCKER_CONTEXT") or not endpoint:
@@ -69,8 +70,10 @@ def run_grouped(runtime, directory, campaign_file, *, mysql_load=False):
     jobs = (*roles, "db-load") if mysql_load else roles
     names = {role: label + "-" + role for role in (*jobs, "mysql")}
     labels = ["--label", "notification-lab.experiment=" + label]
-    probes = [PROBE, GROUP_PROBE, FEED] + ([DB_PROBE] if mysql_load else [])
+    probes = [PROBE, GROUP_PROBE, FEED, FILE_PROBE] + ([DB_PROBE] if mysql_load else [])
     db_env = dict(os.environ, MYSQL_PASSWORD=secrets.token_hex(24), MYSQL_ROOT_PASSWORD=secrets.token_hex(24))
+    if resource_waits and mysql_load:
+        db_env["LAB_IO_PASSWORD"] = secrets.token_hex(24)
     mysql = {}
     if mysql_load:
         mysql = dict(imageId=output("image", "inspect", IMAGES["mysql"], "--format", "{{.Id}}"),
@@ -81,6 +84,8 @@ def run_grouped(runtime, directory, campaign_file, *, mysql_load=False):
                imageId=image, localUnixSocket=True, roles=list(roles), cpus="0-3", network="none + shared loopback",
                targets=100_000, warm=2400, clientProcesses=2, sendersPerClient=2, mockRamMiB=768,
                mockSwapMiB=384, mockMaxHeapMiB=128, receiptSyncBatchSize=5, receiptSyncWaitMs=1,
+               **({"resourceWaits": dict(jfrRepository="/dev/shm", markEvery=2000, linuxEvery=10000,
+                                         mysqlFileHistory=mysql_load)} if resource_waits else {}),
                **({"workerMysql": mysql} if mysql_load else {})))
     with tempfile.TemporaryDirectory() as compiled, ExitStack() as cleanup:
         subprocess.run(["javac", "--release", "21", "-proc:none", "-d", compiled, "-cp",
@@ -93,7 +98,14 @@ def run_grouped(runtime, directory, campaign_file, *, mysql_load=False):
             net = "none" if mock else "container:" + names["mock"]
             memory = ["--memory=768m", "--memory-swap=1152m"] if mock else ["--memory=448m"]
             heap = ["-Xms64m", "-Xmx128m"] if mock else ["-Xms96m", "-Xmx320m"]
+            if role in ("0", "1"):
+                heap += ["-Ddirect.failureSlot=" + role]
             ipc = (["--ipc=shareable"] if mock else ["--ipc=container:" + names["mock"]]) if mysql_load else []
+            if resource_waits and mock:
+                ipc += ["--cgroupns=host"]
+                heap += ["-Dcampaign.delivery.fileIo=true", "-XX:FlightRecorderOptions=repository=/dev/shm"]
+                if mysql_load:
+                    ipc += ["-e", "LAB_IO_PASSWORD"]
             entry = "dev.jinhyeon.notificationlab.campaign.batch.DirectMockReceiptTrial"
             if role == "db-load":
                 entry = "dev.jinhyeon.notificationlab.worker.DirectWorkerMysqlLoad"
@@ -115,9 +127,10 @@ def run_grouped(runtime, directory, campaign_file, *, mysql_load=False):
             if mysql_load:
                 db = names["mysql"]
                 docker("create", "--pull=never", "--name", db, *labels, "--network", "container:" + names["mock"],
+                       *(["--cgroupns=host"] if resource_waits else []),
                        "--cpuset-cpus", "0-3", "--cpus=2", "--memory=2g", "-e", "MYSQL_DATABASE=notification_lab",
                        "-e", "MYSQL_USER=notification_test", "-e", "MYSQL_PASSWORD", "-e", "MYSQL_ROOT_PASSWORD",
-                       mysql["imageId"], "--default-time-zone=+00:00", "--innodb-buffer-pool-size=536870912",
+                       mysql["imageId"], *mysql_flags(resource_waits),
                        stdout=subprocess.DEVNULL, env=db_env)
                 cleanup.callback(docker, "rm", "--force", "--volumes", db, stdout=subprocess.DEVNULL)
                 mysql_ready = ["sh", "-ec", 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u notification_test notification_lab -Nse "SELECT 1"']
@@ -131,6 +144,13 @@ def run_grouped(runtime, directory, campaign_file, *, mysql_load=False):
                     raise RuntimeError("MySQL did not shut down cleanly after preparation")
                 docker("start", db, stdout=subprocess.DEVNULL)
                 wait_ready(db, *mysql_ready)
+                if resource_waits:
+                    grant_file_observer(db, db_env)
+                    group = output("exec", db, "cat", "/proc/1/cgroup")
+                    if not group.startswith("0::/") or group == "0::/":
+                        raise RuntimeError("Expected a dedicated MySQL cgroup")
+                    docker("exec", "-i", names["mock"], "sh", "-ec", "cat > /lab/shared/mysql-cgroup",
+                           input=group + "\n")
                 docker("exec", names["db-load"], "sh", "-ec",
                        "echo true > /lab/shared/db-resumed.tmp && mv /lab/shared/db-resumed.tmp /lab/shared/db-resumed")
             for role in ("0", "1"):
@@ -140,8 +160,12 @@ def run_grouped(runtime, directory, campaign_file, *, mysql_load=False):
                 state = json.loads(output("inspect", "--format", "{{json .State}}", names[role]))
                 states[role] = {k: state[k] for k in ("Status", "ExitCode", "OOMKilled")}
                 if states[role] != {"Status": "exited", "ExitCode": 0, "OOMKilled": False}:
+                    if role == "mock":
+                        partial = "partial-mock-acceptance.json"
+                        subprocess.run(["docker", "cp", names["mock"] + ":/lab/" + partial, str(directory / partial)],
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     raise RuntimeError(f"{role} failed; see the trial logs")
-            for file in ("report.json", "receipt-groups.bin"):
+            for file in ("report.json", "receipt-groups.bin", *(("file-io.json",) if resource_waits else ())):
                 docker("cp", names["mock"] + ":/lab/" + file, str(directory / file))
             if mysql_load:
                 for file in ("db-report.json", "db-commits.bin"):
@@ -165,11 +189,12 @@ if __name__ == "__main__":
     parser.add_argument("synthetic_campaign_id_file", type=Path)
     parser.add_argument("--grouped-100k", action="store_true", help="Pin the isolated receipt Mock to 768 MiB and send 100k")
     parser.add_argument("--worker-mysql-load", action="store_true", help="Run worker claim and result transactions alongside direct HTTP")
+    parser.add_argument("--resource-waits", action="store_true", help="Measure receipt file flushes and cgroup CPU/I/O waits")
     args = parser.parse_args()
-    if args.worker_mysql_load and not args.grouped_100k:
-        parser.error("--worker-mysql-load requires --grouped-100k")
+    if (args.worker_mysql_load or args.resource_waits) and not args.grouped_100k:
+        parser.error("--worker-mysql-load and --resource-waits require --grouped-100k")
     paths = (args.runtime.resolve(), args.output, args.synthetic_campaign_id_file.resolve())
     if args.grouped_100k:
-        run_grouped(*paths, mysql_load=args.worker_mysql_load)
+        run_grouped(*paths, mysql_load=args.worker_mysql_load, resource_waits=args.resource_waits)
     else:
         run(*paths)

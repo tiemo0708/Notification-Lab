@@ -1,0 +1,2724 @@
+{
+  "previousPair": "s9-local-direct-mock-mysql-100k-2026-12-07.json",
+  "previousPairSha256": "3b657375747adb8122a3179f2a4401d014ce18381e3b26c89da5201e79aff58f",
+  "order": [
+    "withMysql",
+    "directOnly"
+  ],
+  "interruptedAttempts": [
+    {
+      "attempt": "01-with-mysql-timeout",
+      "startedUtc": "2026-12-07T00:22:46.207787+00:00",
+      "finishedUtc": "2026-12-07T00:26:30.063621+00:00",
+      "mockState": {
+        "Status": "exited",
+        "ExitCode": 1,
+        "OOMKilled": false
+      },
+      "errorsByClient": {
+        "0": [
+          "HTTP_UNKNOWN_IO"
+        ],
+        "1": [
+          "HTTP_UNKNOWN_TIMEOUT"
+        ]
+      },
+      "finalReconciliation": false,
+      "observedCampaignRepliesLowerBound": 60274,
+      "cutoff": null
+    }
+  ],
+  "runs": {
+    "withMysql": {
+      "launch": {
+        "startedUtc": "2026-12-07T00:28:06.058479+00:00",
+        "runtime": {
+          "lib": {
+            "files": 121,
+            "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+          },
+          "classes": {
+            "files": 387,
+            "sha256": "e5bf76d7e52fd5dbb2224d1b37cc9c691c609b19ba384d4517c53de16a13ad91"
+          }
+        },
+        "sources": {
+          "DirectMockAcceptance.java": "8c97473bb8893a39d906376727ce94dd85b3042f51f6414ab2adc1c99a558bca",
+          "DirectMockReceiptTrial.java": "d51acd3a8fabd68428a4b437e8069406800c2944001d767e08e765097f67005c",
+          "DirectReceiptFeed.java": "df9a45b1708c44b10da25d16bb6f6aa4f995a7d5f2168cd14286e8b21f0d9222",
+          "CampaignFileIo.java": "a5f3094f86a5aa2c51ab9a4718141426c8841008191a68808bcf3cdfd96f3adc",
+          "DirectWorkerMysqlLoad.java": "4ac78da47f2dafe22e40fa1c4a911f99e403430ae55f5b82ac10f3c28b1067e6"
+        },
+        "imageId": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0",
+        "localUnixSocket": true,
+        "roles": [
+          "mock",
+          "0",
+          "1"
+        ],
+        "cpus": "0-3",
+        "network": "none + shared loopback",
+        "targets": 100000,
+        "warm": 2400,
+        "clientProcesses": 2,
+        "sendersPerClient": 2,
+        "mockRamMiB": 768,
+        "mockSwapMiB": 384,
+        "mockMaxHeapMiB": 128,
+        "receiptSyncBatchSize": 5,
+        "receiptSyncWaitMs": 1,
+        "resourceWaits": {
+          "jfrRepository": "/dev/shm",
+          "markEvery": 2000,
+          "linuxEvery": 10000,
+          "mysqlFileHistory": true
+        },
+        "workerMysql": {
+          "imageId": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+          "tag": "mysql:8.4.8",
+          "cpus": 2,
+          "ramMiB": 2048,
+          "jdbcLanes": 4,
+          "batchSize": 5,
+          "receiptFeed": "Linux shared memory; one writer per lane",
+          "cleanRestartAfterSeeding": true
+        }
+      },
+      "finish": {
+        "finishedUtc": "2026-12-07T00:31:31.271652+00:00",
+        "states": {
+          "mock": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          },
+          "0": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          },
+          "1": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          },
+          "db-load": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          },
+          "mysql": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          }
+        }
+      },
+      "startedUtc": "2026-12-07T00:29:02.923139671Z",
+      "limits": {
+        "swapBytes": 402653184,
+        "heapBytes": 129761280,
+        "cpus": "0-3",
+        "memoryBytes": 805306368
+      },
+      "acceptanceMs": {
+        "first": 48.087875,
+        "firstAcceptedAtUtc": "2026-12-07T00:29:02.971227546Z",
+        "last": 143601.142497,
+        "p95Target": 95000,
+        "p95AcceptedAtUtc": "2026-12-07T00:31:16.407914761Z",
+        "p95": 133484.77509
+      },
+      "directPerSecond": 696.3732896629922,
+      "afterMeasurement": {
+        "requests": 102400,
+        "accepted": 102400,
+        "rateLimited": 0,
+        "serverErrors": 0,
+        "permanentFailures": 0,
+        "busy": 0,
+        "active": 0,
+        "maxActive": 4,
+        "idempotencyReplays": 0,
+        "storedAcceptances": 102400
+      },
+      "syncCounters": {
+        "before": {
+          "1": 548,
+          "2": 523,
+          "3": 222,
+          "4": 35,
+          "5": 0
+        },
+        "after": {
+          "1": 6358,
+          "2": 22626,
+          "3": 6162,
+          "4": 8076,
+          "5": 0
+        },
+        "waitMs": 1,
+        "sizeLimit": 5
+      },
+      "receiptTraceSha256": "bc5317393dd0ef7496effd7bb35d46abdca07cbb3db40c0e498438ad3eabade0",
+      "rawReportSha256": "04a5a9e9a9a46a1b98e5365a69b6b764b00a5687977e3607bd6014c5cfadae4e",
+      "httpAudit": {
+        "uniqueRealtime": 0,
+        "uniqueWarm": 2400,
+        "uniqueCampaign": 100000,
+        "invalid": 0,
+        "duplicates": 0
+      },
+      "reopenedStore": {
+        "rows": 102400,
+        "httpResponses": 102400,
+        "matchingKeyAndReceipt": 102400,
+        "missing": 0,
+        "duplicateAcceptances": 0
+      },
+      "resources": {
+        "fileIoSha256": "42c64601efedf5a7d6cf7c39af160ff830887c275256a27a1e39ac8dc2adfde7",
+        "jfr": {
+          "ledgerFiles": 1,
+          "lostBytes": 0,
+          "bytes": 849768,
+          "beginUtc": "2026-12-07T00:29:02.902240421Z",
+          "endUtc": "2026-12-07T00:31:26.597995210Z",
+          "limitBytes": 50331648
+        },
+        "maxLinuxReadEndLagMs": 18.247791,
+        "mysqlFileHistory": {
+          "capacity": 65536,
+          "intervals": 50,
+          "outsideReference": 0,
+          "minPriorCursorRows": 1,
+          "maxCursorEndLagMs": 171.960125
+        },
+        "windows": [
+          {
+            "through": 10000,
+            "linuxIntervalMs": 11206.784172,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 122873,
+                    "full": 89636
+                  },
+                  "somePercent": 1.0964162253342626,
+                  "fullPercent": 0.7998369436252225,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 0,
+                      "rios": 0,
+                      "wbytes": 120614912,
+                      "wios": 4577
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 1072094,
+                  "full": 484688
+                },
+                "cpuSomePercent": 9.56647316077178,
+                "cpuFullPercent": 4.324951677136663,
+                "cpu": {
+                  "usage_usec": 9950509,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              },
+              "mysql": {
+                "io": {
+                  "stallUs": {
+                    "some": 487542,
+                    "full": 417915
+                  },
+                  "somePercent": 4.350418394048465,
+                  "fullPercent": 3.729125086964332,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 7208960,
+                      "rios": 440,
+                      "wbytes": 334700544,
+                      "wios": 33797
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 653761,
+                  "full": 556056
+                },
+                "cpuSomePercent": 5.83361819025134,
+                "cpuFullPercent": 4.96178021692698,
+                "cpu": {
+                  "usage_usec": 5611320,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 4505,
+                "totalMs": 3539.47133,
+                "meanMs": 0.7856762108768035
+              },
+              "innodb_data_file": {
+                "count": 281,
+                "totalMs": 191.188874512,
+                "meanMs": 0.6803874537793595
+              },
+              "innodb_log_file": {
+                "count": 10268,
+                "totalMs": 3582.371519528,
+                "meanMs": 0.3488869808656019
+              },
+              "binlog": {
+                "count": 3858,
+                "totalMs": 2419.288893297,
+                "meanMs": 0.6270836944782271
+              }
+            }
+          },
+          {
+            "through": 20000,
+            "linuxIntervalMs": 10428.166699,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 138480,
+                    "full": 119508
+                  },
+                  "somePercent": 1.327941947967512,
+                  "fullPercent": 1.146011599636781,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 0,
+                      "rios": 0,
+                      "wbytes": 127541248,
+                      "wios": 3872
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 429946,
+                  "full": 253677
+                },
+                "cpuSomePercent": 4.12292987262305,
+                "cpuFullPercent": 2.4326135870490653,
+                "cpu": {
+                  "usage_usec": 3463244,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              },
+              "mysql": {
+                "io": {
+                  "stallUs": {
+                    "some": 591244,
+                    "full": 495189
+                  },
+                  "somePercent": 5.669683052311552,
+                  "fullPercent": 4.74857196181459,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 2850816,
+                      "rios": 174,
+                      "wbytes": 349372416,
+                      "wios": 33427
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 622769,
+                  "full": 475198
+                },
+                "cpuSomePercent": 5.971989305269927,
+                "cpuFullPercent": 4.556870001373959,
+                "cpu": {
+                  "usage_usec": 7426854,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 3854,
+                "totalMs": 3182.752472,
+                "meanMs": 0.8258309475869227
+              },
+              "innodb_data_file": {
+                "count": 307,
+                "totalMs": 235.413210655,
+                "meanMs": 0.7668182757491857
+              },
+              "innodb_log_file": {
+                "count": 9799,
+                "totalMs": 3866.389674638,
+                "meanMs": 0.3945698208631493
+              },
+              "binlog": {
+                "count": 3717,
+                "totalMs": 2526.120272576,
+                "meanMs": 0.6796126641312886
+              }
+            }
+          },
+          {
+            "through": 30000,
+            "linuxIntervalMs": 10316.977379,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 129919,
+                    "full": 111756
+                  },
+                  "somePercent": 1.259273867018915,
+                  "fullPercent": 1.0832242418935325,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 8192,
+                      "rios": 1,
+                      "wbytes": 144650240,
+                      "wios": 4081
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 411045,
+                  "full": 221081
+                },
+                "cpuSomePercent": 3.984161105525673,
+                "cpuFullPercent": 2.142885380848134,
+                "cpu": {
+                  "usage_usec": 3320855,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              },
+              "mysql": {
+                "io": {
+                  "stallUs": {
+                    "some": 590990,
+                    "full": 511947
+                  },
+                  "somePercent": 5.728325053837456,
+                  "fullPercent": 4.962180115292855,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 2506752,
+                      "rios": 153,
+                      "wbytes": 352280576,
+                      "wios": 35488
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 552151,
+                  "full": 421895
+                },
+                "cpuSomePercent": 5.351867894213786,
+                "cpuFullPercent": 4.089327566606463,
+                "cpu": {
+                  "usage_usec": 7303864,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 4059,
+                "totalMs": 3103.699801,
+                "meanMs": 0.7646464156196108
+              },
+              "innodb_data_file": {
+                "count": 301,
+                "totalMs": 266.422622612,
+                "meanMs": 0.8851249920664451
+              },
+              "innodb_log_file": {
+                "count": 10610,
+                "totalMs": 3737.973381735,
+                "meanMs": 0.35230663352827524
+              },
+              "binlog": {
+                "count": 3933,
+                "totalMs": 2509.802306113,
+                "meanMs": 0.638139411673786
+              }
+            }
+          },
+          {
+            "through": 40000,
+            "linuxIntervalMs": 10463.917672,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 144086,
+                    "full": 124714
+                  },
+                  "somePercent": 1.3769794881467223,
+                  "fullPercent": 1.1918480621623913,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 1654784,
+                      "rios": 200,
+                      "wbytes": 173113344,
+                      "wios": 4748
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 413697,
+                  "full": 211816
+                },
+                "cpuSomePercent": 3.953557481697282,
+                "cpuFullPercent": 2.0242514002837617,
+                "cpu": {
+                  "usage_usec": 3896674,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              },
+              "mysql": {
+                "io": {
+                  "stallUs": {
+                    "some": 578146,
+                    "full": 505856
+                  },
+                  "somePercent": 5.525139036090077,
+                  "fullPercent": 4.834288799438865,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 1671168,
+                      "rios": 102,
+                      "wbytes": 387858432,
+                      "wios": 36352
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 488473,
+                  "full": 394971
+                },
+                "cpuSomePercent": 4.668165550528808,
+                "cpuFullPercent": 3.7745996516857923,
+                "cpu": {
+                  "usage_usec": 6826483,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 4496,
+                "totalMs": 3022.604346,
+                "meanMs": 0.6722874435053381
+              },
+              "innodb_data_file": {
+                "count": 365,
+                "totalMs": 265.807711721,
+                "meanMs": 0.7282403060849314
+              },
+              "innodb_log_file": {
+                "count": 10645,
+                "totalMs": 2850.286457252,
+                "meanMs": 0.26775823929093473
+              },
+              "binlog": {
+                "count": 3917,
+                "totalMs": 2327.520387244,
+                "meanMs": 0.5942099533428645
+              }
+            }
+          },
+          {
+            "through": 50000,
+            "linuxIntervalMs": 9561.657324,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 129236,
+                    "full": 120880
+                  },
+                  "somePercent": 1.3516066893091263,
+                  "fullPercent": 1.2642159816435605,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 24576,
+                      "rios": 3,
+                      "wbytes": 158429184,
+                      "wios": 4777
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 311626,
+                  "full": 167011
+                },
+                "cpuSomePercent": 3.259121190400862,
+                "cpuFullPercent": 1.746674183572739,
+                "cpu": {
+                  "usage_usec": 3210981,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              },
+              "mysql": {
+                "io": {
+                  "stallUs": {
+                    "some": 539601,
+                    "full": 482266
+                  },
+                  "somePercent": 5.643383586290924,
+                  "fullPercent": 5.0437490453616265,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 2605056,
+                      "rios": 159,
+                      "wbytes": 376221696,
+                      "wios": 37387
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 394254,
+                  "full": 316964
+                },
+                "cpuSomePercent": 4.123281002869791,
+                "cpuFullPercent": 3.314948332277213,
+                "cpu": {
+                  "usage_usec": 6029849,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 3798,
+                "totalMs": 2337.414944,
+                "meanMs": 0.6154331079515535
+              },
+              "innodb_data_file": {
+                "count": 331,
+                "totalMs": 290.822776323,
+                "meanMs": 0.8786186595861029
+              },
+              "innodb_log_file": {
+                "count": 10623,
+                "totalMs": 1886.520840881,
+                "meanMs": 0.1775883310628824
+              },
+              "binlog": {
+                "count": 3965,
+                "totalMs": 2037.762604337,
+                "meanMs": 0.5139376051291299
+              }
+            }
+          },
+          {
+            "through": 60000,
+            "linuxIntervalMs": 13389.944631,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 518211,
+                    "full": 495685
+                  },
+                  "somePercent": 3.8701504321403495,
+                  "fullPercent": 3.7019197140845894,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 98304,
+                      "rios": 13,
+                      "wbytes": 166354944,
+                      "wios": 6353
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 554528,
+                  "full": 300101
+                },
+                "cpuSomePercent": 4.141376348309711,
+                "cpuFullPercent": 2.241241530642443,
+                "cpu": {
+                  "usage_usec": 4397529,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              },
+              "mysql": {
+                "io": {
+                  "stallUs": {
+                    "some": 1290014,
+                    "full": 1130687
+                  },
+                  "somePercent": 9.634199659148688,
+                  "fullPercent": 8.444299294429248,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 2473984,
+                      "rios": 151,
+                      "wbytes": 512315392,
+                      "wios": 40004
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 758973,
+                  "full": 563592
+                },
+                "cpuSomePercent": 5.668231056331991,
+                "cpuFullPercent": 4.209068935917693,
+                "cpu": {
+                  "usage_usec": 8289047,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 4249,
+                "totalMs": 5330.079196,
+                "meanMs": 1.254431441751
+              },
+              "innodb_data_file": {
+                "count": 507,
+                "totalMs": 548.864340182,
+                "meanMs": 1.0825726630808679
+              },
+              "innodb_log_file": {
+                "count": 9799,
+                "totalMs": 4177.389305946,
+                "meanMs": 0.4263077156797632
+              },
+              "binlog": {
+                "count": 3802,
+                "totalMs": 4501.059501768,
+                "meanMs": 1.183866255067859
+              }
+            }
+          },
+          {
+            "through": 70000,
+            "linuxIntervalMs": 17837.369578,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 1203812,
+                    "full": 1189303
+                  },
+                  "somePercent": 6.748820193111547,
+                  "fullPercent": 6.667479724515242,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 5169152,
+                      "rios": 190,
+                      "wbytes": 165355520,
+                      "wios": 5573
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 336754,
+                  "full": 183978
+                },
+                "cpuSomePercent": 1.8879128928031004,
+                "cpuFullPercent": 1.0314188938873148,
+                "cpu": {
+                  "usage_usec": 3591400,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              },
+              "mysql": {
+                "io": {
+                  "stallUs": {
+                    "some": 2435846,
+                    "full": 2296024
+                  },
+                  "somePercent": 13.655858782027417,
+                  "fullPercent": 12.87198759861901,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 1392640,
+                      "rios": 85,
+                      "wbytes": 645066752,
+                      "wios": 45490
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 427223,
+                  "full": 349564
+                },
+                "cpuSomePercent": 2.395100903929928,
+                "cpuFullPercent": 1.9597284143909885,
+                "cpu": {
+                  "usage_usec": 6848698,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 4063,
+                "totalMs": 9939.265299,
+                "meanMs": 2.446287299778489
+              },
+              "innodb_data_file": {
+                "count": 674,
+                "totalMs": 846.963457621,
+                "meanMs": 1.2566223406839763
+              },
+              "innodb_log_file": {
+                "count": 10224,
+                "totalMs": 6743.689061651,
+                "meanMs": 0.6595940005527191
+              },
+              "binlog": {
+                "count": 3840,
+                "totalMs": 7490.868826655,
+                "meanMs": 1.9507470902747395
+              }
+            }
+          },
+          {
+            "through": 80000,
+            "linuxIntervalMs": 21993.93776,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 1657939,
+                    "full": 1635631
+                  },
+                  "somePercent": 7.5381635525734065,
+                  "fullPercent": 7.436735603456577,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 1445888,
+                      "rios": 163,
+                      "wbytes": 193159168,
+                      "wios": 6934
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 433599,
+                  "full": 241393
+                },
+                "cpuSomePercent": 1.9714477904387777,
+                "cpuFullPercent": 1.0975433441437545,
+                "cpu": {
+                  "usage_usec": 4909253,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              },
+              "mysql": {
+                "io": {
+                  "stallUs": {
+                    "some": 3180707,
+                    "full": 2918572
+                  },
+                  "somePercent": 14.461744116529681,
+                  "fullPercent": 13.269892967088218,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 2523136,
+                      "rios": 154,
+                      "wbytes": 790102016,
+                      "wios": 47534
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 654920,
+                  "full": 517856
+                },
+                "cpuSomePercent": 2.9777296232559674,
+                "cpuFullPercent": 2.3545397174934988,
+                "cpu": {
+                  "usage_usec": 8605677,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 4607,
+                "totalMs": 13186.112138,
+                "meanMs": 2.8621906095072718
+              },
+              "innodb_data_file": {
+                "count": 869,
+                "totalMs": 1183.812028004,
+                "meanMs": 1.3622693072543153
+              },
+              "innodb_log_file": {
+                "count": 9659,
+                "totalMs": 9213.712468525,
+                "meanMs": 0.9538992099104462
+              },
+              "binlog": {
+                "count": 3599,
+                "totalMs": 8977.45214199,
+                "meanMs": 2.494429603220339
+              }
+            }
+          },
+          {
+            "through": 90000,
+            "linuxIntervalMs": 19934.156329,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 1439433,
+                    "full": 1417815
+                  },
+                  "somePercent": 7.220937652153996,
+                  "fullPercent": 7.112490624633948,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 61440,
+                      "rios": 11,
+                      "wbytes": 179527680,
+                      "wios": 6561
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 427237,
+                  "full": 239607
+                },
+                "cpuSomePercent": 2.143240942574831,
+                "cpuFullPercent": 1.2019921788785324,
+                "cpu": {
+                  "usage_usec": 4497908,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              },
+              "mysql": {
+                "io": {
+                  "stallUs": {
+                    "some": 3026601,
+                    "full": 2782689
+                  },
+                  "somePercent": 15.182990190545123,
+                  "fullPercent": 13.959401913346959,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 2392064,
+                      "rios": 146,
+                      "wbytes": 746921984,
+                      "wios": 46918
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 630952,
+                  "full": 494990
+                },
+                "cpuSomePercent": 3.1651803546965147,
+                "cpuFullPercent": 2.4831249029581137,
+                "cpu": {
+                  "usage_usec": 8521584,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 4205,
+                "totalMs": 11700.526993,
+                "meanMs": 2.7825272278240187
+              },
+              "innodb_data_file": {
+                "count": 781,
+                "totalMs": 1209.122956599,
+                "meanMs": 1.5481727997426376
+              },
+              "innodb_log_file": {
+                "count": 9439,
+                "totalMs": 8559.864363936,
+                "meanMs": 0.9068613586117173
+              },
+              "binlog": {
+                "count": 3653,
+                "totalMs": 8787.915602925,
+                "meanMs": 2.4056708466808105
+              }
+            }
+          },
+          {
+            "through": 100000,
+            "linuxIntervalMs": 18469.196452,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 1423332,
+                    "full": 1413902
+                  },
+                  "somePercent": 7.706518275979839,
+                  "fullPercent": 7.655460288565455,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 90112,
+                      "rios": 19,
+                      "wbytes": 180359168,
+                      "wios": 6783
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 231747,
+                  "full": 125811
+                },
+                "cpuSomePercent": 1.254775759206917,
+                "cpuFullPercent": 0.6811936855345763,
+                "cpu": {
+                  "usage_usec": 2888420,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              },
+              "mysql": {
+                "io": {
+                  "stallUs": {
+                    "some": 2833263,
+                    "full": 2701250
+                  },
+                  "somePercent": 15.340477899855737,
+                  "fullPercent": 14.62570397699942,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 1474560,
+                      "rios": 90,
+                      "wbytes": 792723456,
+                      "wios": 48679
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 308122,
+                  "full": 266196
+                },
+                "cpuSomePercent": 1.6683021418976458,
+                "cpuFullPercent": 1.4412971386807358,
+                "cpu": {
+                  "usage_usec": 5870236,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 4058,
+                "totalMs": 11005.829216,
+                "meanMs": 2.7121313987185807
+              },
+              "innodb_data_file": {
+                "count": 847,
+                "totalMs": 1083.679839934,
+                "meanMs": 1.2794331049988195
+              },
+              "innodb_log_file": {
+                "count": 9506,
+                "totalMs": 7887.106444105,
+                "meanMs": 0.8296977113512519
+              },
+              "binlog": {
+                "count": 3745,
+                "totalMs": 8137.252370002,
+                "meanMs": 2.1728310734317757
+              }
+            }
+          }
+        ],
+        "early": {
+          "linuxIntervalMs": 83204.817455,
+          "linux": {
+            "mock": {
+              "ioSomePercent": 2.868363963770203,
+              "cpuSomePercent": 4.242170234805186,
+              "cpuUsageCores": 0.38256429103056916,
+              "cpuThrottledPeriods": 0
+            },
+            "mysql": {
+              "ioSomePercent": 7.828132071226116,
+              "cpuSomePercent": 4.684348958650089,
+              "cpuUsageCores": 0.5809292836456473,
+              "cpuThrottledPeriods": 0
+            }
+          },
+          "fileSync": {
+            "h2Ledger": {
+              "count": 29024,
+              "totalMs": 30455.287388,
+              "meanMs": 1.0493139259922823
+            },
+            "innodb_data_file": {
+              "count": 2766,
+              "totalMs": 2645.482993626,
+              "meanMs": 0.9564291372472884
+            },
+            "innodb_log_file": {
+              "count": 71968,
+              "totalMs": 26844.620241631,
+              "meanMs": 0.37300772901332535
+            },
+            "binlog": {
+              "count": 27032,
+              "totalMs": 23812.42279199,
+              "meanMs": 0.8808975581529299
+            }
+          }
+        },
+        "late": {
+          "linuxIntervalMs": 60397.290541,
+          "linux": {
+            "mock": {
+              "ioSomePercent": 7.484945035624028,
+              "cpuSomePercent": 1.808993400553809,
+              "cpuUsageCores": 0.20357835409277653,
+              "cpuThrottledPeriods": 0
+            },
+            "mysql": {
+              "ioSomePercent": 14.968504247492548,
+              "cpuSomePercent": 2.6391813038664966,
+              "cpuUsageCores": 0.38077034241111224,
+              "cpuThrottledPeriods": 0
+            }
+          },
+          "fileSync": {
+            "h2Ledger": {
+              "count": 12870,
+              "totalMs": 35892.468347,
+              "meanMs": 2.7888475794094796
+            },
+            "innodb_data_file": {
+              "count": 2497,
+              "totalMs": 3476.614824537,
+              "meanMs": 1.39231670986664
+            },
+            "innodb_log_file": {
+              "count": 28604,
+              "totalMs": 25660.683276566,
+              "meanMs": 0.8971012192898196
+            },
+            "binlog": {
+              "count": 10997,
+              "totalMs": 25902.620114917,
+              "meanMs": 2.355426035729472
+            }
+          }
+        },
+        "all": {
+          "linuxIntervalMs": 143602.107996,
+          "linux": {
+            "mock": {
+              "ioSomePercent": 4.810041507324113,
+              "cpuSomePercent": 3.218805813163099,
+              "cpuUsageCores": 0.307284994738581,
+              "cpuThrottledPeriods": 0
+            },
+            "mysql": {
+              "ioSomePercent": 10.831285290347724,
+              "cpuSomePercent": 3.8241764530037172,
+              "cpuUsageCores": 0.49674488066698147,
+              "cpuThrottledPeriods": 0
+            }
+          },
+          "fileSync": {
+            "h2Ledger": {
+              "count": 41894,
+              "totalMs": 66347.755735,
+              "meanMs": 1.5837054407552393
+            },
+            "innodb_data_file": {
+              "count": 5263,
+              "totalMs": 6122.097818163,
+              "meanMs": 1.1632334824554436
+            },
+            "innodb_log_file": {
+              "count": 100572,
+              "totalMs": 52505.303518197,
+              "meanMs": 0.5220668130115439
+            },
+            "binlog": {
+              "count": 38029,
+              "totalMs": 49715.042906907,
+              "meanMs": 1.3072929318916353
+            }
+          }
+        }
+      }
+    },
+    "directOnly": {
+      "launch": {
+        "startedUtc": "2026-12-07T00:31:31.972776+00:00",
+        "runtime": {
+          "lib": {
+            "files": 121,
+            "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+          },
+          "classes": {
+            "files": 387,
+            "sha256": "e5bf76d7e52fd5dbb2224d1b37cc9c691c609b19ba384d4517c53de16a13ad91"
+          }
+        },
+        "sources": {
+          "DirectMockAcceptance.java": "8c97473bb8893a39d906376727ce94dd85b3042f51f6414ab2adc1c99a558bca",
+          "DirectMockReceiptTrial.java": "d51acd3a8fabd68428a4b437e8069406800c2944001d767e08e765097f67005c",
+          "DirectReceiptFeed.java": "df9a45b1708c44b10da25d16bb6f6aa4f995a7d5f2168cd14286e8b21f0d9222",
+          "CampaignFileIo.java": "a5f3094f86a5aa2c51ab9a4718141426c8841008191a68808bcf3cdfd96f3adc"
+        },
+        "imageId": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0",
+        "localUnixSocket": true,
+        "roles": [
+          "mock",
+          "0",
+          "1"
+        ],
+        "cpus": "0-3",
+        "network": "none + shared loopback",
+        "targets": 100000,
+        "warm": 2400,
+        "clientProcesses": 2,
+        "sendersPerClient": 2,
+        "mockRamMiB": 768,
+        "mockSwapMiB": 384,
+        "mockMaxHeapMiB": 128,
+        "receiptSyncBatchSize": 5,
+        "receiptSyncWaitMs": 1,
+        "resourceWaits": {
+          "jfrRepository": "/dev/shm",
+          "markEvery": 2000,
+          "linuxEvery": 10000,
+          "mysqlFileHistory": false
+        }
+      },
+      "finish": {
+        "finishedUtc": "2026-12-07T00:33:40.367748+00:00",
+        "states": {
+          "mock": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          },
+          "0": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          },
+          "1": {
+            "Status": "exited",
+            "ExitCode": 0,
+            "OOMKilled": false
+          }
+        }
+      },
+      "startedUtc": "2026-12-07T00:31:41.040094591Z",
+      "limits": {
+        "memoryBytes": 805306368,
+        "cpus": "0-3",
+        "heapBytes": 129761280,
+        "swapBytes": 402653184
+      },
+      "acceptanceMs": {
+        "p95": 109506.42012,
+        "p95AcceptedAtUtc": "2026-12-07T00:33:30.546514711Z",
+        "p95Target": 95000,
+        "last": 115580.688832,
+        "firstAcceptedAtUtc": "2026-12-07T00:31:41.061050133Z",
+        "first": 20.955542
+      },
+      "directPerSecond": 865.1964355858183,
+      "afterMeasurement": {
+        "requests": 102400,
+        "accepted": 102400,
+        "rateLimited": 0,
+        "serverErrors": 0,
+        "permanentFailures": 0,
+        "busy": 0,
+        "active": 0,
+        "maxActive": 4,
+        "idempotencyReplays": 0,
+        "storedAcceptances": 102400
+      },
+      "syncCounters": {
+        "sizeLimit": 5,
+        "waitMs": 1,
+        "after": {
+          "1": 6973,
+          "2": 27403,
+          "3": 6851,
+          "4": 5017,
+          "5": 0
+        },
+        "before": {
+          "1": 396,
+          "2": 540,
+          "3": 224,
+          "4": 63,
+          "5": 0
+        }
+      },
+      "receiptTraceSha256": "fafc1100e35be80939a73ca5eb666de991dad89d1bafbacf51e12b6c91b362c7",
+      "rawReportSha256": "88db0901a6c1c03225a5ca6c20f7cacc22ce943626481e8e29e91194a4caf867",
+      "httpAudit": {
+        "duplicates": 0,
+        "invalid": 0,
+        "uniqueCampaign": 100000,
+        "uniqueWarm": 2400,
+        "uniqueRealtime": 0
+      },
+      "reopenedStore": {
+        "duplicateAcceptances": 0,
+        "missing": 0,
+        "matchingKeyAndReceipt": 102400,
+        "httpResponses": 102400,
+        "rows": 102400
+      },
+      "resources": {
+        "fileIoSha256": "3b0b928019a1bd57cc6cff2696cbf3cd19c8f5023881ecbac712198d465aea6a",
+        "jfr": {
+          "limitBytes": 50331648,
+          "endUtc": "2026-12-07T00:33:36.646025923Z",
+          "beginUtc": "2026-12-07T00:31:41.015134216Z",
+          "bytes": 877658,
+          "lostBytes": 0,
+          "ledgerFiles": 1
+        },
+        "maxLinuxReadEndLagMs": 6.517416,
+        "windows": [
+          {
+            "through": 10000,
+            "linuxIntervalMs": 11115.276755,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 110464,
+                    "full": 77771
+                  },
+                  "somePercent": 0.9938034151989047,
+                  "fullPercent": 0.6996766856481208,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 0,
+                      "rios": 0,
+                      "wbytes": 124841984,
+                      "wios": 4714
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 696781,
+                  "full": 287914
+                },
+                "cpuSomePercent": 6.268678822473458,
+                "cpuFullPercent": 2.5902548928481446,
+                "cpu": {
+                  "usage_usec": 11000457,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 4701,
+                "totalMs": 3270.925886,
+                "meanMs": 0.6957936366730483
+              }
+            }
+          },
+          {
+            "through": 20000,
+            "linuxIntervalMs": 11456.988366,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 124065,
+                    "full": 112779
+                  },
+                  "somePercent": 1.0828761977988728,
+                  "fullPercent": 0.9843686350828926,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 0,
+                      "rios": 0,
+                      "wbytes": 150634496,
+                      "wios": 4733
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 244015,
+                  "full": 145790
+                },
+                "cpuSomePercent": 2.129835452431322,
+                "cpuFullPercent": 1.2724984554636494,
+                "cpu": {
+                  "usage_usec": 4548690,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 4717,
+                "totalMs": 3400.037926,
+                "meanMs": 0.7208051570913716
+              }
+            }
+          },
+          {
+            "through": 30000,
+            "linuxIntervalMs": 11272.934297,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 129120,
+                    "full": 123260
+                  },
+                  "somePercent": 1.145398319533912,
+                  "fullPercent": 1.0934154032353622,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 16384,
+                      "rios": 2,
+                      "wbytes": 153788416,
+                      "wios": 4383
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 156640,
+                  "full": 107380
+                },
+                "cpuSomePercent": 1.3895228684308547,
+                "cpuFullPercent": 0.9525470225491903,
+                "cpu": {
+                  "usage_usec": 3223873,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 4365,
+                "totalMs": 3792.387728,
+                "meanMs": 0.8688173489117984
+              }
+            }
+          },
+          {
+            "through": 40000,
+            "linuxIntervalMs": 13234.040659,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 148045,
+                    "full": 142790
+                  },
+                  "somePercent": 1.1186681665460947,
+                  "fullPercent": 1.078959961505737,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 1413120,
+                      "rios": 168,
+                      "wbytes": 172732416,
+                      "wios": 4819
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 203936,
+                  "full": 135488
+                },
+                "cpuSomePercent": 1.5409957189553471,
+                "cpuFullPercent": 1.0237840693640263,
+                "cpu": {
+                  "usage_usec": 4656623,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 4344,
+                "totalMs": 5047.807783,
+                "meanMs": 1.162018366252302
+              }
+            }
+          },
+          {
+            "through": 50000,
+            "linuxIntervalMs": 10673.25313,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 224240,
+                    "full": 220648
+                  },
+                  "somePercent": 2.1009527017560767,
+                  "fullPercent": 2.0672984825948753,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 65536,
+                      "rios": 8,
+                      "wbytes": 182947840,
+                      "wios": 6658
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 148669,
+                  "full": 100686
+                },
+                "cpuSomePercent": 1.3929117785291392,
+                "cpuFullPercent": 0.9433487501293808,
+                "cpu": {
+                  "usage_usec": 3452728,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 4639,
+                "totalMs": 3090.438502,
+                "meanMs": 0.6661863552489761
+              }
+            }
+          },
+          {
+            "through": 60000,
+            "linuxIntervalMs": 11168.858714,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 300995,
+                    "full": 299119
+                  },
+                  "somePercent": 2.694948586131788,
+                  "fullPercent": 2.6781518833706683,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 585728,
+                      "rios": 59,
+                      "wbytes": 174977024,
+                      "wios": 6775
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 131387,
+                  "full": 95469
+                },
+                "cpuSomePercent": 1.17636907551985,
+                "cpuFullPercent": 0.8547784732949573,
+                "cpu": {
+                  "usage_usec": 2928200,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 4428,
+                "totalMs": 3533.306254,
+                "meanMs": 0.7979463084914182
+              }
+            }
+          },
+          {
+            "through": 70000,
+            "linuxIntervalMs": 11318.548866,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 250203,
+                    "full": 247051
+                  },
+                  "somePercent": 2.210557227451564,
+                  "fullPercent": 2.182709134579267,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 9650176,
+                      "rios": 100,
+                      "wbytes": 168488960,
+                      "wios": 6143
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 171479,
+                  "full": 118891
+                },
+                "cpuSomePercent": 1.5150263698123791,
+                "cpuFullPercent": 1.050408505609221,
+                "cpu": {
+                  "usage_usec": 3580927,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 4245,
+                "totalMs": 3382.580433,
+                "meanMs": 0.796838735689046
+              }
+            }
+          },
+          {
+            "through": 80000,
+            "linuxIntervalMs": 11569.570547,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 345465,
+                    "full": 340391
+                  },
+                  "somePercent": 2.9859794587585573,
+                  "fullPercent": 2.9421230340158453,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 1495040,
+                      "rios": 209,
+                      "wbytes": 187822080,
+                      "wios": 6796
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 155147,
+                  "full": 106410
+                },
+                "cpuSomePercent": 1.3409918662904023,
+                "cpuFullPercent": 0.9197402752999524,
+                "cpu": {
+                  "usage_usec": 3921162,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 4699,
+                "totalMs": 3534.090916,
+                "meanMs": 0.7520942575015961
+              }
+            }
+          },
+          {
+            "through": 90000,
+            "linuxIntervalMs": 11860.348158,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 387509,
+                    "full": 383525
+                  },
+                  "somePercent": 3.2672649642128655,
+                  "fullPercent": 3.233674044731192,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 1015808,
+                      "rios": 139,
+                      "wbytes": 180502528,
+                      "wios": 6765
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 182301,
+                  "full": 131740
+                },
+                "cpuSomePercent": 1.5370628043244663,
+                "cpuFullPercent": 1.1107599730210214,
+                "cpu": {
+                  "usage_usec": 4083392,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 4193,
+                "totalMs": 3557.749655,
+                "meanMs": 0.8484974135463869
+              }
+            }
+          },
+          {
+            "through": 100000,
+            "linuxIntervalMs": 11915.788131,
+            "linux": {
+              "mock": {
+                "io": {
+                  "stallUs": {
+                    "some": 310965,
+                    "full": 304777
+                  },
+                  "somePercent": 2.6096888983028865,
+                  "fullPercent": 2.557757797044873,
+                  "devices": {
+                    "254:0": {
+                      "dbytes": 0,
+                      "dios": 0,
+                      "rbytes": 888832,
+                      "rios": 111,
+                      "wbytes": 199761920,
+                      "wios": 7371
+                    }
+                  }
+                },
+                "cpuStallUs": {
+                  "some": 182562,
+                  "full": 125933
+                },
+                "cpuSomePercent": 1.532101762744912,
+                "cpuFullPercent": 1.0568583346356581,
+                "cpu": {
+                  "usage_usec": 4360284,
+                  "nr_throttled": 0,
+                  "throttled_usec": 0
+                }
+              }
+            },
+            "fileSync": {
+              "h2Ledger": {
+                "count": 4690,
+                "totalMs": 3440.481188,
+                "meanMs": 0.7335780784648188
+              }
+            }
+          }
+        ],
+        "early": {
+          "linuxIntervalMs": 80239.90078699999,
+          "linux": {
+            "mock": {
+              "ioSomePercent": 1.6041046753244912,
+              "cpuSomePercent": 2.184582711104244,
+              "cpuUsageCores": 0.4161458036773882,
+              "cpuThrottledPeriods": 0
+            }
+          },
+          "fileSync": {
+            "h2Ledger": {
+              "count": 31439,
+              "totalMs": 25517.484512,
+              "meanMs": 0.811650641305385
+            }
+          }
+        },
+        "late": {
+          "linuxIntervalMs": 35345.706836,
+          "linux": {
+            "mock": {
+              "ioSomePercent": 2.953510039688148,
+              "cpuSomePercent": 1.4712112065343224,
+              "cpuUsageCores": 0.34982573859313165,
+              "cpuThrottledPeriods": 0
+            }
+          },
+          "fileSync": {
+            "h2Ledger": {
+              "count": 13582,
+              "totalMs": 10532.321759,
+              "meanMs": 0.7754617699160654
+            }
+          }
+        },
+        "all": {
+          "linuxIntervalMs": 115585.607623,
+          "linux": {
+            "mock": {
+              "ioSomePercent": 2.016748493119612,
+              "cpuSomePercent": 1.9664360007635757,
+              "cpuUsageCores": 0.39586534120442773,
+              "cpuThrottledPeriods": 0
+            }
+          },
+          "fileSync": {
+            "h2Ledger": {
+              "count": 45021,
+              "totalMs": 36049.806271,
+              "meanMs": 0.8007331305612937
+            }
+          }
+        }
+      }
+    }
+  },
+  "comparison": {
+    "windows": [
+      {
+        "through": 10000,
+        "receipts": 10000,
+        "intervalMs": {
+          "directOnly": 11115.321589,
+          "withMysql": 11206.76738,
+          "delta": 91.4457910000001,
+          "deltaPercent": 0.8227003624483364
+        },
+        "cumulativeMs": {
+          "directOnly": 11115.321589,
+          "withMysql": 11206.76738,
+          "delta": 91.4457910000001,
+          "deltaPercent": 0.8227003624483364
+        },
+        "checkpointMeanMs": {
+          "directOnly": 0.7098959529787234,
+          "withMysql": 0.8052131782859681,
+          "delta": 0.09531722530724462,
+          "deltaPercent": 13.426928961532125
+        },
+        "checkpointP95Ms": {
+          "directOnly": 1.72375,
+          "withMysql": 1.818583,
+          "delta": 0.09483300000000017,
+          "deltaPercent": 5.501551849166075
+        },
+        "meanWriteMsPerReceipt": {
+          "directOnly": 0.9697435688,
+          "withMysql": 1.0996417803,
+          "delta": 0.12989821150000003,
+          "deltaPercent": 13.395109354604063
+        },
+        "checkpoints": {
+          "directOnly": 4700,
+          "withMysql": 4504
+        },
+        "meanGroupSize": {
+          "directOnly": 2.1274468085106384,
+          "withMysql": 2.2200266429840143
+        },
+        "mysqlCommits": {
+          "claim": {
+            "count": 2001,
+            "sumMs": 3120.349272,
+            "meanMs": 1.5593949385307346,
+            "p95Ms": 3.1085,
+            "p99Ms": 4.984583,
+            "maxMs": 11.598542
+          },
+          "result": {
+            "count": 1997,
+            "sumMs": 3176.735195,
+            "meanMs": 1.5907537280921382,
+            "p95Ms": 3.589042,
+            "p99Ms": 6.284833,
+            "maxMs": 11.392833
+          }
+        },
+        "previousPairMs": {
+          "directOnly": 9304.063962,
+          "withMysql": 10794.110616,
+          "delta": 1490.0466539999998,
+          "deltaPercent": 16.01500871109338
+        }
+      },
+      {
+        "through": 20000,
+        "receipts": 10000,
+        "intervalMs": {
+          "directOnly": 11456.648491,
+          "withMysql": 10427.927283,
+          "delta": -1028.721207999999,
+          "deltaPercent": -8.979250858644495
+        },
+        "cumulativeMs": {
+          "directOnly": 22571.97008,
+          "withMysql": 21634.694663,
+          "delta": -937.2754170000007,
+          "deltaPercent": -4.15238640525436
+        },
+        "checkpointMeanMs": {
+          "directOnly": 0.7184560771676913,
+          "withMysql": 0.8359895480020758,
+          "delta": 0.11753347083438448,
+          "deltaPercent": 16.35917275524019
+        },
+        "checkpointP95Ms": {
+          "directOnly": 1.620458,
+          "withMysql": 2.294292,
+          "delta": 0.673834,
+          "deltaPercent": 41.58293519486467
+        },
+        "meanWriteMsPerReceipt": {
+          "directOnly": 1.0378362904,
+          "withMysql": 1.0882432771,
+          "delta": 0.05040698669999988,
+          "deltaPercent": 4.85693043944071
+        },
+        "checkpoints": {
+          "directOnly": 4717,
+          "withMysql": 3854
+        },
+        "meanGroupSize": {
+          "directOnly": 2.1199915200339197,
+          "withMysql": 2.5947067981318113
+        },
+        "mysqlCommits": {
+          "claim": {
+            "count": 2001,
+            "sumMs": 3522.357018,
+            "meanMs": 1.76029835982009,
+            "p95Ms": 3.62725,
+            "p99Ms": 9.829166,
+            "maxMs": 94.4035
+          },
+          "result": {
+            "count": 2002,
+            "sumMs": 3510.62862,
+            "meanMs": 1.7535607492507492,
+            "p95Ms": 3.951209,
+            "p99Ms": 14.962834,
+            "maxMs": 67.325084
+          }
+        },
+        "previousPairMs": {
+          "directOnly": 9617.964963,
+          "withMysql": 10295.675921,
+          "delta": 677.7109579999997,
+          "deltaPercent": 7.04630304442917
+        }
+      },
+      {
+        "through": 30000,
+        "receipts": 10000,
+        "intervalMs": {
+          "directOnly": 11273.542672,
+          "withMysql": 10317.045046,
+          "delta": -956.4976260000003,
+          "deltaPercent": -8.484445873218228
+        },
+        "cumulativeMs": {
+          "directOnly": 33845.512752,
+          "withMysql": 31951.739709,
+          "delta": -1893.773043000001,
+          "deltaPercent": -5.595344519896795
+        },
+        "checkpointMeanMs": {
+          "directOnly": 0.8841840329821347,
+          "withMysql": 0.7716021707317073,
+          "delta": -0.11258186225042732,
+          "deltaPercent": -12.732854027087148
+        },
+        "checkpointP95Ms": {
+          "directOnly": 2.093125,
+          "withMysql": 1.693459,
+          "delta": -0.3996660000000001,
+          "deltaPercent": -19.094225141833387
+        },
+        "meanWriteMsPerReceipt": {
+          "directOnly": 1.1475197889,
+          "withMysql": 1.0618782713000001,
+          "delta": -0.08564151759999983,
+          "deltaPercent": -7.463184376288179
+        },
+        "checkpoints": {
+          "directOnly": 4366,
+          "withMysql": 4059
+        },
+        "meanGroupSize": {
+          "directOnly": 2.2906550618415027,
+          "withMysql": 2.4634146341463414
+        },
+        "mysqlCommits": {
+          "claim": {
+            "count": 1999,
+            "sumMs": 3093.325731,
+            "meanMs": 1.547436583791896,
+            "p95Ms": 3.291292,
+            "p99Ms": 11.888458,
+            "maxMs": 55.81575
+          },
+          "result": {
+            "count": 1998,
+            "sumMs": 2995.047332,
+            "meanMs": 1.4990226886886888,
+            "p95Ms": 3.248625,
+            "p99Ms": 12.803584,
+            "maxMs": 36.805417
+          }
+        },
+        "previousPairMs": {
+          "directOnly": 10295.297324,
+          "withMysql": 9926.059505,
+          "delta": -369.23781899999994,
+          "deltaPercent": -3.5864706708299443
+        }
+      },
+      {
+        "through": 40000,
+        "receipts": 10000,
+        "intervalMs": {
+          "directOnly": 13234.047284,
+          "withMysql": 10464.252505,
+          "delta": -2769.794779,
+          "deltaPercent": -20.929309980240806
+        },
+        "cumulativeMs": {
+          "directOnly": 47079.560036,
+          "withMysql": 42415.992214,
+          "delta": -4663.5678220000045,
+          "deltaPercent": -9.90571666012585
+        },
+        "checkpointMeanMs": {
+          "directOnly": 1.16849166160221,
+          "withMysql": 0.6785670680453636,
+          "delta": -0.4899245935568465,
+          "deltaPercent": -41.92794948019335
+        },
+        "checkpointP95Ms": {
+          "directOnly": 3.382167,
+          "withMysql": 1.49675,
+          "delta": -1.885417,
+          "deltaPercent": -55.74582804456433
+        },
+        "meanWriteMsPerReceipt": {
+          "directOnly": 1.549087796,
+          "withMysql": 1.0319195399,
+          "delta": -0.5171682561,
+          "deltaPercent": -33.38534184023744
+        },
+        "checkpoints": {
+          "directOnly": 4344,
+          "withMysql": 4497
+        },
+        "meanGroupSize": {
+          "directOnly": 2.3020257826887662,
+          "withMysql": 2.2241494329553033
+        },
+        "mysqlCommits": {
+          "claim": {
+            "count": 2001,
+            "sumMs": 2495.711244,
+            "meanMs": 1.2472320059970015,
+            "p95Ms": 3.068625,
+            "p99Ms": 6.626709,
+            "maxMs": 36.223
+          },
+          "result": {
+            "count": 2001,
+            "sumMs": 2817.733048,
+            "meanMs": 1.4081624427786108,
+            "p95Ms": 3.358292,
+            "p99Ms": 9.338875,
+            "maxMs": 80.016584
+          }
+        },
+        "previousPairMs": {
+          "directOnly": 10622.355589,
+          "withMysql": 13900.035367,
+          "delta": 3277.6797779999997,
+          "deltaPercent": 30.856430577359006
+        }
+      },
+      {
+        "through": 50000,
+        "receipts": 10000,
+        "intervalMs": {
+          "directOnly": 10673.152797,
+          "withMysql": 9561.530199,
+          "delta": -1111.622598,
+          "deltaPercent": -10.415128679807284
+        },
+        "cumulativeMs": {
+          "directOnly": 57752.712833,
+          "withMysql": 51977.522413,
+          "delta": -5775.190419999999,
+          "deltaPercent": -9.999859983547033
+        },
+        "checkpointMeanMs": {
+          "directOnly": 0.6713355764173313,
+          "withMysql": 0.6199752520410852,
+          "delta": -0.05136032437624616,
+          "deltaPercent": -7.650469628071422
+        },
+        "checkpointP95Ms": {
+          "directOnly": 1.788875,
+          "withMysql": 1.062125,
+          "delta": -0.72675,
+          "deltaPercent": -40.62609181748306
+        },
+        "meanWriteMsPerReceipt": {
+          "directOnly": 0.9702630085,
+          "withMysql": 0.9504414212,
+          "delta": -0.019821587300000054,
+          "deltaPercent": -2.0429086882992387
+        },
+        "checkpoints": {
+          "directOnly": 4639,
+          "withMysql": 3797
+        },
+        "meanGroupSize": {
+          "directOnly": 2.155636990730761,
+          "withMysql": 2.6336581511719777
+        },
+        "mysqlCommits": {
+          "claim": {
+            "count": 1998,
+            "sumMs": 1876.22931,
+            "meanMs": 0.9390537087087086,
+            "p95Ms": 1.731167,
+            "p99Ms": 4.534583,
+            "maxMs": 22.736791
+          },
+          "result": {
+            "count": 2000,
+            "sumMs": 1963.374763,
+            "meanMs": 0.9816873815,
+            "p95Ms": 1.642542,
+            "p99Ms": 6.1035,
+            "maxMs": 33.22725
+          }
+        },
+        "previousPairMs": {
+          "directOnly": 9941.998421,
+          "withMysql": 19698.139801,
+          "delta": 9756.141380000001,
+          "deltaPercent": 98.1305866976661
+        }
+      },
+      {
+        "through": 60000,
+        "receipts": 10000,
+        "intervalMs": {
+          "directOnly": 11168.938713,
+          "withMysql": 13389.979839,
+          "delta": 2221.041126,
+          "deltaPercent": 19.88587441539844
+        },
+        "cumulativeMs": {
+          "directOnly": 68921.651546,
+          "withMysql": 65367.502252,
+          "delta": -3554.1492939999953,
+          "deltaPercent": -5.156796470014758
+        },
+        "checkpointMeanMs": {
+          "directOnly": 0.8007351093291167,
+          "withMysql": 1.2626174437382298,
+          "delta": 0.4618823344091131,
+          "deltaPercent": 57.68228831580695
+        },
+        "checkpointP95Ms": {
+          "directOnly": 2.150166,
+          "withMysql": 4.280833,
+          "delta": 2.1306670000000003,
+          "deltaPercent": 99.09313978548636
+        },
+        "meanWriteMsPerReceipt": {
+          "directOnly": 1.1041307174,
+          "withMysql": 1.6433346518999998,
+          "delta": 0.5392039344999999,
+          "deltaPercent": 48.83515384570713
+        },
+        "checkpoints": {
+          "directOnly": 4427,
+          "withMysql": 4248
+        },
+        "meanGroupSize": {
+          "directOnly": 2.258188389428507,
+          "withMysql": 2.3538135593220337
+        },
+        "mysqlCommits": {
+          "claim": {
+            "count": 2000,
+            "sumMs": 5038.78414,
+            "meanMs": 2.51939207,
+            "p95Ms": 8.489708,
+            "p99Ms": 14.661583,
+            "maxMs": 139.694875
+          },
+          "result": {
+            "count": 1998,
+            "sumMs": 4787.992547,
+            "meanMs": 2.396392666166166,
+            "p95Ms": 7.948708,
+            "p99Ms": 14.304792,
+            "maxMs": 136.88375
+          }
+        },
+        "previousPairMs": {
+          "directOnly": 10205.343657,
+          "withMysql": 16661.246869,
+          "delta": 6455.903211999999,
+          "deltaPercent": 63.260027579490654
+        }
+      },
+      {
+        "through": 70000,
+        "receipts": 10000,
+        "intervalMs": {
+          "directOnly": 11318.52745,
+          "withMysql": 17837.43437,
+          "delta": 6518.906919999999,
+          "deltaPercent": 57.59500914582312
+        },
+        "cumulativeMs": {
+          "directOnly": 80240.178996,
+          "withMysql": 83204.936622,
+          "delta": 2964.7576259999914,
+          "deltaPercent": 3.6948542028399256
+        },
+        "checkpointMeanMs": {
+          "directOnly": 0.8008074988224211,
+          "withMysql": 2.4523468526807677,
+          "delta": 1.6515393538583467,
+          "deltaPercent": 206.2342518379158
+        },
+        "checkpointP95Ms": {
+          "directOnly": 1.994542,
+          "withMysql": 5.878208,
+          "delta": 3.883666,
+          "deltaPercent": 194.71467635176393
+        },
+        "meanWriteMsPerReceipt": {
+          "directOnly": 1.1625606988,
+          "withMysql": 2.8965388667,
+          "delta": 1.7339781679,
+          "deltaPercent": 149.15162448634462
+        },
+        "checkpoints": {
+          "directOnly": 4246,
+          "withMysql": 4066
+        },
+        "meanGroupSize": {
+          "directOnly": 2.355864342910975,
+          "withMysql": 2.459419576979833
+        },
+        "mysqlCommits": {
+          "claim": {
+            "count": 2001,
+            "sumMs": 7904.522833,
+            "meanMs": 3.9502862733633184,
+            "p95Ms": 9.481583,
+            "p99Ms": 15.136833,
+            "maxMs": 68.531875
+          },
+          "result": {
+            "count": 2001,
+            "sumMs": 8924.352372,
+            "meanMs": 4.459946212893553,
+            "p95Ms": 10.2155,
+            "p99Ms": 16.612875,
+            "maxMs": 166.531083
+          }
+        },
+        "previousPairMs": {
+          "directOnly": 10177.781963,
+          "withMysql": 16303.614133,
+          "delta": 6125.83217,
+          "deltaPercent": 60.18828259703013
+        }
+      },
+      {
+        "through": 80000,
+        "receipts": 10000,
+        "intervalMs": {
+          "directOnly": 11569.33138,
+          "withMysql": 21993.75376,
+          "delta": 10424.42238,
+          "deltaPercent": 90.10393114005521
+        },
+        "cumulativeMs": {
+          "directOnly": 91809.510376,
+          "withMysql": 105198.690382,
+          "delta": 13389.180005999995,
+          "deltaPercent": 14.583652555345793
+        },
+        "checkpointMeanMs": {
+          "directOnly": 0.755389250266014,
+          "withMysql": 2.8704738446180555,
+          "delta": 2.1150845943520418,
+          "deltaPercent": 279.99929752868525
+        },
+        "checkpointP95Ms": {
+          "directOnly": 2.314625,
+          "withMysql": 6.900417,
+          "delta": 4.585792,
+          "deltaPercent": 198.12246044175623
+        },
+        "meanWriteMsPerReceipt": {
+          "directOnly": 1.1216599019,
+          "withMysql": 3.5314864255000002,
+          "delta": 2.4098265236000005,
+          "deltaPercent": 214.8446707881731
+        },
+        "checkpoints": {
+          "directOnly": 4699,
+          "withMysql": 4608
+        },
+        "meanGroupSize": {
+          "directOnly": 2.1281123643328366,
+          "withMysql": 2.1703559027777777
+        },
+        "mysqlCommits": {
+          "claim": {
+            "count": 2000,
+            "sumMs": 11175.878868,
+            "meanMs": 5.587939434,
+            "p95Ms": 12.947875,
+            "p99Ms": 20.242458,
+            "maxMs": 65.595625
+          },
+          "result": {
+            "count": 2000,
+            "sumMs": 11473.545739,
+            "meanMs": 5.736772869499999,
+            "p95Ms": 13.817875,
+            "p99Ms": 20.74675,
+            "maxMs": 35.054625
+          }
+        },
+        "previousPairMs": {
+          "directOnly": 10420.208005,
+          "withMysql": 17078.911202,
+          "delta": 6658.703196999999,
+          "deltaPercent": 63.9018260845168
+        }
+      },
+      {
+        "through": 90000,
+        "receipts": 10000,
+        "intervalMs": {
+          "directOnly": 11860.644367,
+          "withMysql": 19918.398204,
+          "delta": 8057.753837,
+          "deltaPercent": 67.93689775758875
+        },
+        "cumulativeMs": {
+          "directOnly": 103670.154743,
+          "withMysql": 125117.088586,
+          "delta": 21446.93384299999,
+          "deltaPercent": 20.68766454161015
+        },
+        "checkpointMeanMs": {
+          "directOnly": 0.8535788728530534,
+          "withMysql": 2.791566742027606,
+          "delta": 1.9379878691745525,
+          "deltaPercent": 227.0426238054493
+        },
+        "checkpointP95Ms": {
+          "directOnly": 2.870583,
+          "withMysql": 6.79275,
+          "delta": 3.922167,
+          "deltaPercent": 136.63311599072384
+        },
+        "meanWriteMsPerReceipt": {
+          "directOnly": 1.2759635854,
+          "withMysql": 3.2486299728000003,
+          "delta": 1.9726663874000003,
+          "deltaPercent": 154.60209131137486
+        },
+        "checkpoints": {
+          "directOnly": 4192,
+          "withMysql": 4202
+        },
+        "meanGroupSize": {
+          "directOnly": 2.3852576335877864,
+          "withMysql": 2.3795811518324608
+        },
+        "mysqlCommits": {
+          "claim": {
+            "count": 1999,
+            "sumMs": 10739.398507,
+            "meanMs": 5.372385446223111,
+            "p95Ms": 13.208,
+            "p99Ms": 22.204875,
+            "maxMs": 83.512625
+          },
+          "result": {
+            "count": 2001,
+            "sumMs": 10460.086466,
+            "meanMs": 5.22742951824088,
+            "p95Ms": 12.924042,
+            "p99Ms": 21.282958,
+            "maxMs": 81.320459
+          }
+        },
+        "previousPairMs": {
+          "directOnly": 11320.361491,
+          "withMysql": 17850.818952,
+          "delta": 6530.457461000002,
+          "deltaPercent": 57.68771135260915
+        }
+      },
+      {
+        "through": 100000,
+        "receipts": 10000,
+        "intervalMs": {
+          "directOnly": 11910.534089,
+          "withMysql": 18484.053911,
+          "delta": 6573.519821999998,
+          "deltaPercent": 55.190806498517865
+        },
+        "cumulativeMs": {
+          "directOnly": 115580.688832,
+          "withMysql": 143601.142497,
+          "delta": 28020.453664999994,
+          "deltaPercent": 24.24319663445558
+        },
+        "checkpointMeanMs": {
+          "directOnly": 0.7392606706459177,
+          "withMysql": 2.7169130344912538,
+          "delta": 1.977652363845336,
+          "deltaPercent": 267.5175945877646
+        },
+        "checkpointP95Ms": {
+          "directOnly": 1.912125,
+          "withMysql": 6.313583,
+          "delta": 4.401458,
+          "deltaPercent": 230.18672942407008
+        },
+        "meanWriteMsPerReceipt": {
+          "directOnly": 1.1666387645,
+          "withMysql": 3.2132513024,
+          "delta": 2.0466125378999998,
+          "deltaPercent": 175.4281273841557
+        },
+        "checkpoints": {
+          "directOnly": 4691,
+          "withMysql": 4059
+        },
+        "meanGroupSize": {
+          "directOnly": 2.131954807077382,
+          "withMysql": 2.463907366346391
+        },
+        "mysqlCommits": {
+          "claim": {
+            "count": 2000,
+            "sumMs": 9568.441127,
+            "meanMs": 4.7842205635,
+            "p95Ms": 11.376708,
+            "p99Ms": 16.785959,
+            "maxMs": 37.974292
+          },
+          "result": {
+            "count": 2001,
+            "sumMs": 9875.935017,
+            "meanMs": 4.93549975862069,
+            "p95Ms": 11.450959,
+            "p99Ms": 18.211375,
+            "maxMs": 40.923875
+          }
+        },
+        "previousPairMs": {
+          "directOnly": 10879.998172,
+          "withMysql": 18779.977301,
+          "delta": 7899.979128999999,
+          "deltaPercent": 72.61011448816997
+        }
+      }
+    ],
+    "early": {
+      "through": 70000,
+      "receipts": 70000,
+      "intervalMs": {
+        "directOnly": 80240.178996,
+        "withMysql": 83204.936622,
+        "delta": 2964.7576259999914,
+        "deltaPercent": 3.6948542028399256
+      },
+      "cumulativeMs": {
+        "directOnly": 80240.178996,
+        "withMysql": 83204.936622,
+        "delta": 2964.7576259999914,
+        "deltaPercent": 3.6948542028399256
+      },
+      "checkpointMeanMs": {
+        "directOnly": 0.8181288294475014,
+        "withMysql": 1.0584296442721792,
+        "delta": 0.2403008148246778,
+        "deltaPercent": 29.37200183826276
+      },
+      "checkpointP95Ms": {
+        "directOnly": 2.081125,
+        "withMysql": 3.722375,
+        "delta": 1.6412499999999999,
+        "deltaPercent": 78.86359541113579
+      },
+      "meanWriteMsPerReceipt": {
+        "directOnly": 1.1344488384,
+        "withMysql": 1.3959996869142857,
+        "delta": 0.26155084851428567,
+        "deltaPercent": 23.055323401200777
+      },
+      "checkpoints": {
+        "directOnly": 31439,
+        "withMysql": 29025
+      },
+      "meanGroupSize": {
+        "directOnly": 2.2265339228346956,
+        "withMysql": 2.4116795865633076
+      },
+      "previousPairMs": {
+        "directOnly": 70164.805879,
+        "withMysql": 97578.882212,
+        "delta": 27414.07633299999,
+        "deltaPercent": 39.07097866168956
+      }
+    },
+    "late": {
+      "through": 100000,
+      "receipts": 30000,
+      "intervalMs": {
+        "directOnly": 35340.509836,
+        "withMysql": 60396.205875,
+        "delta": 25055.696039000002,
+        "deltaPercent": 70.89794729977761
+      },
+      "cumulativeMs": {
+        "directOnly": 115580.688832,
+        "withMysql": 143601.142497,
+        "delta": 28020.453664999994,
+        "deltaPercent": 24.24319663445558
+      },
+      "checkpointMeanMs": {
+        "directOnly": 0.7801243210131056,
+        "withMysql": 2.79627453049965,
+        "delta": 2.016150209486544,
+        "deltaPercent": 258.4396044553871
+      },
+      "checkpointP95Ms": {
+        "directOnly": 2.275916,
+        "withMysql": 6.710542,
+        "delta": 4.434626,
+        "deltaPercent": 194.85016142950795
+      },
+      "meanWriteMsPerReceipt": {
+        "directOnly": 1.1880874172666664,
+        "withMysql": 3.3311225669,
+        "delta": 2.1430351496333335,
+        "deltaPercent": 180.37689133714045
+      },
+      "checkpoints": {
+        "directOnly": 13582,
+        "withMysql": 12869
+      },
+      "meanGroupSize": {
+        "directOnly": 2.2088057723457517,
+        "withMysql": 2.331261170254099
+      },
+      "previousPairMs": {
+        "directOnly": 32620.567668,
+        "withMysql": 53709.707455,
+        "delta": 21089.139787000004,
+        "deltaPercent": 64.64982461874185
+      }
+    },
+    "all": {
+      "through": 100000,
+      "receipts": 100000,
+      "intervalMs": {
+        "directOnly": 115580.688832,
+        "withMysql": 143601.142497,
+        "delta": 28020.453664999994,
+        "deltaPercent": 24.24319663445558
+      },
+      "cumulativeMs": {
+        "directOnly": 115580.688832,
+        "withMysql": 143601.142497,
+        "delta": 28020.453664999994,
+        "deltaPercent": 24.24319663445558
+      },
+      "checkpointMeanMs": {
+        "directOnly": 0.8066635747095801,
+        "withMysql": 1.5922608812240417,
+        "delta": 0.7855973065144617,
+        "deltaPercent": 97.38846913935555
+      },
+      "checkpointP95Ms": {
+        "directOnly": 2.132459,
+        "withMysql": 5.425208,
+        "delta": 3.2927489999999997,
+        "deltaPercent": 154.41089371472088
+      },
+      "meanWriteMsPerReceipt": {
+        "directOnly": 1.15054041206,
+        "withMysql": 1.97653655091,
+        "delta": 0.8259961388499999,
+        "deltaPercent": 71.79201444746164
+      },
+      "checkpoints": {
+        "directOnly": 45021,
+        "withMysql": 41894
+      },
+      "meanGroupSize": {
+        "directOnly": 2.221185668910064,
+        "withMysql": 2.3869766553683105
+      },
+      "previousPairMs": {
+        "directOnly": 102785.373547,
+        "withMysql": 151288.589667,
+        "delta": 48503.21612,
+        "deltaPercent": 47.18883090678388
+      }
+    },
+    "db": {
+      "mysql": {
+        "version": "8.4.8",
+        "flushAtCommit": 1,
+        "syncBinlog": 1,
+        "logBin": 1,
+        "bufferPoolBytes": 536870912
+      },
+      "matchedWarm": 2400,
+      "matchedCampaign": 100000,
+      "totalAttempts": 102400,
+      "sessionComCommitDeltas": [
+        10000,
+        10000,
+        10000,
+        10000
+      ],
+      "batchSize": 5,
+      "sameWindowClockReversals": [
+        {
+          "lane": 0,
+          "commit": 6859,
+          "phase": "claim",
+          "bucket": 7,
+          "reversalMs": 3.924181,
+          "afterLowerBoundMs": 14748.930993,
+          "beforeUpperBoundMs": 3084.579196
+        }
+      ],
+      "claimCommitsThroughLastAcceptance": 20000,
+      "resultCommitsThroughLastAcceptance": 19999,
+      "commitsAfterLastAcceptance": {
+        "claim": {
+          "count": 0,
+          "sumMs": 0,
+          "meanMs": null,
+          "p95Ms": null,
+          "p99Ms": null,
+          "maxMs": null
+        },
+        "result": {
+          "count": 1,
+          "sumMs": 5.810166,
+          "meanMs": 5.810166,
+          "p95Ms": 5.810166,
+          "p99Ms": 5.810166,
+          "maxMs": 5.810166
+        }
+      },
+      "lastResultMinusLastAcceptanceMs": 10.041916,
+      "traceSha256": "1b4265ddd764eb072927d85ab470ba537ad9d726328af9670e2abb0548d96968",
+      "rawReportSha256": "d092706b941fa96696c9f8fb6875dbc9c788707b9ca91bf013cb9d6f72f45a70"
+    }
+  },
+  "separateTimeoutRehearsal": {
+    "checkpoint": {
+      "cutoffUtc": "2026-12-07T00:34:15.013366052Z",
+      "targets": 100000,
+      "uniqueCampaignAccepted": 4,
+      "lastAcceptedAtUtc": "2026-12-07T00:34:14.905069885Z"
+    },
+    "sha256": "e5d70b1f6636ca3e903366bdfab26765e62b62c8efe1926887538ed91b3bec93"
+  }
+}

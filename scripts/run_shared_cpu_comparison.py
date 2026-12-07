@@ -79,6 +79,27 @@ def write_json(path, value):
 def utc():
     return datetime.now(timezone.utc).isoformat()
 
+def mysql_flags(file_io):
+    flags = ["--default-time-zone=+00:00", "--innodb-buffer-pool-size=536870912"]
+    if file_io:
+        flags += ["--performance-schema-events-waits-history-long-size=65536",
+                  "--performance-schema-instrument=wait/%=OFF", "--performance-schema-instrument=idle=OFF",
+                  "--performance-schema-consumer-events-waits-current=ON",
+                  "--performance-schema-consumer-events-waits-history-long=ON"]
+        for instrument in ("sql/binlog", "innodb/innodb_log_file", "innodb/innodb_data_file"):
+            flags.append("--performance-schema-instrument=wait/io/file/" + instrument + "=ON")
+    return flags
+
+def grant_file_observer(name, env):
+    # Only the two file accounting tables are readable in this disposable database.
+    docker("exec", "-i", "-e", "LAB_IO_PASSWORD", name, "sh", "-ec", """
+        MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root <<SQL
+CREATE USER 'lab_io_observer'@'%' IDENTIFIED BY '$LAB_IO_PASSWORD';
+GRANT SELECT ON performance_schema.events_waits_history_long TO 'lab_io_observer'@'%';
+GRANT SELECT ON performance_schema.file_summary_by_event_name TO 'lab_io_observer'@'%';
+SQL
+    """, env=env)
+
 def wait_ready(name, *command):
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
@@ -211,19 +232,12 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
             stack.callback(docker, "rm", "--force", "--volumes", name, stdout=subprocess.DEVNULL)
             return name
 
-        mysql_flags = ["--default-time-zone=+00:00", "--innodb-buffer-pool-size=536870912"]
         if file_io:
             env["LAB_IO_PASSWORD"] = secrets.token_hex(24)
-            mysql_flags.extend(["--performance-schema-events-waits-history-long-size=65536",
-                                "--performance-schema-instrument=wait/%=OFF", "--performance-schema-instrument=idle=OFF",
-                                "--performance-schema-consumer-events-waits-current=ON",
-                                "--performance-schema-consumer-events-waits-history-long=ON"])
-            for instrument in ("sql/binlog", "innodb/innodb_log_file", "innodb/innodb_data_file"):
-                mysql_flags.append("--performance-schema-instrument=wait/io/file/" + instrument + "=ON")
         create("mysql", ["--cpus=2", "--memory=2g", "-e", "MYSQL_DATABASE=notification_lab",
                          "-e", "MYSQL_USER=notification_test", "-e", "MYSQL_PASSWORD",
                          "-e", "MYSQL_ROOT_HOST=%", "-e", "MYSQL_ROOT_PASSWORD"],
-               mysql_flags)
+               mysql_flags(file_io))
         kafka_options = ["--cpus=1", "--memory=1g"]
         for key, value in KAFKA_ENV.items():
             kafka_options.extend(["-e", key + "=" + value])
@@ -234,14 +248,7 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
             docker("start", names[role], stdout=subprocess.DEVNULL)
         wait_ready(names["mysql"], "sh", "-ec", 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u notification_test notification_lab -Nse "SELECT 1"')
         if file_io:
-            # The observer can read these two performance tables only in this disposable DB.
-            docker("exec", "-i", "-e", "LAB_IO_PASSWORD", names["mysql"], "sh", "-ec", """
-                MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -h 127.0.0.1 -u root <<SQL
-CREATE USER 'lab_io_observer'@'%' IDENTIFIED BY '$LAB_IO_PASSWORD';
-GRANT SELECT ON performance_schema.events_waits_history_long TO 'lab_io_observer'@'%';
-GRANT SELECT ON performance_schema.file_summary_by_event_name TO 'lab_io_observer'@'%';
-SQL
-            """, env=env)
+            grant_file_observer(names["mysql"], env)
         wait_ready(names["kafka"], "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9094", "--list")
         wait_ready(names["redis"], "redis-cli", "PING")
         # The 768 MiB Mock adds RAM to the 384 MiB layout without taking RAM from the coordinator.
