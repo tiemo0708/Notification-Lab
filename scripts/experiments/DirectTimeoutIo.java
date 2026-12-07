@@ -215,6 +215,16 @@ final class DirectTimeoutIo implements AutoCloseable {
         } finally { Files.deleteIfExists(tmp); }
     }
 
+    void saveOnCompletion(Path directory, Instant start, Instant cutoff, DirectHttpWindow http,
+                          CampaignFileIo observer, Path ledger, ObjectMapper mapper, Map<String, Object> report) {
+        try {
+            save(directory, start, cutoff, "completed", http, observer, ledger, mapper);
+        } catch (Exception error) {
+            // A failed optional export must not skip the HTTP/H2 and worker reconciliations.
+            report.put("timeoutIoError", error.getClass().getSimpleName());
+        }
+    }
+
     @Override public void close() throws Exception {
         executor.shutdownNow();
         db.close();

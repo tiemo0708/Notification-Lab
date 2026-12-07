@@ -222,8 +222,7 @@ def run_grouped(runtime, directory, campaign_file, *, mysql_load=False, resource
                             subprocess.run(["docker", "cp", names["mock"] + ":/lab/" + partial, str(directory / partial)],
                                            stdout=subprocess.DEVNULL)
                     raise RuntimeError(f"{role} failed; see the trial logs")
-            for file in ("report.json", "receipt-groups.bin", *(("file-io.json",) if resource_waits else ()),
-                         *(("direct-io-tail.json",) if timeout_io else ())):
+            for file in ("report.json", "receipt-groups.bin", *(("file-io.json",) if resource_waits else ())):
                 docker("cp", names["mock"] + ":/lab/" + file, str(directory / file))
             if mysql_load:
                 for file in ("db-report.json", "db-commits.bin"):
@@ -233,6 +232,9 @@ def run_grouped(runtime, directory, campaign_file, *, mysql_load=False, resource
                 states["mysql"] = {k: state[k] for k in ("Status", "ExitCode", "OOMKilled")}
                 if states["mysql"] != {"Status": "exited", "ExitCode": 0, "OOMKilled": False}:
                     raise RuntimeError("MySQL did not stop cleanly")
+            if timeout_io:
+                # All original completion artifacts have already been recovered, even if the optional export failed.
+                docker("cp", names["mock"] + ":/lab/direct-io-tail.json", str(directory / "direct-io-tail.json"))
         finally:
             write_json(directory / "finish.json", dict(finishedUtc=utc(), states=states))
             for role in (*jobs, *(("mysql",) if mysql_load else ())):

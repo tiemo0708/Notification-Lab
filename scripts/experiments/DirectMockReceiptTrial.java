@@ -121,12 +121,10 @@ public final class DirectMockReceiptTrial {
                             }
                         }
                         var checkpoint = CampaignAcceptanceCheckpoint.at(cutoff, audit.campaignAcceptanceTimes());
-                        try {
-                            checkpoint.save(JSON, Path.of("."));
-                        } finally {
-                            if (tail != null) tail.save(Path.of("."), start, cutoff, "interrupted", httpWindow,
-                                    observer, Path.of(STORE + ".mv.db"), JSON);
-                        }
+                        try { checkpoint.save(JSON, Path.of(".")); }
+                        catch (Exception error) { failure.addSuppressed(error); }
+                        if (tail != null) tail.save(Path.of("."), start, cutoff, "interrupted", httpWindow,
+                                observer, Path.of(STORE + ".mv.db"), JSON);
                     } catch (Exception checkpointError) {
                         failure.addSuppressed(checkpointError);
                     }
@@ -134,8 +132,8 @@ public final class DirectMockReceiptTrial {
                 }
                 if (tail != null) {
                     var last = CampaignAcceptanceCheckpoint.at(Instant.now(), audit.campaignAcceptanceTimes()).lastAcceptedAtUtc();
-                    tail.save(Path.of("."), start, Instant.parse(last), "completed", httpWindow,
-                            observer, Path.of(STORE + ".mv.db"), JSON);
+                    tail.saveOnCompletion(Path.of("."), start, Instant.parse(last), httpWindow,
+                            observer, Path.of(STORE + ".mv.db"), JSON, report);
                 }
                 if (observer != null) observer.finish(Path.of("."));
             }
