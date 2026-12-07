@@ -28,6 +28,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 
@@ -158,10 +159,17 @@ public final class DirectMockAcceptance {
 
     static void sendPhase(ExecutorService executor, HttpPushProvider provider, List<Sender> senders,
                           boolean warmup, int timeoutSeconds) throws Exception {
+        sendPhase(executor, provider, senders, warmup, timeoutSeconds, List.of());
+    }
+
+    static void sendPhase(ExecutorService executor, HttpPushProvider provider, List<Sender> senders,
+                          boolean warmup, int timeoutSeconds, List<Consumer<UUID>> onReceipt) throws Exception {
+        require(onReceipt.isEmpty() || onReceipt.size() == senders.size(), "Receipt observer count mismatch");
         var jobs = new ArrayList<Callable<Void>>();
         for (var sender : senders) {
+            var observer = onReceipt.isEmpty() ? null : onReceipt.get(jobs.size());
             jobs.add(() -> {
-                send(provider, warmup ? sender.warmup() : sender.measured(), sender.receipts());
+                send(provider, warmup ? sender.warmup() : sender.measured(), sender.receipts(), observer);
                 return null;
             });
         }
@@ -177,12 +185,14 @@ public final class DirectMockAcceptance {
         return result;
     }
 
-    private static void send(HttpPushProvider client, List<PushRequest> requests, Map<UUID, UUID> receipts) {
+    private static void send(HttpPushProvider client, List<PushRequest> requests, Map<UUID, UUID> receipts,
+                             Consumer<UUID> observer) {
         for (var request : requests) {
             var result = client.send(request);
             require(result.outcome() == PushResult.Outcome.ACCEPTED, "Direct HTTP request failed: " + result.errorCode());
             var receipt = UUID.fromString(result.providerMessageId().substring("http-mock-".length()));
             require(receipts.putIfAbsent(request.notificationId(), receipt) == null, "Repeated synthetic identity");
+            if (observer != null) observer.accept(receipt);
         }
     }
 

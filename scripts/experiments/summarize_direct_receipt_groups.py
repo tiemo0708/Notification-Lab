@@ -61,7 +61,7 @@ def acceptance_windows(receipts, start, window=WINDOW, split=7):
                 early=aggregate(0, split), late=aggregate(split, len(bins)), all=aggregate(0, len(bins)))
 
 
-def summarize(directory, reference):
+def summarize(directory, reference, *, mysql_load=False):
     if not __debug__:
         raise RuntimeError("Evidence checks require Python assertions")
     launch, finish, report = (read(directory / name) for name in ("launch.json", "finish.json", "report.json"))
@@ -70,7 +70,9 @@ def summarize(directory, reference):
     assert launch["localUnixSocket"] and launch["network"] == "none + shared loopback" and launch["roles"] == ["mock", "0", "1"]
     assert launch["targets"] == TARGETS and launch["warm"] == WARM
     assert launch["clientProcesses"] == launch["sendersPerClient"] == 2
-    assert set(finish["states"]) == set(launch["roles"])
+    assert ("workerMysql" in launch) == mysql_load
+    expected_states = set(launch["roles"]) | ({"db-load", "mysql"} if mysql_load else set())
+    assert set(finish["states"]) == expected_states
     assert all(s == {"Status": "exited", "ExitCode": 0, "OOMKilled": False} for s in finish["states"].values())
     assert launch["receiptSyncBatchSize"] == report["sync"]["sizeLimit"] == 5
     assert launch["receiptSyncWaitMs"] == report["sync"]["waitMs"] == 1

@@ -23,12 +23,14 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import org.springframework.boot.SpringApplication;
 
 /** Direct campaign senders share only loopback, a start barrier and temporary receipt files with the Mock. */
 public final class DirectMockReceiptTrial {
     private static final int TARGETS = 100_000;
     private static final int WARM = DirectMockAcceptance.WARM;
+    private static final boolean MYSQL_LOAD = Boolean.getBoolean("direct.workerMysqlLoad");
     private static final Duration LIMIT = Duration.ofMinutes(10);
     private static final Path CONTROL = IsolatedCampaignMock.CONTROL;
     private static final Path STORE = Path.of(".mock-data", "acceptances").toAbsolutePath();
@@ -80,6 +82,7 @@ public final class DirectMockReceiptTrial {
             DirectMockAcceptance.checkStats(endpoint.stats(), 0);
             signal("server-ready");
             awaitBoth("warm");
+            if (MYSQL_LOAD) for (int lane = 0; lane < 4; lane++) await("db-warm-" + lane);
             awaitAudit(audit, WARM);
             DirectMockAcceptance.checkStats(endpoint.stats(), WARM);
             var before = endpoint.receiptSyncs();
@@ -122,18 +125,21 @@ public final class DirectMockReceiptTrial {
 
     private static void runClient(int slot, UUID campaign) throws Exception {
         await("server-ready");
+        if (MYSQL_LOAD) await("db-ready");
         var settings = new ProviderProperties.Http(URI.create(IsolatedCampaignMock.URL), 4, 4, 200, 500, 1000, 3000);
         try (var provider = new HttpPushProvider(settings, JSON); var pool = Executors.newFixedThreadPool(2)) {
             var senders = new ArrayList<DirectMockAcceptance.Sender>();
+            var onReceipt = new ArrayList<Consumer<UUID>>();
             for (int lane = 2 * slot; lane < 2 * slot + 2; lane++) {
+                if (MYSQL_LOAD) onReceipt.add(DirectReceiptFeed.open(lane, false)::publish);
                 senders.add(new DirectMockAcceptance.Sender(DirectMockAcceptance.requests(DirectMockAcceptance.WARM_ID,
                         WARM, "WARMUP", lane), DirectMockAcceptance.requests(campaign, TARGETS, "CAMPAIGN", lane),
                         new HashMap<>()));
             }
-            DirectMockAcceptance.sendPhase(pool, provider, senders, true, 90);
+            DirectMockAcceptance.sendPhase(pool, provider, senders, true, 90, onReceipt);
             signal("warm-" + slot);
             await("send");
-            DirectMockAcceptance.sendPhase(pool, provider, senders, false, (int) LIMIT.toSeconds());
+            DirectMockAcceptance.sendPhase(pool, provider, senders, false, (int) LIMIT.toSeconds(), onReceipt);
             signal("sent-" + slot);
             await("collect");
             try (var output = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(replies(slot))))) {
