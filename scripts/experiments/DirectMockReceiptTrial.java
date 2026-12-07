@@ -55,6 +55,8 @@ public final class DirectMockReceiptTrial {
     private static void runMock(UUID campaign) throws Exception {
         var audit = new CampaignDeliveryPilotTest.Audit(campaign, TARGETS, 0);
         var app = new SpringApplication(MockServerApplication.class, CampaignDeliveryPilotTest.AuditConfiguration.class);
+        var httpWindow = DirectHttpWindow.ENABLED
+                ? new DirectHttpWindow(app, campaign, Boolean.getBoolean("direct.injectTimeout")) : null;
         app.setDefaultProperties(Map.of("spring.config.name", "mock-server"));
         app.addInitializers(ctx -> ctx.getBeanFactory().registerSingleton("pilotAudit", audit));
         var report = new LinkedHashMap<String, Object>();
@@ -99,7 +101,8 @@ public final class DirectMockReceiptTrial {
                 require(dbGroup.startsWith(root) && !dbGroup.equals(cgroup) && !dbGroup.equals(root), "Invalid DB cgroup");
                 groups.put("mysql", dbGroup);
             }
-            try (var observer = CampaignFileIo.openDirect(groups)) {
+            try (var observer = CampaignFileIo.openDirect(groups);
+                 var tail = httpWindow == null ? null : new DirectTimeoutIo(groups)) {
                 // The frozen HTTP audit counts boundaries only when its CPU window is armed.
                 if (observer != null) audit.startCpuWindow(new CampaignCpuWindow(groups));
                 start = Instant.now();
@@ -117,11 +120,22 @@ public final class DirectMockReceiptTrial {
                                 if (observed.isBefore(cutoff)) cutoff = observed;
                             }
                         }
-                        CampaignAcceptanceCheckpoint.at(cutoff, audit.campaignAcceptanceTimes()).save(JSON, Path.of("."));
+                        var checkpoint = CampaignAcceptanceCheckpoint.at(cutoff, audit.campaignAcceptanceTimes());
+                        try {
+                            checkpoint.save(JSON, Path.of("."));
+                        } finally {
+                            if (tail != null) tail.save(Path.of("."), start, cutoff, "interrupted", httpWindow,
+                                    observer, Path.of(STORE + ".mv.db"), JSON);
+                        }
                     } catch (Exception checkpointError) {
                         failure.addSuppressed(checkpointError);
                     }
                     throw failure;
+                }
+                if (tail != null) {
+                    var last = CampaignAcceptanceCheckpoint.at(Instant.now(), audit.campaignAcceptanceTimes()).lastAcceptedAtUtc();
+                    tail.save(Path.of("."), start, Instant.parse(last), "completed", httpWindow,
+                            observer, Path.of(STORE + ".mv.db"), JSON);
                 }
                 if (observer != null) observer.finish(Path.of("."));
             }

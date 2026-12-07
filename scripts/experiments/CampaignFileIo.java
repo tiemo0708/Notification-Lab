@@ -53,14 +53,7 @@ final class CampaignFileIo implements AutoCloseable {
 
     private static CampaignFileIo start(Map<String, Path> groups, String host) throws Exception {
         if (active != null) throw new IllegalStateException("Observer already started");
-        Connection db = null;
-        if (groups.containsKey("mysql")) {
-            var password = System.getenv("LAB_IO_PASSWORD");
-            if (password == null) throw new IllegalStateException("Missing file observer password");
-            db = DriverManager.getConnection("jdbc:mysql://" + host
-                    + ":3306/?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectTimeout=4000&socketTimeout=8000",
-                    "lab_io_observer", password);
-        }
+        Connection db = groups.containsKey("mysql") ? connect(host) : null;
         try {
             var observer = new CampaignFileIo(groups, db);
             active = observer;
@@ -69,6 +62,18 @@ final class CampaignFileIo implements AutoCloseable {
             if (db != null) db.close();
             throw error;
         }
+    }
+
+    static Connection connect(String host) throws SQLException {
+        var password = System.getenv("LAB_IO_PASSWORD");
+        if (password == null) throw new IllegalStateException("Missing file observer password");
+        return DriverManager.getConnection("jdbc:mysql://" + host
+                + ":3306/?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectTimeout=4000&socketTimeout=8000",
+                "lab_io_observer", password);
+    }
+
+    void dumpRunningRecording(Path destination) throws java.io.IOException {
+        recording.dump(destination);
     }
 
     private CampaignFileIo(Map<String, Path> groups, Connection db) throws Exception {

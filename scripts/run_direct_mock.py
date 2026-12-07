@@ -88,7 +88,8 @@ def storage_evidence(container, filename, destination, *, expected_volume=None):
     return dict(file=filename, dockerMount="volume", volumeDriver=entry["Driver"], **mount)
 
 
-def run_grouped(runtime, directory, campaign_file, *, mysql_load=False, resource_waits=False, receipt_storage=None):
+def run_grouped(runtime, directory, campaign_file, *, mysql_load=False, resource_waits=False, receipt_storage=None,
+                timeout_io=False, inject_timeout=False):
     uuid.UUID(campaign_file.read_text().strip())
     endpoint = os.environ.get("DOCKER_HOST")
     if os.environ.get("DOCKER_CONTEXT") or not endpoint:
@@ -102,7 +103,8 @@ def run_grouped(runtime, directory, campaign_file, *, mysql_load=False, resource
     jobs = (*roles, "db-load") if mysql_load else roles
     names = {role: label + "-" + role for role in (*jobs, "mysql")}
     labels = ["--label", "notification-lab.experiment=" + label]
-    probes = [PROBE, GROUP_PROBE, FEED, FILE_PROBE] + ([DB_PROBE] if mysql_load else [])
+    probes = [PROBE, GROUP_PROBE, FEED, FILE_PROBE, PROBE.with_name("DirectHttpWindow.java"),
+              PROBE.with_name("DirectTimeoutIo.java")] + ([DB_PROBE] if mysql_load else [])
     db_env = dict(os.environ, MYSQL_PASSWORD=secrets.token_hex(24), MYSQL_ROOT_PASSWORD=secrets.token_hex(24))
     if resource_waits and mysql_load:
         db_env["LAB_IO_PASSWORD"] = secrets.token_hex(24)
@@ -119,6 +121,8 @@ def run_grouped(runtime, directory, campaign_file, *, mysql_load=False, resource
                **({"resourceWaits": dict(jfrRepository="/dev/shm", markEvery=2000, linuxEvery=10000,
                                          mysqlFileHistory=mysql_load)} if resource_waits else {}),
                **({"receiptStorage": receipt_storage} if receipt_storage else {}),
+               **({"timeoutIo": dict(sampleMs=200, lookbackMs=4000, followMs=1400,
+                                     responseTimeoutMs=1000, injected=inject_timeout)} if timeout_io else {}),
                **({"workerMysql": mysql} if mysql_load else {})))
     with tempfile.TemporaryDirectory() as compiled, ExitStack() as cleanup:
         subprocess.run(["javac", "--release", "21", "-proc:none", "-d", compiled, "-cp",
@@ -137,6 +141,10 @@ def run_grouped(runtime, directory, campaign_file, *, mysql_load=False, resource
             heap = ["-Xms64m", "-Xmx128m"] if mock else ["-Xms96m", "-Xmx320m"]
             if role in ("0", "1"):
                 heap += ["-Ddirect.failureSlot=" + role]
+            if timeout_io and role in roles:
+                heap += ["-Ddirect.timeoutIo=true"]
+            if inject_timeout and mock:
+                heap += ["-Ddirect.injectTimeout=true"]
             options = (["--ipc=shareable"] if mock else ["--ipc=container:" + names["mock"]]) if mysql_load else []
             if mock and receipt_storage == "volume":
                 options += ["--mount", f"type=volume,source={receipt_volume},target=/lab/.mock-data,volume-nocopy"]
@@ -170,6 +178,8 @@ def run_grouped(runtime, directory, campaign_file, *, mysql_load=False, resource
                        "--cpuset-cpus", "0-3", "--cpus=2", "--memory=2g", "-e", "MYSQL_DATABASE=notification_lab",
                        "-e", "MYSQL_USER=notification_test", "-e", "MYSQL_PASSWORD", "-e", "MYSQL_ROOT_PASSWORD",
                        mysql["imageId"], *mysql_flags(resource_waits),
+                       *(["--performance-schema-consumer-events-waits-history=ON",
+                          "--performance-schema-instrument=wait/synch/cond/sql/Item_func_sleep::cond=ON"] if timeout_io else []),
                        stdout=subprocess.DEVNULL, env=db_env)
                 cleanup.callback(docker, "rm", "--force", "--volumes", db, stdout=subprocess.DEVNULL)
                 mysql_ready = ["sh", "-ec", 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u notification_test notification_lab -Nse "SELECT 1"']
@@ -184,7 +194,7 @@ def run_grouped(runtime, directory, campaign_file, *, mysql_load=False, resource
                 docker("start", db, stdout=subprocess.DEVNULL)
                 wait_ready(db, *mysql_ready)
                 if resource_waits:
-                    grant_file_observer(db, db_env)
+                    grant_file_observer(db, db_env, clock_markers=timeout_io)
                     group = output("exec", db, "cat", "/proc/1/cgroup")
                     if not group.startswith("0::/") or group == "0::/":
                         raise RuntimeError("Expected a dedicated MySQL cgroup")
@@ -208,11 +218,12 @@ def run_grouped(runtime, directory, campaign_file, *, mysql_load=False, resource
                 states[role] = {k: state[k] for k in ("Status", "ExitCode", "OOMKilled")}
                 if states[role] != {"Status": "exited", "ExitCode": 0, "OOMKilled": False}:
                     if role == "mock":
-                        partial = "partial-mock-acceptance.json"
-                        subprocess.run(["docker", "cp", names["mock"] + ":/lab/" + partial, str(directory / partial)],
-                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        for partial in ("partial-mock-acceptance.json", *(("direct-io-tail.json",) if timeout_io else ())):
+                            subprocess.run(["docker", "cp", names["mock"] + ":/lab/" + partial, str(directory / partial)],
+                                           stdout=subprocess.DEVNULL)
                     raise RuntimeError(f"{role} failed; see the trial logs")
-            for file in ("report.json", "receipt-groups.bin", *(("file-io.json",) if resource_waits else ())):
+            for file in ("report.json", "receipt-groups.bin", *(("file-io.json",) if resource_waits else ()),
+                         *(("direct-io-tail.json",) if timeout_io else ())):
                 docker("cp", names["mock"] + ":/lab/" + file, str(directory / file))
             if mysql_load:
                 for file in ("db-report.json", "db-commits.bin"):
@@ -238,12 +249,18 @@ if __name__ == "__main__":
     parser.add_argument("--worker-mysql-load", action="store_true", help="Run worker claim and result transactions alongside direct HTTP")
     parser.add_argument("--resource-waits", action="store_true", help="Measure receipt file flushes and cgroup CPU/I/O waits")
     parser.add_argument("--receipt-storage", choices=("layer", "volume"), help="Select and verify the H2 receipt file mount")
+    parser.add_argument("--timeout-io", action="store_true", help="Capture file syncs and VM disk waits around an interruption")
+    parser.add_argument("--inject-timeout", action="store_true", help="Hold one synthetic Mock reply for a timeout rehearsal")
     args = parser.parse_args()
     if (args.worker_mysql_load or args.resource_waits or args.receipt_storage) and not args.grouped_100k:
         parser.error("--worker-mysql-load, --resource-waits and --receipt-storage require --grouped-100k")
+    if args.timeout_io and not (args.worker_mysql_load and args.resource_waits):
+        parser.error("--timeout-io requires --worker-mysql-load and --resource-waits")
+    if args.inject_timeout and not args.timeout_io:
+        parser.error("--inject-timeout requires --timeout-io")
     paths = (args.runtime.resolve(), args.output, args.synthetic_campaign_id_file.resolve())
     if args.grouped_100k:
         run_grouped(*paths, mysql_load=args.worker_mysql_load, resource_waits=args.resource_waits,
-                    receipt_storage=args.receipt_storage)
+                    receipt_storage=args.receipt_storage, timeout_io=args.timeout_io, inject_timeout=args.inject_timeout)
     else:
         run(*paths)

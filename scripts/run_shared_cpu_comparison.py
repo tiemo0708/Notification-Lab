@@ -90,13 +90,15 @@ def mysql_flags(file_io):
             flags.append("--performance-schema-instrument=wait/io/file/" + instrument + "=ON")
     return flags
 
-def grant_file_observer(name, env):
-    # Only the two file accounting tables are readable in this disposable database.
-    docker("exec", "-i", "-e", "LAB_IO_PASSWORD", name, "sh", "-ec", """
+def grant_file_observer(name, env, *, clock_markers=False):
+    clock_grant = ("GRANT SELECT ON performance_schema.events_waits_history TO 'lab_io_observer'@'%';"
+                   if clock_markers else "")
+    docker("exec", "-i", "-e", "LAB_IO_PASSWORD", name, "sh", "-ec", f"""
         MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root <<SQL
 CREATE USER 'lab_io_observer'@'%' IDENTIFIED BY '$LAB_IO_PASSWORD';
 GRANT SELECT ON performance_schema.events_waits_history_long TO 'lab_io_observer'@'%';
 GRANT SELECT ON performance_schema.file_summary_by_event_name TO 'lab_io_observer'@'%';
+{clock_grant}
 SQL
     """, env=env)
 

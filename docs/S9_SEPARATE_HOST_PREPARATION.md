@@ -1866,7 +1866,7 @@ python3 -B -m scripts.experiments.summarize_direct_receipt_groups runs/direct-10
 
 Docker Engine 29.9.2의 `overlay2`에서 H2 파일 `/lab/.mock-data/acceptances.mv.db`는 쓰기 계층일 때 컨테이너 루트 `overlay`에, 전용 볼륨일 때 별도 마운트 `/lab/.mock-data`의 `ext4`에 있었다. 파일 존재와 쓰기 가능 여부, 커널 마운트와 Docker 마운트 유형을 확인했다. MySQL은 항상 `/var/lib/mysql`의 별도 볼륨을 썼다. 두 볼륨의 파일시스템 장치 번호는 `254:1`이었고, 네 회차 모두 Mock과 MySQL의 실제 쓰기 카운터는 VM 블록 장치 `254:0`에 올라갔다. 저장 경로는 달라졌지만 이 구성에서는 디스크 I/O를 서로 독립시킬 수 없었다. 호스트 물리 디스크의 포화 여부는 이번 계측 범위 밖이다. [Docker 볼륨 저장 방식](https://docs.docker.com/engine/storage/volumes/)
 
-다음은 같은 응답 제한에서 시간 초과가 발생할 때도 직전 구간의 H2 파일 동기화, MySQL 로그 동기화와 VM 블록 장치 대기를 보존하는 것이다. 이 자료를 중단 시각에 맞춰야 1초 동안 HTTP 응답이 돌아오지 않은 지점을 좁힐 수 있다.
+후속 회차에서 같은 응답 제한으로 직전 구간의 파일 동기화와 VM 블록 장치 대기를 보존하고 요청 시각과 대조했다. [시간 초과 진단](#http-시간-초과-전후의-h2-동기화와-mysql-로그-및-vm-디스크-대기)
 
 ### 실행 조건과 검증
 
@@ -1896,6 +1896,57 @@ python3 -m scripts.experiments.compare_direct_receipt_storage "$out" \
 ```
 
 실행이 중단되면 해당 회차 디렉터리에 로그와 중단 시점 수락 기록이 남는다. 같은 순번을 다시 실행할 때는 기존 디렉터리를 결과 루트 아래 `attempts/04-layer-1`처럼 옮겨 보존한 뒤 원래 이름으로 재실행한다. 분석기는 중단 시도와 완료 회차를 따로 집계한다.
+
+## HTTP 시간 초과 전후의 H2 동기화와 MySQL 로그 및 VM 디스크 대기
+
+2026-12-07 로컬 Docker의 H2 쓰기 계층에서 시간 초과가 발생해도 실패한 HTTP 요청, H2 영수증 파일, MySQL 리두·바이너리 로그, VM 블록 장치의 자료를 함께 회수했다. 직전 실험의 두 중단 시도에는 수락 건수와 시각만 있었다. 기존 숫자에 소급해 원인을 붙일 수 없어 응답을 지연한 대조 회차 1번과 무주입 부하 2번을 새로 실행했다. [이번 측정 자료](experiments/s9-local-direct-timeout-io-2026-12-07.json) · [직전 저장 경로 비교](experiments/s9-local-h2-receipt-storage-100k-2026-12-07.json)
+
+### 실제로 중단된 시점
+
+모든 회차의 목표는 예열 2,400건 이후 본 발송 100,000건이었다. 표의 수락 건수는 클라이언트가 실패를 관측한 시각까지 Mock 감사 필터가 202로 기록한 고유 캠페인 요청이다. 발송 시간은 클라이언트 단조 시계로 측정했고, 서버와의 정렬에는 같은 VM의 UTC 시각을 사용했다. 마지막 수락과 실패 시각은 한국 시각으로 밀리초까지 절삭했다.
+
+| 회차 | 중단 시 수락 | 마지막 수락 시각 | 실패 시각 | 실패 호출 | 클라이언트 시작→서버 필터 진입 | 시간 초과→서버 필터 종료 |
+| --- | ---: | --- | --- | ---: | ---: | ---: |
+| 2초 응답 지연 주입 | 5,114 | 11:40:47.350 | 11:40:47.717 | 1,337.5ms | 0.318ms | 817.7ms |
+| 무주입 ① | 218 | 11:43:20.367 | 11:43:21.201 | 1,194.5ms | 190.899ms | 568.4ms |
+| 무주입 ② | 59,267 | 11:48:46.313 | 11:48:47.284 | 1,010.6ms | 0.176ms | 338.8ms |
+
+지연 주입은 합성 캠페인 순번 5,001의 실제 영수증 저장 후 HTTP 응답만 보류했다. 실패한 요청 키가 주입 대상과 같았고 서버에서 측정한 보류 시간은 2,010ms였다. 세 회차 모두 기준이 된 클라이언트의 오류는 소켓 응답 시간 초과(`HTTP_UNKNOWN_TIMEOUT`)였다. 전체 발송기는 실패 상태를 반환했고 Mock의 OOM 표시는 없었다. 중단 뒤에도 진행 중이던 서버 호출이 끝날 수 있어 해당 수락 건수로 최종 원장이나 유실·중복 여부를 판정하지 않았다.
+
+### 실패한 HTTP 호출과 겹친 저장 작업
+
+| 회차 | H2 파일 동기화 한 번의 최장 겹침 | 요청 안에 온전히 속한 MySQL 표본 구간 | VM 디스크 표본 구간 | 디스크 busy / 평균 미완료 I/O |
+| --- | ---: | ---: | ---: | ---: |
+| 2초 응답 지연 주입 | 124.0ms | 548.8ms | 567.8ms | 54.4% / 2.13개 |
+| 무주입 ① | 182.1ms | 0개 | 639.2ms | 55.4% / 0.71개 |
+| 무주입 ② | 967.8ms | 853.9ms | 814.2ms | 86.6% / 18.30개 |
+
+- **무주입 ①.** 서버 필터 진입 뒤 클라이언트 시간 초과까지 1,003.6ms였다. 이 구간을 포함한 실패 호출에서 H2 파일 동기화 3회가 관측됐다. MySQL 타이머를 읽는 간격이 최대 1,123.4ms로 벌어져 호출 안에 온전히 들어온 표본은 0개였다. 요청과 겹칠 가능성이 있는 리두·바이너리 로그 동기화의 최대값은 각각 367.6ms와 38.1ms였다. 이 수치로 첫 실패의 주된 대기를 특정할 수 없다.
+- **무주입 ②.** H2 동기화는 HTTP 호출 시작 42.5ms 뒤에 시작해 클라이언트 시간 초과 187.0ms 뒤에 끝났다. 한 번의 호출이 총 1,154.8ms 걸렸고 클라이언트 대기와 967.8ms 겹쳤다. 실패 요청을 처리한 서블릿 스레드와 이 파일을 동기화한 스레드는 달랐다.
+- 같은 H2 동기화와 MySQL 리두 로그 동기화(총 1,017.0ms)가 최소 692.2ms, 바이너리 로그 동기화(총 1,165.0ms)가 최소 923.1ms 겹쳤다. **클라이언트가 기다리는 동안 세 작업 모두가 동시에 진행된 구간은 최소 692.2ms**였다. VM 블록 장치 `254:0`에서는 경계가 요청 안에 든 두 표본 사이에 쓰기 123회, busy 705ms, 가중 I/O 시간 14,901ms를 기록했다. 이 814.2ms에서 평균 미완료 I/O가 18.30개였다. 같은 VM의 다른 작업도 장치 카운터에 포함된다.
+- 다음 진단에서는 합성 요청이 어느 영수증 묶음에 참여했는지, 저장을 맡은 스레드와 실패 요청이 모니터를 기다린 구간을 연결한다. 지금 자료로는 두 번째 실패 당시 공유 저장장치에서 긴 동기화가 겹쳤다는 것까지 확인했다.
+
+### 측정 방법과 검증 범위
+
+- 직전의 Java 21 계측 런타임, 로컬 Linux/arm64 CPU 0–3, HTTP 동시 4개, Mock 768MiB·힙 상한 128MiB, H2 2.3.232 영수증 최대 5건·1ms·`CHECKPOINT SYNC`를 유지했다. 별도 MySQL 8.4.8 컨테이너는 2 CPU·2GiB, JDBC 연결 4개, 선점·결과 5건 커밋, 리두·바이너리 로그의 내구성 설정을 모두 1로 유지했다. 응답 제한은 세 회차 모두 1초였다. 각 회차의 원장과 DB는 새로 만들었다.
+- `--timeout-io`는 수락 순위와 독립적으로 디스크와 MySQL 시계 표본을 각각 200ms 간격으로 요청한다. 각 링은 최대 128개 표본을 보유한다. 실패 전 최대 4초와 실패 후 약 1.4초를 회수한다. 이 관측 종료 이전에 완료한 파일 호출만 분석할 수 있다.
+- JFR의 `jdk.FileForce`에서 해당 영수증 파일만 골라 시작·끝을 실패 호출과 겹쳐 보았다. MySQL은 관찰 전용 세션에서 같은 wait 타이머의 짧은 `SLEEP` 이벤트를 찍고, 그 종료를 감싼 UTC 읽기 두 개로 로그 동기화 시각의 범위를 제한했다. 가장 오래된 마커와 가장 최근 마커가 이력 조회 전후 모두 남아 있음을 확인했다. 겹침의 하한은 MySQL 작업이 가장 늦게 시작하고 가장 일찍 끝났다고 가정해 계산했다. 완료된 이벤트의 누적 시간을 합산해 원인별 기여율로 해석할 수는 없다. [Java 21 JFR Recording](https://docs.oracle.com/en/java/javase/21/docs/api/jdk.jfr/jdk/jfr/Recording.html) · [MySQL 8.4 이벤트 시계](https://dev.mysql.com/doc/refman/8.4/en/performance-schema-timing.html) · [MySQL 완료 이벤트 이력](https://dev.mysql.com/doc/refman/8.4/en/performance-schema-events-waits-history-long-table.html)
+- 디스크는 예열 중 Mock·MySQL이 실제 쓴 장치 번호를 찾아 `/proc/diskstats`를 읽었다. 표의 관측 시간과 장치 비율은 표본 시각 범위의 중점을 사용했다. 무주입 ②의 814.2ms는 경계 오차를 포함해 812.9–815.5ms였고 무주입 ①의 639.2ms는 363.0–915.5ms였다. 평균 미완료 I/O는 가중 I/O 시간의 증가분을 관측 시간으로 나눈 값이다. [Linux 디스크 통계 필드](https://docs.kernel.org/admin-guide/iostats.html)
+- 세 원본의 1초 구간 12개와 실패 호출 3개를 독립 검산했다. 세 JFR의 손실 표시는 0바이트였다. 무주입 두 회차 모두 중단돼 이번 단계에서 새로운 10만 건 완료 시간이나 실시간 API p95를 얻지는 않았다. 별도의 정상 동작 점검에서 본 발송 48건과 예열 1건의 HTTP·H2 영수증이 모두 일치했고 MySQL에 서로 다른 본 발송 영수증 48개를 확인했다. Python 분석 테스트 70개가 통과했고 Gradle 기본 테스트는 기존 결과를 재사용했다.
+
+아래 명령은 로컬 Docker와 직전에 사용한 계측 런타임을 사용한다. 첫 명령의 주입 회차는 시간 초과로 종료된다. 무주입 회차는 같은 명령에서 `--inject-timeout`을 빼고 새 출력 디렉터리를 사용한다. 중단 시에도 수락 기록은 `partial-mock-acceptance.json`, 진단 원본은 `direct-io-tail.json`에 남는다. 정상이면 재조회한 영수증과 MySQL 결과도 기존 완료 기록에 남는다.
+
+```sh
+input=build/reports/s9-local-campaign-receipt-reverse-100k-20261207
+out=build/reports/s9-local-direct-timeout-io-rerun
+python3 scripts/run_direct_mock.py "$input/runtime" "$out/rehearsal" "$input/synthetic-id.txt" \
+  --grouped-100k --worker-mysql-load --resource-waits --receipt-storage layer --timeout-io --inject-timeout
+python3 scripts/run_direct_mock.py "$input/runtime" "$out/natural-01" "$input/synthetic-id.txt" \
+  --grouped-100k --worker-mysql-load --resource-waits --receipt-storage layer --timeout-io
+python3 -m scripts.experiments.summarize_direct_timeout_io \
+  docs/experiments/s9-local-campaign-receipt-sync-forward-timed-100k-2026-12-07.json \
+  "$out/verified.json" "$out/rehearsal" "$out/natural-01"
+```
 
 ## AWS가 필요한가
 

@@ -39,6 +39,7 @@ public final class DirectMockAcceptance {
     static final UUID WARM_ID = UUID.nameUUIDFromBytes(
             "notification-lab-routing-warm-v1-35".getBytes(StandardCharsets.UTF_8));
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final boolean TRACE_TIMEOUT = Boolean.getBoolean("direct.timeoutIo");
     private static final Path STORE = Path.of(".mock-data", "acceptances").toAbsolutePath();
 
     public static void main(String[] args) throws Exception {
@@ -188,15 +189,30 @@ public final class DirectMockAcceptance {
     private static void send(HttpPushProvider client, List<PushRequest> requests, Map<UUID, UUID> receipts,
                              Consumer<UUID> observer) {
         for (var request : requests) {
+            Instant began = TRACE_TIMEOUT ? Instant.now() : null;
+            long tick = TRACE_TIMEOUT ? System.nanoTime() : 0;
             var result = client.send(request);
             if (result.outcome() != PushResult.Outcome.ACCEPTED) {
+                var cutoff = Instant.now();
+                long elapsed = TRACE_TIMEOUT ? System.nanoTime() - tick : 0;
                 var failure = new IllegalStateException("Direct HTTP request failed: " + result.errorCode());
                 String slot = System.getProperty("direct.failureSlot");
                 if (slot != null) {
                     try {
-                        var cutoff = Instant.now();
                         var control = Path.of("/lab/shared");
-                        var file = control.resolve("direct-send-failure-" + slot + "-" + Thread.currentThread().threadId());
+                        var suffix = slot + "-" + Thread.currentThread().threadId();
+                        var file = control.resolve("direct-send-failure-" + suffix);
+                        if (TRACE_TIMEOUT) {
+                            // The key is used only inside the disposable control volume to match the servlet request.
+                            try {
+                                var detail = Files.createTempFile(control, "http-window-", ".tmp");
+                                JSON.writeValue(detail.toFile(), Map.of("startedUtc", began.toString(),
+                                        "cutoffUtc", cutoff.toString(), "elapsedNs", elapsed,
+                                        "code", result.errorCode(), "key", request.notificationId().toString()));
+                                Files.move(detail, control.resolve("direct-http-" + suffix + ".json"),
+                                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                            } catch (java.io.IOException diagnostics) { failure.addSuppressed(diagnostics); }
+                        }
                         var temporary = Files.createTempFile(control, "cutoff-", ".tmp");
                         Files.writeString(temporary, cutoff.toString());
                         Files.move(temporary, file, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
