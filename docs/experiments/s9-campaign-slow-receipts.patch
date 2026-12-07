@@ -1,0 +1,57 @@
+--- a/scripts/experiments/IsolatedCampaignMock.java
++++ b/scripts/experiments/IsolatedCampaignMock.java
+@@ -1,6 +1,8 @@
+ package dev.jinhyeon.notificationlab.campaign.batch;
+
+ import dev.jinhyeon.notificationlab.experiments.ReceiptGroupTiming;
++import dev.jinhyeon.notificationlab.experiments.DirectReceiptWait;
++import dev.jinhyeon.notificationlab.experiments.SlowCampaignRequests;
+ import com.fasterxml.jackson.databind.ObjectMapper;
+ import dev.jinhyeon.notificationexperiment.DelayedCampaignResponse;
+ import dev.jinhyeon.notificationlab.experiments.CampaignReceiptSegments;
+@@ -73,6 +75,7 @@
+         if (file.equals(CONTROL.resolve(name))) return true;
+         var cutoff = Instant.parse(JSON.readValue(file.toFile(), String.class));
+         var observations = audit.campaignAcceptanceTimes();
++        if (SlowCampaignRequests.ENABLED) post("slow-receipts.json", SlowCampaignRequests.snapshot(observations));
+         post("timeout-acceptance", CampaignAcceptanceCheckpoint.at(cutoff, observations));
+         if (System.getProperty(CampaignTimeoutRehearsal.PROPERTY) != null) {
+             CampaignTimeoutRehearsal.writeWitness(CONTROL, endpoint, campaignId, observations);
+@@ -111,6 +114,7 @@
+         var audit = new CampaignDeliveryPilotTest.Audit(campaignId, targets,
+                 CampaignDeliveryBounds.forRun(Boolean.getBoolean("campaign.delivery.load"), targets).maxRealtimeProbes());
+         var spring = new SpringApplication(MockServerApplication.class, CampaignDeliveryPilotTest.AuditConfiguration.class);
++        if (SlowCampaignRequests.ENABLED) SlowCampaignRequests.install(spring);
+         spring.setDefaultProperties(Map.of("spring.config.name", "mock-server"));
+         spring.addInitializers(ctx -> ctx.getBeanFactory().registerSingleton("pilotAudit", audit));
+         try (var ctx = spring.run("--server.address=127.0.0.1", "--server.port=18081",
+@@ -156,6 +160,7 @@
+                 var window = new CampaignCpuWindow(groups);
+                 if (ReceiptGroupTiming.ENABLED) {
+                     ReceiptGroupTiming.arm(targets, CampaignDeliveryBounds.forRun(true, targets).maxRealtimeProbes());
++                    if (SlowCampaignRequests.ENABLED) DirectReceiptWait.arm();
+                 } else if (CampaignReceiptSegments.ENABLED) {
+                     CampaignReceiptSegments.arm(targets);
+                 }
+@@ -167,7 +172,9 @@
+                 if (ReceiptGroupTiming.ENABLED) {
+                     // Establish visibility of the last writes before exporting the quiescent store.
+                     endpoint.receiptSyncs();
+-                    ReceiptGroupTiming.export(CONTROL.resolve("receipt-groups.bin"), audit.campaignAcceptanceTimes());
++                    var observations = audit.campaignAcceptanceTimes();
++                    ReceiptGroupTiming.export(CONTROL.resolve("receipt-groups.bin"), observations);
++                    if (SlowCampaignRequests.ENABLED) post("slow-receipts.json", SlowCampaignRequests.snapshot(observations));
+                 } else if (CampaignReceiptSegments.ENABLED) {
+                     CampaignReceiptSegments.export(CONTROL.resolve("receipt-segments.bin"), audit.campaignAcceptanceTimes());
+                 }
+--- a/scripts/experiments/ReceiptGroupTiming.java
++++ b/scripts/experiments/ReceiptGroupTiming.java
+@@ -57,7 +57,8 @@
+         } else {
+             throw new IllegalStateException("Unexpected measured cohort");
+         }
++        if (SlowCampaignRequests.ENABLED) SlowCampaignRequests.tag(request.ordinal);
+         request.lock = System.nanoTime();
+     }
+
+     public static void acquired() {

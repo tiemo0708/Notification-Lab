@@ -1,0 +1,36 @@
+--- a/scripts/experiments/IsolatedCampaignMock.java
++++ b/scripts/experiments/IsolatedCampaignMock.java
+@@ -69,13 +69,23 @@
+         }
+     }
+
++    private static void saveSlowReceipts(Instant[] observations) {
++        if (!SlowCampaignRequests.ENABLED) return;
++        try {
++            post("slow-receipts.json", SlowCampaignRequests.snapshot(observations));
++        } catch (IOException | RuntimeException failure) {
++            // The coordinator still needs the primary acceptance checkpoint and receipt reconciliation.
++            System.err.println("Slow receipt export failed: " + failure.getClass().getSimpleName());
++        }
++    }
++
+     private static boolean receivedControl(String name, Duration timeout, CampaignDeliveryPilotTest.Audit audit,
+                                            MockPushEndpoint endpoint, UUID campaignId) throws Exception {
+         var file = awaitControl(name, timeout, true);
+         if (file.equals(CONTROL.resolve(name))) return true;
+         var cutoff = Instant.parse(JSON.readValue(file.toFile(), String.class));
+         var observations = audit.campaignAcceptanceTimes();
+-        if (SlowCampaignRequests.ENABLED) post("slow-receipts.json", SlowCampaignRequests.snapshot(observations));
++        saveSlowReceipts(observations);
+         post("timeout-acceptance", CampaignAcceptanceCheckpoint.at(cutoff, observations));
+         if (System.getProperty(CampaignTimeoutRehearsal.PROPERTY) != null) {
+             CampaignTimeoutRehearsal.writeWitness(CONTROL, endpoint, campaignId, observations);
+@@ -174,7 +184,7 @@
+                     endpoint.receiptSyncs();
+                     var observations = audit.campaignAcceptanceTimes();
+                     ReceiptGroupTiming.export(CONTROL.resolve("receipt-groups.bin"), observations);
+-                    if (SlowCampaignRequests.ENABLED) post("slow-receipts.json", SlowCampaignRequests.snapshot(observations));
++                    saveSlowReceipts(observations);
+                 } else if (CampaignReceiptSegments.ENABLED) {
+                     CampaignReceiptSegments.export(CONTROL.resolve("receipt-segments.bin"), audit.campaignAcceptanceTimes());
+                 }

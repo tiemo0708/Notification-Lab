@@ -6,7 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
-/** Optional test-only hooks for the single receipt store in the direct HTTP trial. */
+/** Test-only hooks for the isolated receipt store in direct HTTP and scheduled campaign trials. */
 public final class DirectReceiptWait {
     public static final boolean ENABLED = Boolean.getBoolean("direct.receiptWait");
     private static final int HISTORY = 8192;
@@ -140,16 +140,21 @@ public final class DirectReceiptWait {
             var foreign = new ArrayList<Map<String, Object>>();
             int last = newest, first = Math.max(1, last - HISTORY + 1);
             boolean historyCovered = first == 1;
-            for (int i = first; i <= last; i++) {
+            // Writes are serialized by the store monitor. Earlier durable groups cannot overlap this request.
+            for (int i = last; i >= first; i--) {
                 Group g = recent.get(i % HISTORY);
                 if (g == null || g.sequence != i) continue;
-                if (g.durable != null && member.trying != null && !g.durable.isAfter(member.trying)) historyCovered = true;
+                if (g.durable != null && member.trying != null && !g.durable.isAfter(member.trying)) {
+                    historyCovered = true;
+                    break;
+                }
                 if (g == own || g.write == null) continue;
                 if (overlaps(g.write, g.durable, member.trying, member.acquired, now)
                         || member.waits.stream().anyMatch(w -> overlaps(g.write, g.durable, w.start, w.returned, now))) {
                     foreign.add(groupSnapshot(g));
                 }
             }
+            java.util.Collections.reverse(foreign);
             out.put("foreignHistoryCovered", historyCovered);
             out.put("foreignWritesDuringWait", foreign);
         }

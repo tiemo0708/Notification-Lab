@@ -150,7 +150,7 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
              isolated_roles=False, isolated_mock_memory_mib=256, mock_memory_profile=False,
              mock_memory_boundaries_only=False, campaign_precheck_batch=None, precheck_100k=False,
              reproduce_realtime_timeout=None, segment_timing=False, file_io=False, receipt_sync_batch_size=None,
-             receipt_group_timing=False):
+             receipt_group_timing=False, slow_receipts=False):
     measure_mock_memory = mock_memory_profile or mock_memory_boundaries_only
     if measure_mock_memory and (not isolated_roles or (mock_memory_profile and mock_memory_boundaries_only)):
         raise ValueError("Select one Mock memory mode with isolated roles")
@@ -161,6 +161,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         flags.append(f"-Dcampaign.delivery.receiptSyncBatchSize={receipt_sync_batch_size}")
     if receipt_group_timing:
         flags.append("-Dcampaign.delivery.receiptGroupTiming=true")
+    if slow_receipts:
+        flags.append("-Dcampaign.delivery.slowReceipts=true")
     if segment_timing or receipt_group_timing:
         flags.append("-Dcampaign.delivery.segmentTiming=true")
     if file_io:
@@ -330,6 +332,14 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
                 raise RuntimeError("An isolated role exited abnormally")
             if receipt_sync_batch_size is not None and state["ExitCode"] == 0:
                 docker("cp", app + ":/lab/shared/receipt-sync.json", str(case / "receipt-sync.json"))
+            if slow_receipts:
+                # The Mock publishes the timeout snapshot before acknowledging the coordinator's cutoff.
+                capture = case / "slow-receipts.json"
+                copied = subprocess.run(["docker", "cp", app + ":/lab/shared/slow-receipts.json",
+                                         str(capture)], capture_output=True, text=True)
+                if copied.returncode or not capture.is_file():
+                    write_json(case / "slow-receipts-error.json",
+                               {"copyExitCode": copied.returncode, "regularFile": capture.is_file()})
             if (segment_timing or receipt_group_timing) and state["ExitCode"] == 0:
                 receipt_trace = "receipt-groups.bin" if receipt_group_timing else "receipt-segments.bin"
                 for filename in (receipt_trace, "window-campaign-a.bin", "window-campaign-b.bin"):
@@ -377,6 +387,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
                 from experiments.verify_unforced_campaign import summarize
             write_json(root / "summary.json", summarize(case, runtime))
             print("END", case.name, "event reconciliation passed", flush=True)
+            if slow_receipts and not (case / "slow-receipts.json").is_file():
+                raise RuntimeError("Reconciliation saved; the slow receipt evidence is missing")
         else:
             print("END", case.name, report.get("result"), report.get("mockAcceptanceElapsedMs"),
                   "mixed p95", report.get("mixedApiLatencyMs", {}).get("p95"), flush=True)
@@ -424,6 +436,8 @@ def main():
                         help="Compare durable Mock receipt groups with a fixed 1 ms collection window")
     parser.add_argument("--receipt-group-timing", action="store_true",
                         help="Record group collection, durable writes and the two workers' JDBC commits")
+    parser.add_argument("--slow-receipts", action="store_true",
+                        help="Keep the ten slowest campaign requests at the Mock and their receipt-group waits")
     parser.add_argument("--segment-timing", action="store_true",
                         help="Capture Mock receipt writes and actual worker commits for each 10,000 acceptances")
     parser.add_argument("--file-io", action="store_true",
@@ -431,6 +445,8 @@ def main():
     parser.add_argument("--reproduce-realtime-timeout", choices=("baseline", "mixed"),
                         help="Hold the first realtime POST in this phase until its five-second client deadline")
     args = parser.parse_args()
+    if args.slow_receipts and not args.receipt_group_timing:
+        parser.error("--slow-receipts requires --receipt-group-timing")
     if args.receipt_group_timing and args.receipt_sync_batch_size is None:
         parser.error("--receipt-group-timing requires --receipt-sync-batch-size")
     if args.receipt_sync_batch_size is not None and not (
@@ -467,6 +483,8 @@ def main():
     if args.campaign_rates and args.campaign_rates[0] == args.campaign_rates[1]:
         parser.error("Choose two distinct campaign rates")
     runtime = args.runtime.resolve()
+    if args.slow_receipts and not (runtime / "classes/dev/jinhyeon/notificationlab/experiments/SlowCampaignRequests.class").is_file():
+        parser.error("Build the diagnostic Mock with scripts/prepare_campaign_slow_receipts.py")
     if args.receipt_group_timing and not (runtime / "classes/dev/jinhyeon/notificationlab/experiments/ReceiptGroupTiming.class").is_file():
         parser.error("Compile the receipt-group timing overlay for this measurement")
     if args.file_io and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignFileIo.class").is_file():
@@ -523,7 +541,7 @@ def main():
                  campaign_precheck_batch=args.campaign_precheck_batch, precheck_100k=args.precheck_100k,
                  reproduce_realtime_timeout=args.reproduce_realtime_timeout, segment_timing=args.segment_timing,
                  file_io=args.file_io, receipt_sync_batch_size=args.receipt_sync_batch_size,
-                 receipt_group_timing=args.receipt_group_timing)
+                 receipt_group_timing=args.receipt_group_timing, slow_receipts=args.slow_receipts)
         return
     if args.compare == "warm-partitions":
         failures = []
