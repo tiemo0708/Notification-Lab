@@ -2440,6 +2440,66 @@ python3 -B -m scripts.experiments.analyze_campaign_shared_disk \
   build/reports/campaign-shared-disk-recheck.json
 ```
 
+## 통과했던 허가 전 묶음 구성의 10만 건 반복 검증
+
+2026-12-08에 로컬 Docker의 전체 발송 경로로 미리 준비한 합성 캠페인 10만 건을 두 번 보냈다. 12월 5일 마지막 수락 115.782초와 실시간 API p95 8.37ms를 기록했던 구성의 재현성을 확인했다. 기준은 예약 시각부터 마지막 고유 Mock 수락까지 120초 이내, 그동안 보낸 실시간 접수 API의 클라이언트 p95 50ms 이하다. [이전 통과 회차](experiments/s9-local-campaign-precheck-reverse-100k-2026-12-05.json) · [이번 측정 자료](experiments/s9-local-campaign-target-repeats-100k-2026-12-08.json)
+
+- Docker CPU 0~3을 공유하고 MySQL은 2 vCPU로 제한했다. 균등 배정한 Kafka 4파티션을 두 워커 JVM이 컨슈머 2개씩 처리했다. HTTP Mock은 과거 통과 조건인 384MiB로 고정했다. 12월 7일의 디스크 위치 비교는 768MiB로 수행한 별도 실험이다.
+- 캠페인 허가 전 DB 확인, 허가 후 선점, 성공 결과 커밋의 상한은 각각 5건이다. 캠페인 허가는 초당 1,000건, Mock의 설정 지연은 1ms였다. 두 회차는 같은 합성 대상을 쓰고 매번 새 DB와 토픽에서 시작했다. 컨슈머별로 600건을 예열하고 실시간 기준 요청 50건을 보냈다. 캠페인 중에는 앞선 API 응답을 받은 뒤 200ms를 두고 다음 요청을 보냈다.
+- JVM 실행 옵션, 컨테이너 이미지와 CPU·메모리 제한, DB 내구성 설정을 이전 통과 회차 원본과 비교했다. 이번 두 회차는 12월 5일 타임아웃 기록을 추가한 재측정(138.289초, 13.67ms)과 같은 클래스·의존 JAR을 사용했다. 타임아웃을 주입하지 않았다. 실험 외 로컬 컨테이너 한 개도 가동 중이어서 과거 실행과 호스트 부하까지 같았는지는 확인할 수 없다. [동일 빌드의 이전 재측정](experiments/s9-local-campaign-precheck-repeat-100k-2026-12-05.json)
+
+| 회차 | 첫 수락 | 95,000번째 수락 | 마지막 수락 | 평균 수락/초 | 발송 중 실시간 API p95 | 두 기준 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 1 | 0.210초 | 181.810초 | 190.919초 | 523.78 | 34.54ms (866건) | 시간 초과 |
+| 2 | 0.263초 | 328.991초 | 360.165초 | 277.65 | 112.66ms (1,500건) | 양쪽 초과 |
+
+두 회차 모두 95,000번째 수락 전에 이미 120초가 지났다. 마지막 5,000건은 각각 9.110초와 31.174초가 걸렸다. 100만 건 20분에 필요한 평균은 약 833.34건/초다. 이번에 더 빨랐던 회차를 기준으로도 처리량을 약 59.1% 높여야 한다. 실측 규모는 회차당 10만 건이다.
+
+**느려진 구간.** 워커 타이머는 단계 한 번의 평균 경과 시간을 측정한다. 선점과 결과 저장에는 최대 5건이 들어가고 공급자 시간은 HTTP 호출 한 번 기준이다. 네 컨슈머가 동시에 일하므로 단계 평균을 더해 캠페인 경과 시간을 계산할 수 없다.
+
+| 단계 평균 | 12월 5일 통과 회차 | 이번 1회 | 이번 2회 |
+| --- | ---: | ---: | ---: |
+| 허가 전 DB 확인 | 0.44ms | 0.82ms | 1.09ms |
+| 허가 후 선점 | 3.00ms | 6.25ms | 9.89ms |
+| 공급자 호출 | 2.59ms | 4.90ms | 10.14ms |
+| 결과 저장·커밋 | 2.68ms | 5.82ms | 14.10ms |
+
+실시간 API에서 50ms를 넘긴 요청은 첫 회차 28건 중 3건, 두 번째 126건 중 80건에서 JDBC 커밋이 해당 요청 응답 시간의 절반을 넘었다. 전체 실시간 요청에서 JDBC 커밋 자체의 p95는 10.98ms와 57.56ms였다. 같은 두 회차에서 Linux가 기록한 I/O 대기 시간 비율(`io.pressure some`)은 MySQL에서 9.94%에서 16.38%로, Mock에서 6.17%에서 10.16%로 높아졌다. 이 비율은 해당 컨테이너의 작업 중 하나 이상이 I/O 때문에 대기한 시간의 비중이다. [Linux PSI 문서](https://docs.kernel.org/accounting/psi.html)
+
+다음 계측에서는 느린 JDBC 커밋의 시작·종료와 MySQL redo·binlog 동기화 이벤트를 같은 시간축에 맞춘다. 기존 768MiB 원본은 2,000건 구간별 합계를 보관한다. 예를 들어 가장 느렸던 API의 JDBC 커밋(1,112.64ms)이 포함된 98,001~100,000번째 수락 구간에는 redo 동기화 2,302회, binlog 동기화 900회가 들어 있다. 그중 어느 이벤트가 이 요청과 겹쳤는지는 개별 이벤트의 시작·종료 시각이 필요하다. [기존 구간 분석](#단일-ssd에서-후반-쓰기와-실시간-api-커밋-대기-재분석) · [MySQL 8.4 대기 이벤트 타이머](https://dev.mysql.com/doc/refman/8.4/en/performance-schema-events-waits-current-table.html)
+
+**발송 정합성.** 두 회차 모두 캠페인 대상 100,000건에 고유 영수증 100,000건이 대응했다.
+
+| 회차 | 예열·실시간 포함 MySQL↔H2 일치 | 추가 발송 시도 | 기존 영수증 재응답 | 추가 저장 | 최종 Kafka 지연 / DLQ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 103,316 | 0 | 0 | 0 | 0 / 0 |
+| 2 | 103,950 | 28 | 28 | 0 | 0 / 0 |
+
+두 번째 회차의 추가 시도는 캠페인 27건과 실시간 1건이었다. 각각 첫 시도는 `HTTP_UNKNOWN_TIMEOUT`으로 기록됐고, 재시도는 기존 영수증으로 성공했다. DB·H2 전수 대조와 HTTP 관측을 합쳐 유실·중복 저장이 0건임을 확인했다. 회차별 19개 Kafka 파티션의 커밋 오프셋이 끝 오프셋과 일치했다. 실측한 수락 경계는 HTTP Mock의 영수증 저장까지다.
+
+두 부하 테스트와 분석 테스트 93개를 새로 실행했다. 분석 결과를 두 번 생성해 바이트 단위로 대조했다. 기본 `./gradlew --offline --console=plain test`는 `:test UP-TO-DATE`였고 기존 XML에 57개 클래스·473건이 기록돼 있었다. 실험 라벨의 로컬 컨테이너·네트워크·볼륨은 종료 후 각각 0개였다.
+
+### 재현
+
+이전에 준비한 런타임과 합성 캠페인 ID 파일을 사용한다. 매회 새 출력 디렉터리에서 실행한다.
+
+```bash
+runtime=build/reports/s9-local-campaign-timeout-checkpoint-20261205/runtime
+campaign_id=build/reports/s9-local-campaign-receipt-reverse-100k-20261207/synthetic-id.txt
+out=build/reports/s9-campaign-target-repeats-rerun
+for slot in 01-grouped 02-grouped
+do
+  python3 -B scripts/run_shared_cpu_comparison.py "$runtime" "$out/$slot" "$campaign_id" \
+    --compare unforced-retry --request-partitions 4 --guarded-result-update false \
+    --http-cpu-window --isolated-roles --isolated-mock-memory-mib 384 \
+    --mock-memory-boundaries-only --campaign-precheck-batch true --precheck-100k
+done
+python3 -B -m scripts.experiments.verify_campaign_target_repeats "$out" "$runtime" \
+  docs/experiments/s9-local-campaign-precheck-reverse-100k-2026-12-05.json \
+  docs/experiments/s9-local-campaign-precheck-repeat-100k-2026-12-05.json "$out/verified.json" \
+  --passing-run build/reports/s9-local-campaign-precheck-reverse-100k-20261205/grouped
+```
+
 ## AWS가 필요한가
 
 별도 PC/서버가 있으면 AWS 없이도 부하 발생기와 앱을 다른 머신에 배치할 수 있다.
