@@ -2786,6 +2786,78 @@ run_limit 01-limit-1 1 && run_limit 02-limit-2 2 &&
     "$sessions/measured" "$sessions/runtime" "$reference" "$out/verified.json" --reverse-of "$forward_report"
 ```
 
+## MySQL 상세 추적을 끈 10만 건과 켠 10만 건 비교
+
+2026-12-08에 로컬 Docker에서 같은 합성 캠페인 10만 건씩을 추적 끔→켬 순서로 발송했다. 두 회차 모두 4파티션·4컨슈머(워커 JVM 2개), 워커 JVM당 동시 DB 쓰기 상한 1개, Mock 384MiB, 캠페인 허가 초당 1,000건, 허가 전 확인·선점·결과 저장은 각각 최대 5건으로 실행했다. MySQL 8.4.8의 `sync_binlog`와 `innodb_flush_log_at_trx_commit`은 모두 1이다. 예열 2,400건과 실시간 기준 요청 50건은 예약 167.9초·168.5초 전에 각각 끝났다. [실행 파일과 설정을 대조한 기준 회차](#캠페인-워커당-db-쓰기-동시성-역순-비교) · [이번 측정 자료](experiments/s9-local-campaign-trace-overhead-100k-2026-12-08.json)
+
+추적을 켠 회차에는 실시간 API JDBC 커밋을 MySQL 파일 동기화 및 같은 세션의 완료 대기 이력과 연결하는 두 옵션을 함께 적용했다. MySQL 계측 설정과 관찰 쿼리가 함께 바뀐다. 두 회차 모두 클라이언트 API 지연, 워커 단계 타이머, Mock 수락·영수증 및 Kafka 오프셋을 기록했다. 준비 시간은 240초, JUnit 대기는 20분, Docker 연결 대기는 22분, Mock 체크포인트 대기는 15분으로 맞췄다. 수락 시간은 예약 시각부터 계산했다. [상세 추적의 MySQL 대기 연결 방법](#느린-실시간-api의-mysql-커밋-대기)
+
+### 예약 후 수락과 실시간 API
+
+| 상세 추적 | 첫 수락 | 95,000번째 수락 | 마지막 수락 | 평균 수락/초 | 실시간 API p95 (표본) | 120초 / 50ms |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 끔 | 0.294초 | 167.577초 | 176.324초 | 567.14건 | 22.52ms (830건) | 초과 / 충족 |
+| 켬 | 0.255초 | 351.743초 | 375.946초 | 266.00건 | 124.78ms (1,584건) | 초과 / 초과 |
+
+추적을 켠 회차에서 마지막 수락은 199.622초 길었고, 평균 처리량은 초당 301.14건 낮았으며, 실시간 API p95는 102.26ms 길었다. 예약 후 처음 120초에 시작한 실시간 요청만 집계해도 p95는 22.11ms와 53.90ms였다. 원본의 `startAfterMillis - drainStartAfterMillis`로 구간을 분리하고 응답 시간을 다시 정렬했다. 같은 순서에서 회차당 한 번 측정했기 때문에 관측 차이에는 실행 순서와 호스트 부하 변동이 포함될 수 있다.
+
+상세 추적을 끈 회차의 95,000번째 수락도 167.577초였다. 마지막 수락을 120초로 줄이려면 평균 수락이 567.14건/초에서 약 833.33건/초로 올라야 한다. 두 회차 모두 수락 목표를 초과했고, API p95 기준은 추적을 끈 회차가 충족했다.
+
+### 워커의 DB 처리와 HTTP 호출
+
+| 상세 추적 | 워커 선점 평균 | 공급자 호출 평균 | 결과 저장 평균 | 평균 HTTP 동시 요청 추정 | Mock 관측 최대 동시 요청 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 끔 | 6.06ms | 4.42ms | 5.45ms | 2.50개 | 4개 |
+| 켬 | 9.83ms | 10.83ms | 15.07ms | 2.88개 | 4개 |
+
+평균 동시 호출 추정치는 캠페인 워커의 공급자 호출 누적 시간을 예약 이후 마지막 수락까지의 시간으로 나눴다. Mock의 최대값은 서버가 관찰한 수치다. CPU·입출력 관측 구간에서 작업 일부가 입출력을 기다린 시간 비율(PSI some)은 MySQL 9.27→18.29%, Mock 5.82→11.03%였다. 추적을 켠 회차의 50ms 초과 API 116건 중 88건은 JDBC 커밋이 응답 시간의 절반을 넘었다. 이 중 87건의 MySQL 커밋 문장을 확인했고, 그 문장 시간 합계의 38.25%는 그룹 커밋 완료 대기로 집계됐다.
+
+후속 비교에서는 상세 추적을 끄고 캠페인 HTTP 동시 요청 상한을 4개와 6개로 바꿔 실제 평균·최대 동시 요청과 MySQL 대기, 실시간 API p95를 함께 본다.
+
+### 발송 정합성과 테스트
+
+| 상세 추적 | 캠페인 고유 수락 | 예열·실시간 포함 영수증 일치 | 추가 시도 / 기존 영수증 반환 | 누락 / 중복 저장 | Kafka 최종 지연 / DLQ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 끔 | 100,000 | 103,280 | 0 / 0 | 0 / 0 | 0 / 0 |
+| 켬 | 100,000 | 104,034 | 39 / 39 | 0 / 0 | 0 / 0 |
+
+캠페인 20만 건을 고유 수락했고 예열·실시간을 포함한 MySQL 발송 기록과 H2 영수증 207,314쌍을 확인했다. 두 회차에서 요청·재시도·DLQ 토픽의 19개 파티션을 각각 대조했다. 추적을 켠 회차의 타임아웃 후 39회 추가 호출에는 기존 영수증이 반환됐다. 부하 JUnit 2개, JDBC 쓰기 상한·롤백 검증 3개, Python 테스트 116개가 새로 통과했다. 기본 Gradle 테스트는 기존 57개 클래스의 473건을 재사용했다. 실험용 Docker 컨테이너·네트워크·볼륨의 잔여는 각각 0개였다.
+
+### 재현
+
+직전 쓰기 동시성 실험의 런타임을 복사한다. Mock의 체크포인트 대기 제한만 별도 옵션으로 받아, 추적을 켜고 끈 두 회차에 같은 제한을 적용한다. 이전 런타임에서 변경된 바이너리는 Mock 체크포인트를 기다리는 테스트 클래스 하나다.
+
+```bash
+base=build/reports/s9-local-campaign-write-limit-100k-20261208/runtime
+prior=build/reports/s9-local-campaign-write-limit-reverse-100k-20261208/01-limit-1
+mock=build/reports/s9-local-campaign-commit-file-overlap-100k-20261208/src/IsolatedCampaignMock.java
+out=build/reports/s9-local-campaign-trace-overhead-rerun
+source_path="$out/overlay/scripts/experiments"
+campaign_id=build/reports/s9-local-campaign-receipt-reverse-100k-20261207/synthetic-id.txt
+ref=docs/experiments/s9-local-campaign-write-limit-reverse-100k-2026-12-08.json
+
+mkdir -p "$source_path"
+cp -R "$base" "$out/runtime"
+cp "$mock" "$source_path/"
+git apply --directory="$out/overlay" docs/experiments/s9-scheduled-campaign-mock-checkpoint-timeout.patch
+javac --release 21 -parameters -proc:none -cp "$base/classes:$base/lib/*" \
+  -d "$out/runtime/classes" "$source_path/IsolatedCampaignMock.java"
+
+run_trace() {
+  name="$1"
+  shift
+  python3 -B scripts/run_shared_cpu_comparison.py "$out/runtime" "$out/$name" "$campaign_id" \
+    --compare unforced-retry --request-partitions 4 --guarded-result-update false --http-cpu-window \
+    --isolated-roles --isolated-mock-memory-mib 384 --mock-memory-boundaries-only \
+    --campaign-precheck-batch true --precheck-100k --campaign-write-limit 1 \
+    --schedule-lead-seconds 240 --extended-timeouts "$@"
+}
+run_trace 01-tracing-off &&
+  run_trace 02-tracing-on --commit-file-overlap --commit-session-waits &&
+  python3 -B -m scripts.experiments.compare_campaign_trace_overhead "$out" "$out/runtime" \
+    "$prior" "$base" "$ref" "$out/verified.json"
+```
+
 ## AWS가 필요한가
 
 별도 PC/서버가 있으면 AWS 없이도 부하 발생기와 앱을 다른 머신에 배치할 수 있다.

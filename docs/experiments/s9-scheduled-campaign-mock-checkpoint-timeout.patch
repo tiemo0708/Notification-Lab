@@ -1,0 +1,13 @@
+--- a/scripts/experiments/IsolatedCampaignMock.java
++++ b/scripts/experiments/IsolatedCampaignMock.java
+@@ -150,7 +150,9 @@
+             post("armed", topology);
+             while (Instant.now().isBefore(scheduled)) Thread.sleep(5);
+             audit.startCpuWindow(window);
+-            if (!receivedControl("checkpoint", Duration.ofMinutes(CampaignCommitSync.ENABLED ? 15 : 8), audit, endpoint, campaignId)) return;
++            int checkpointMinutes = Integer.getInteger("campaign.delivery.mockCheckpointMinutes",
++                    CampaignCommitSync.ENABLED ? 15 : 8);
++            if (!receivedControl("checkpoint", Duration.ofMinutes(checkpointMinutes), audit, endpoint, campaignId)) return;
+             var receipts = Map.<String, String>of();
+             if (Boolean.getBoolean("campaign.delivery.precheck100k")) {
+                 UnforcedCampaignEvidence.exportReceipts(endpoint, CONTROL.resolve("receipts.tsv"));

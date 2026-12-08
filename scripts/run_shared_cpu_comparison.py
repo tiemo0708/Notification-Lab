@@ -29,6 +29,8 @@ and CampaignCommitSync.java. The observer records on the coordinator and shares 
 For --commit-session-waits, also apply s9-scheduled-campaign-commit-session-waits.patch to CampaignCommitSync.java
 and compile it with CampaignSessionWaits.java.
 For --campaign-write-limit, add s9-scheduled-campaign-write-limit.patch to the pilot and compile CampaignWriteLimit.java.
+For --extended-timeouts, apply s9-scheduled-campaign-mock-checkpoint-timeout.patch to the commit file overlap
+version of IsolatedCampaignMock.java and recompile it.
 For --receipt-sync-batch-size, compile the current Mock sources and apply s9-scheduled-campaign-receipt-sync.patch to the isolated Mock harness.
 For --receipt-group-timing, layer s9-scheduled-campaign-receipt-group-timing.patch and compile ReceiptGroupTiming.java.
 All images must be cached.
@@ -48,6 +50,7 @@ IMAGES = {"mysql": "mysql:8.4.8", "kafka": "apache/kafka:4.0.2",
           "redis": "redis:7.4.11-alpine", "app": "eclipse-temurin:21-jre"}
 MEMORY_PROFILE_FLAG = "-Dcampaign.delivery.mockMemoryProfile=true"
 JUNIT_LIMIT = "-Djunit.jupiter.execution.timeout.test.method.default="
+MOCK_CHECKPOINT_LIMIT = "-Dcampaign.delivery.mockCheckpointMinutes=15"
 COORDINATOR_MIB_BY_MOCK_MIB = {256: 896, 384: 768, 768: 768}
 FLAGS = [
     "-Xms128m", "-Xmx768m", "-XX:ActiveProcessorCount=4",
@@ -245,7 +248,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
              mock_memory_boundaries_only=False, campaign_precheck_batch=None, precheck_100k=False,
              reproduce_realtime_timeout=None, segment_timing=False, file_io=False, receipt_sync_batch_size=None,
              receipt_group_timing=False, slow_receipts=False, receipt_storage=None, commit_file_overlap=False,
-             commit_session_waits=False, campaign_write_limit=None, schedule_lead_seconds=None):
+             commit_session_waits=False, campaign_write_limit=None, schedule_lead_seconds=None,
+             extended_timeouts=False):
     measure_mock_memory = mock_memory_profile or mock_memory_boundaries_only
     if measure_mock_memory and (not isolated_roles or (mock_memory_profile and mock_memory_boundaries_only)):
         raise ValueError("Select one Mock memory mode with isolated roles")
@@ -268,8 +272,12 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         flags.append(f"-Dcampaign.delivery.workerWriteLimit={campaign_write_limit}")
     if commit_file_overlap:
         flags.append("-Dcampaign.delivery.commitFileOverlap=true")
+    use_long_timeouts = commit_file_overlap or extended_timeouts
+    if use_long_timeouts:
         # Preparation, delivery and final reconciliation all count against the JUnit wall clock.
         flags[flags.index(JUNIT_LIMIT + "10m")] = JUNIT_LIMIT + "20m"
+    if extended_timeouts:
+        flags.append(MOCK_CHECKPOINT_LIMIT)
     if reproduce_realtime_timeout:
         flags.append(f"-Dcampaign.delivery.reproduceRealtimeTimeout={reproduce_realtime_timeout}")
     if precheck_100k:
@@ -429,12 +437,15 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         docker("cp", str(runtime), app + ":/runtime")
         launch = dict(startedUtc=started, cpuSet=mask, campaignRate=campaign_rate, flags=flags,
                       images=images, network="internal bridge, no published ports")
+        attach_timeout = 1320 if use_long_timeouts else 780
+        if extended_timeouts:
+            launch.update(mysqlOptions=mysql_options, testAttachTimeoutSeconds=attach_timeout)
         if measure_mock_memory:
             launch["peerExperimentFlags"] = forwarded
         write_json(case / "launch.json", launch)
         with (case / "console.log").open("w") as log:
             try:
-                docker("start", "--attach", app, stdout=log, stderr=subprocess.STDOUT, timeout=1320 if commit_file_overlap else 780)
+                docker("start", "--attach", app, stdout=log, stderr=subprocess.STDOUT, timeout=attach_timeout)
             except subprocess.CalledProcessError:
                 pass  # Inspect the test's status and collect its evidence even on failure.
         state = json.loads(output("inspect", "--format", "{{json .State}}", app))
@@ -575,6 +586,8 @@ def main():
                         help="Limit simultaneous write transactions in each isolated campaign worker JVM")
     parser.add_argument("--schedule-lead-seconds", type=int,
                         help="Allow this many seconds for preloading, warmup and baseline before scheduled delivery")
+    parser.add_argument("--extended-timeouts", action="store_true",
+                        help="Use the same JUnit, Docker and Mock timeouts with detailed tracing on or off")
     parser.add_argument("--file-io", action="store_true",
                         help="Observe Linux I/O pressure, H2 file forces and MySQL file sync waits")
     parser.add_argument("--reproduce-realtime-timeout", choices=("baseline", "mixed"),
@@ -602,6 +615,8 @@ def main():
         parser.error("--campaign-write-limit requires the isolated unforced campaign workers")
     if args.schedule_lead_seconds is not None and (args.schedule_lead_seconds <= 0 or args.compare != "unforced-retry"):
         parser.error("--schedule-lead-seconds requires a positive lead for the unforced scheduled campaign")
+    if args.extended_timeouts and not (args.isolated_roles and args.compare == "unforced-retry"):
+        parser.error("--extended-timeouts requires the isolated unforced campaign")
     if args.segment_timing and not args.precheck_100k:
         parser.error("--segment-timing requires --precheck-100k")
     if args.reproduce_realtime_timeout and not (args.isolated_roles and args.compare == "unforced-retry"):
@@ -644,6 +659,10 @@ def main():
         if (not (package / "CampaignWriteLimit.class").is_file()
                 or b"campaign.delivery.workerWriteLimit" not in (package / "CampaignDeliveryPilotTest.class").read_bytes()):
             parser.error("Compile CampaignWriteLimit with the patched worker pilot")
+    if args.extended_timeouts:
+        mock = runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/IsolatedCampaignMock.class"
+        if not mock.is_file() or b"campaign.delivery.mockCheckpointMinutes" not in mock.read_bytes():
+            parser.error("Compile IsolatedCampaignMock with the configurable checkpoint timeout patch")
     if args.file_io and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignFileIo.class").is_file():
         parser.error("Compile the scheduled file I/O overlay for --file-io")
     if args.segment_timing and not (
@@ -701,7 +720,7 @@ def main():
                  receipt_group_timing=args.receipt_group_timing, slow_receipts=args.slow_receipts,
                  receipt_storage=args.receipt_storage, commit_file_overlap=args.commit_file_overlap,
                  commit_session_waits=args.commit_session_waits, campaign_write_limit=args.campaign_write_limit,
-                 schedule_lead_seconds=args.schedule_lead_seconds)
+                 schedule_lead_seconds=args.schedule_lead_seconds, extended_timeouts=args.extended_timeouts)
         return
     if args.compare == "warm-partitions":
         failures = []
