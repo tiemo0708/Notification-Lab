@@ -2632,6 +2632,90 @@ python3 -B -m scripts.experiments.summarize_campaign_session_waits "$out/measure
   "$base/confirmed" "$base/runtime" "$ref" "$out/verified.json"
 ```
 
+## 캠페인 워커당 DB 쓰기 동시성 2개와 1개 비교
+
+2026-12-08에 두 캠페인 워커가 실시간 API와 같은 MySQL을 사용할 때, 워커가 동시에 시작할 수 있는 쓰기를 줄이면 실시간 요청의 커밋 대기가 줄어드는지 측정했다. 캠페인 워커는 JVM 두 개에 컨슈머를 두 개씩 두었다. 쓰기 상한이 JVM당 2개면 두 워커를 합쳐 최대 4개, JVM당 1개면 최대 2개다. 실시간 API와 Relay에는 이 상한을 적용하지 않았다. [직전 실시간 커밋 대기 실험](#느린-실시간-api의-mysql-커밋-대기) · [두 회차 검증 자료](experiments/s9-local-campaign-write-limit-100k-2026-12-08.json)
+
+| 워커 JVM당 동시 쓰기 | 첫 수락 | 95,000번째 수락 | 마지막 수락 | 평균 수락/초 | 실시간 API p95 (표본) | 120초 / 50ms 충족 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 2개 | 0.572초 | 517.735초 | 541.309초 | 184.74건 | 102.68ms (2,230건) | 초과 / 초과 |
+| 1개 | 0.240초 | 355.675초 | 373.128초 | 268.00건 | 194.40ms (1,551건) | 초과 / 초과 |
+
+1개 조건의 마지막 수락은 2개 조건 대비 -168.181초, 평균 수락 속도는 +83.27건/초, 실시간 접수 API p95는 +91.72ms였다. 10만 건을 120초 안에 수락하려면 예약 시각부터 평균 833.33건/초 이상이 필요하다. 두 기준을 함께 충족한 회차는 0/2회였다.
+
+### 워커가 쓰기 허가와 MySQL 커밋을 기다린 시간
+
+| 상한 | 워커 | 관측 동시 쓰기 최대 | 쓰기 커밋 | 허가를 기다린 쓰기 | 누적 허가 대기 | 전체 쓰기 1회당 평균 대기 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 2 | campaign-a | 2 | 20,907 | 118 | 7.542초 | 0.361ms |
+| 2 | campaign-b | 2 | 20,887 | 101 | 9.407초 | 0.450ms |
+| 1 | campaign-a | 1 | 20,460 | 5,110 | 61.116초 | 2.987ms |
+| 1 | campaign-b | 1 | 20,445 | 5,299 | 69.680초 | 3.408ms |
+
+워커 두 대에서 쓰기 허가를 기다린 비율은 각각 219/41,794건(0.52%)과 10,409/40,905건(25.45%)이었다. 스레드별 대기를 합산한 값은 16.948초와 130.795초였다. 이 합계에는 여러 스레드가 같은 시간에 기다린 구간도 들어간다. 허가 시간 초과와 트랜잭션 시작 실패는 두 회차 모두 0건이었다. 워커에서 측정한 DB 선점 1회 평균은 15.96→10.09ms, 결과 처리 1회 평균은 20.10→15.59ms, 공급자 호출 1회 평균은 14.83→10.62ms였다. 세 단계 모두 1개 회차에서 짧아졌다.
+
+| 상한 | 실시간 API 50ms 초과 | 그중 JDBC 커밋 비중 >50% | 확인한 MySQL 문장 | 그룹 완료 대기 합계 | 확인한 문장 1건당 그룹 대기 | 문장 시간 중 그룹 대기 / 직접 binlog 동기화 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 228/2,230 (10.22%) | 126 | 120 | 16.373초 | 136.44ms | 50.19% / 11.80% |
+| 1 | 118/1,551 (7.61%) | 94 | 93 | 17.633초 | 189.60ms | 49.92% / 7.42% |
+
+50ms를 넘고 JDBC 커밋이 응답의 절반을 초과한 요청 중 같은 MySQL 문장을 확인한 건수는 각각 120/126건과 93/94건이었다. 확인한 커밋 문장당 평균 그룹 완료 대기는 136.44ms와 189.60ms였다. 여기서 그룹 완료 대기는 MySQL 세션이 같은 그룹의 커밋 완료 신호를 기다린 시간이다. 표의 비율은 이력을 확인한 커밋 문장 시간 합계를 분모로 썼다. 실시간 API p95는 캠페인 발송 중 보낸 전체 실시간 요청을 대상으로 계산했다. 전체 요청 중 50ms를 넘긴 비율은 10.22%에서 7.61%로 줄었지만, 95번째 백분위에 해당하는 요청은 102.68ms에서 194.40ms로 길어졌다. 두 설정을 한 방향으로 한 번씩 측정했기 때문에 시간 차이에는 실행 순서와 회차별 부하 편차가 함께 들어갈 수 있다.
+
+상한 2개일 때 느린 커밋 6건에서는 실행 중인 문장을 포착하지 못했다. 상한 1개일 때 실시간 요청 752번은 JDBC 커밋 375.766ms, MySQL 커밋 문장 362.494ms, 하위 대기 합계 375.826ms로 기록됐다. 하위 대기가 문장보다 13.333ms 길어 기존 허용 오차(0.1ms와 문장 시간 1% 중 큰 값)를 초과했다. 이 요청은 실시간 API p95와 50ms 초과 건수에 포함하고 그룹 대기 시간 집계에서 제외했다. MySQL 8.4는 대기에 사이클 타이머, 문장에 별도 시간 타이머를 사용한다. 이 사례의 오차 원인은 별도로 확인하지 못했다. [MySQL 이벤트 타이머](https://dev.mysql.com/doc/refman/8.4/en/performance-schema-timing.html)
+
+### 수락·재시도 정합성과 예열 재실행
+
+| 상한 | 캠페인 고유 수락 | 예열·실시간 포함 MySQL↔H2 영수증 일치 | 추가 발송 시도 | 기존 영수증 재응답 | 캠페인 누락 / 추가 저장 | Kafka 최종 지연 / DLQ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 100,000 | 104,680 | 22 | 22 | 0 / 0 | 0 / 0 |
+| 1 | 100,000 | 104,001 | 44 | 44 | 0 / 0 | 0 / 0 |
+
+캠페인 고유 수락은 합계 20만 건, 예열·실시간을 포함한 MySQL↔H2 영수증 일치는 208,681쌍이었다. 캠페인 수락 누락 0건, 추가 영수증 저장 0건, 두 회차 최종 Kafka 지연과 DLQ는 각각 0건이었다. 추가 시도는 MySQL 발송 시도 이력에서, 기존 영수증 재응답은 Mock의 멱등성 카운터에서 각각 읽었다. 고유 수락은 Mock에 저장된 수락을 뜻한다.
+
+처음 시도한 상한 2개 회차는 사전 저장에 94.489초가 걸렸고 예약까지 38.995초가 남았다. 예열 2,400건 완료를 기다리다 60초 제한에 걸려 발송 비교에서 제외했다. 당시 실시간 API 측정은 0건이었고 예열 완료 건수는 저장되지 않았다. 본 측정 두 회차의 예약 전 준비 시간을 140초에서 240초로 늘렸다. 예열과 기준 요청 50건은 예약보다 각각 118.1초, 119.7초 먼저 끝났다. 두 회차 모두 캠페인 수락 시간은 예약 시각부터 계산했다.
+
+본 부하 JUnit 2개, 실제 JDBC 트랜잭션을 사용하는 상한·롤백·읽기 검증 3개, Python 테스트 111개를 새로 실행해 통과했다. 직전 세션 대기 요약을 다시 생성해 원본 JSON과 바이트 단위로 일치함을 확인했다. 기본 Gradle 테스트는 기존 57개 클래스의 473건을 재사용했다. 실험용 Docker 컨테이너·네트워크·볼륨 잔여는 각각 0개였다. 다음에는 같은 조건에서 1개→2개로 순서를 바꿔 마지막 수락, 실시간 API p95와 느린 커밋의 그룹 대기 차이가 반복되는지 확인한다.
+
+### 재현과 검증 경계
+
+측정 조건은 로컬 Docker의 4파티션·4컨슈머(워커 JVM 2개), Mock 384MiB, 사전 준비된 합성 캠페인 100,000건, 균등 파티션 배정, 허가 전 확인·선점·결과 최대 5건, 캠페인 초당 허가 1,000건이다. 실시간 API는 직전 응답이 돌아온 뒤 200ms 후 다음 요청을 보냈다. MySQL 내구성은 두 회차 모두 `sync_binlog=1`, `innodb_flush_log_at_trx_commit=1`이다. 각 회차에 빈 실험 DB·Kafka·Mock을 사용했다.
+
+- 측정용 리스너를 캠페인 워커 두 JVM의 JDBC 트랜잭션 매니저에만 등록했다. 각 JVM은 쓰기 트랜잭션을 시작하기 전에 허가를 받고, 커밋·롤백 완료 또는 시작 실패 시 반환한다. 기존 트랜잭션에 참여하는 개별 결과 갱신은 바깥의 묶음 쓰기 허가를 공유한다. 읽기 전용 사전 확인, 공급자 HTTP 호출, 실시간 API 및 Relay는 기존 경로로 실행했다. [Spring Framework 6.2.19 트랜잭션 시작 순서](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java#L490-L505) · [커밋 후 완료 통지](https://github.com/spring-projects/spring-framework/blob/v6.2.19/spring-tx/src/main/java/org/springframework/transaction/support/AbstractPlatformTransactionManager.java#L778-L793)
+- 워커별로 예열 종료 시점과 발송 종료 시점의 차이를 계산했다. 허가를 얻은 횟수와 실제 완료된 쓰기 수를 맞추고, 묶음 선점·결과 건수는 앱의 기존 커밋 카운터와 각각 대조했다. 쓰기 1·2개가 동시에 진행된 횟수로 측정 구간의 실제 상한도 확인했다. 허가 대기 시간은 스레드별 누적값이다.
+- MySQL 그룹 커밋 대기는 실시간 API가 50ms를 초과하고 JDBC 커밋이 응답 시간의 절반을 넘긴 요청에서 집계했다. 실행 중 동일 세션의 문장 번호를 확인한 뒤 완료된 하위 대기만 사용했다. 요청 수와 이력을 확인한 요청 수를 함께 기록했다. [세션과 MySQL 대기 이력을 연결하는 방법](#느린-실시간-api의-mysql-커밋-대기)
+
+직전 세션 대기 실험에서 검증한 런타임 및 파일 동기화 실험에서 컴파일한 파일럿 소스를 사용한다. `out`에는 새 출력 디렉터리를 지정한다.
+
+```bash
+base=build/reports/s9-local-campaign-commit-session-waits-100k-20261208
+pilot=build/reports/s9-local-campaign-commit-file-overlap-100k-20261208/src/CampaignDeliveryPilotTest.java
+out=build/reports/s9-campaign-write-limit-rerun
+src="$out/overlay/src/test/java/dev/jinhyeon/notificationlab/campaign/batch"
+campaign_id=build/reports/s9-local-campaign-receipt-reverse-100k-20261207/synthetic-id.txt
+ref=docs/experiments/s9-local-campaign-commit-session-waits-100k-2026-12-08.json
+mkdir -p "$src" "$out/checks"
+cp -R "$base/runtime" "$out/runtime"
+cp "$pilot" "$src/"
+git apply --directory="$out/overlay" docs/experiments/s9-scheduled-campaign-write-limit.patch
+javac --release 21 -parameters -proc:none -cp "$base/runtime/classes:$base/runtime/lib/*" -d "$out/runtime/classes" \
+  "$src/CampaignDeliveryPilotTest.java" scripts/experiments/CampaignWriteLimit.java
+javac --release 21 -parameters -proc:none -cp "$out/runtime/classes:$out/runtime/lib/*" -d "$out/checks" \
+  scripts/experiments/CampaignWriteLimitCheck.java
+java -cp "$out/checks:$out/runtime/classes:$out/runtime/lib/*" org.junit.runner.JUnitCore \
+  dev.jinhyeon.notificationlab.campaign.batch.CampaignWriteLimitCheck
+run_limit() {
+  python3 -B scripts/run_shared_cpu_comparison.py "$out/runtime" "$out/$1" "$campaign_id" \
+    --compare unforced-retry --request-partitions 4 --guarded-result-update false --http-cpu-window \
+    --isolated-roles --isolated-mock-memory-mib 384 --mock-memory-boundaries-only \
+    --campaign-precheck-batch true --precheck-100k --commit-file-overlap --commit-session-waits \
+    --campaign-write-limit "$2" --schedule-lead-seconds 240
+}
+run_limit 01-limit-2 2
+run_limit 02-limit-1 1
+python3 -B -m scripts.experiments.compare_campaign_write_limits "$out" "$out/runtime" \
+  "$base/measured" "$base/runtime" "$ref" "$out/verified.json"
+```
+
 ## AWS가 필요한가
 
 별도 PC/서버가 있으면 AWS 없이도 부하 발생기와 앱을 다른 머신에 배치할 수 있다.

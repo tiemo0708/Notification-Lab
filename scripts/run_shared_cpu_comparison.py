@@ -28,6 +28,7 @@ For --commit-file-overlap, use the timeout-checkpoint runtime with s9-scheduled-
 and CampaignCommitSync.java. The observer records on the coordinator and shares its monotonic clock with the API.
 For --commit-session-waits, also apply s9-scheduled-campaign-commit-session-waits.patch to CampaignCommitSync.java
 and compile it with CampaignSessionWaits.java.
+For --campaign-write-limit, add s9-scheduled-campaign-write-limit.patch to the pilot and compile CampaignWriteLimit.java.
 For --receipt-sync-batch-size, compile the current Mock sources and apply s9-scheduled-campaign-receipt-sync.patch to the isolated Mock harness.
 For --receipt-group-timing, layer s9-scheduled-campaign-receipt-group-timing.patch and compile ReceiptGroupTiming.java.
 All images must be cached.
@@ -244,7 +245,7 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
              mock_memory_boundaries_only=False, campaign_precheck_batch=None, precheck_100k=False,
              reproduce_realtime_timeout=None, segment_timing=False, file_io=False, receipt_sync_batch_size=None,
              receipt_group_timing=False, slow_receipts=False, receipt_storage=None, commit_file_overlap=False,
-             commit_session_waits=False):
+             commit_session_waits=False, campaign_write_limit=None, schedule_lead_seconds=None):
     measure_mock_memory = mock_memory_profile or mock_memory_boundaries_only
     if measure_mock_memory and (not isolated_roles or (mock_memory_profile and mock_memory_boundaries_only)):
         raise ValueError("Select one Mock memory mode with isolated roles")
@@ -263,6 +264,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         flags.append("-Dcampaign.delivery.fileIo=true")
     if commit_session_waits:
         flags.append("-Dcampaign.delivery.commitSessionWaits=true")
+    if campaign_write_limit is not None:
+        flags.append(f"-Dcampaign.delivery.workerWriteLimit={campaign_write_limit}")
     if commit_file_overlap:
         flags.append("-Dcampaign.delivery.commitFileOverlap=true")
         # Preparation, delivery and final reconciliation all count against the JUnit wall clock.
@@ -296,6 +299,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
                 replacements["campaign.delivery.balancedPartitionRouting"] = str(routing == "ordinal-round-robin").lower()
             if request_partitions is not None:
                 label_suffix += f"-{request_partitions}part"
+        if schedule_lead_seconds is not None:
+            replacements["campaign.delivery.scheduleLeadSeconds"] = schedule_lead_seconds
         flags = [flag for flag in flags if flag.partition("=")[0].removeprefix("-D") not in replacements]
         flags.extend(f"-D{key}={value}" for key, value in replacements.items())
         flags.append("-Dcampaign.delivery.twoWorkerProcesses=true")
@@ -566,6 +571,10 @@ def main():
                         help="Bracket realtime JDBC commits against completed MySQL redo and binlog syncs")
     parser.add_argument("--commit-session-waits", action="store_true",
                         help="Identify nested waits belonging to a live realtime MySQL COMMIT")
+    parser.add_argument("--campaign-write-limit", type=int, choices=(1, 2),
+                        help="Limit simultaneous write transactions in each isolated campaign worker JVM")
+    parser.add_argument("--schedule-lead-seconds", type=int,
+                        help="Allow this many seconds for preloading, warmup and baseline before scheduled delivery")
     parser.add_argument("--file-io", action="store_true",
                         help="Observe Linux I/O pressure, H2 file forces and MySQL file sync waits")
     parser.add_argument("--reproduce-realtime-timeout", choices=("baseline", "mixed"),
@@ -589,6 +598,10 @@ def main():
         parser.error("--commit-file-overlap requires the isolated scheduled campaign")
     if args.commit_session_waits and not args.commit_file_overlap:
         parser.error("--commit-session-waits requires --commit-file-overlap")
+    if args.campaign_write_limit is not None and not (args.isolated_roles and args.compare == "unforced-retry"):
+        parser.error("--campaign-write-limit requires the isolated unforced campaign workers")
+    if args.schedule_lead_seconds is not None and (args.schedule_lead_seconds <= 0 or args.compare != "unforced-retry"):
+        parser.error("--schedule-lead-seconds requires a positive lead for the unforced scheduled campaign")
     if args.segment_timing and not args.precheck_100k:
         parser.error("--segment-timing requires --precheck-100k")
     if args.reproduce_realtime_timeout and not (args.isolated_roles and args.compare == "unforced-retry"):
@@ -626,6 +639,11 @@ def main():
         if (not (package / "CampaignSessionWaits.class").is_file()
                 or b"campaign.delivery.commitSessionWaits" not in (package / "CampaignCommitSync.class").read_bytes()):
             parser.error("Compile CampaignSessionWaits with the patched CampaignCommitSync")
+    if args.campaign_write_limit is not None:
+        package = runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch"
+        if (not (package / "CampaignWriteLimit.class").is_file()
+                or b"campaign.delivery.workerWriteLimit" not in (package / "CampaignDeliveryPilotTest.class").read_bytes()):
+            parser.error("Compile CampaignWriteLimit with the patched worker pilot")
     if args.file_io and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignFileIo.class").is_file():
         parser.error("Compile the scheduled file I/O overlay for --file-io")
     if args.segment_timing and not (
@@ -682,7 +700,8 @@ def main():
                  file_io=args.file_io, receipt_sync_batch_size=args.receipt_sync_batch_size,
                  receipt_group_timing=args.receipt_group_timing, slow_receipts=args.slow_receipts,
                  receipt_storage=args.receipt_storage, commit_file_overlap=args.commit_file_overlap,
-                 commit_session_waits=args.commit_session_waits)
+                 commit_session_waits=args.commit_session_waits, campaign_write_limit=args.campaign_write_limit,
+                 schedule_lead_seconds=args.schedule_lead_seconds)
         return
     if args.compare == "warm-partitions":
         failures = []

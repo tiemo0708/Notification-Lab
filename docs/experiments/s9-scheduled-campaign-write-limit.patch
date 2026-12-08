@@ -1,0 +1,34 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -549,4 +549,10 @@
+         completionSize = 5;
+         try (var app = application("CAMPAIGN", true)) {
++            var writeLimit = app.getBeanProvider(CampaignWriteLimit.class).getIfAvailable();
++            if (System.getProperty("campaign.delivery.workerWriteLimit") != null) {
++                assertThat(writeLimit).isNotNull();
++                assertThat(app.getBean(org.springframework.jdbc.datasource.DataSourceTransactionManager.class)
++                        .getTransactionExecutionListeners()).contains(writeLimit);
++            }
+             var routing = app.getBean(TrafficRouting.class);
+             var listener = (org.springframework.kafka.listener.ConcurrentMessageListenerContainer<?, ?>)
+@@ -577,4 +583,11 @@
+                 state.put("pid", ProcessHandle.current().pid());
+                 state.put("settings", fixed);
++                if (writeLimit != null) {
++                    state.put("campaignWrites", writeLimit.snapshot());
++                    var results = new LinkedHashMap<Integer, Long>();
++                    for (int size = 1; size <= 5; size++) results.put(size, (long) counter(app,
++                            "notification.worker.campaign.completion.commits", "size", Integer.toString(size)));
++                    state.put("groupedResultCommitsBySize", results);
++                }
+                 state.put("completed", (long) completed(app));
+                 state.put("quota", quotaCounters(app));
+@@ -1000,4 +1013,8 @@
+                     .initializers(context -> context.getBeanFactory().registerSingleton("apiFailureSupport", failure));
+         }
++        if (live && workerSlot != null && lane.equals("CAMPAIGN") && System.getProperty("campaign.delivery.workerWriteLimit") != null) {
++            var limit = new CampaignWriteLimit(Integer.parseInt(System.getProperty("campaign.delivery.workerWriteLimit")));
++            builder.initializers(ctx -> ctx.getBeanFactory().registerSingleton("campaignWriteLimit", limit));
++        }
+         boolean traceCampaign = Boolean.getBoolean("campaign.delivery.campaignWorkerDbTiming") && lane.equals("CAMPAIGN") && (!twoProcesses || workerSlot != null);
+         if (live && (traceCampaign || Boolean.getBoolean("campaign.delivery.fineTiming") || api != null || failure != null)) {

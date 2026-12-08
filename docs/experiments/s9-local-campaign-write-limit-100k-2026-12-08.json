@@ -1,0 +1,1051 @@
+{
+  "referenceSha256": "902e88cd3f4b7c7a121b207e00fb7869b88856c19de2d7863da257f7322e44af",
+  "runtime": {
+    "lib": {
+      "files": 121,
+      "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+    },
+    "classes": {
+      "files": 386,
+      "sha256": "2769f887d2a2823d6e14ebd42f5374dfdc473d88eca273b36bfe97e8dc16c248"
+    }
+  },
+  "changedClasses": [
+    "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest$Audit.class",
+    "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest$AuditConfiguration$1.class",
+    "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest$AuditConfiguration.class",
+    "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest$Probe.class",
+    "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.class",
+    "dev/jinhyeon/notificationlab/campaign/batch/CampaignWriteLimit$1.class",
+    "dev/jinhyeon/notificationlab/campaign/batch/CampaignWriteLimit.class"
+  ],
+  "targetsPerRun": 100000,
+  "lastAcceptanceGoalSeconds": 120,
+  "realtimeApiP95GoalMs": 50,
+  "runs": [
+    {
+      "perWorkerWriteLimit": 2,
+      "instruments": {
+        "timed": [
+          "stage/sql/waiting for handler commit",
+          "statement/sql/commit",
+          "wait/io/file/innodb/innodb_data_file",
+          "wait/io/file/innodb/innodb_log_file",
+          "wait/io/file/sql/binlog",
+          "wait/synch/cond/sql/MYSQL_BIN_LOG::COND_done",
+          "wait/synch/mutex/sql/MYSQL_BIN_LOG::LOCK_commit",
+          "wait/synch/mutex/sql/MYSQL_BIN_LOG::LOCK_log",
+          "wait/synch/mutex/sql/MYSQL_BIN_LOG::LOCK_sync"
+        ],
+        "consumers": [
+          "events_stages_current",
+          "events_stages_history",
+          "events_statements_current",
+          "events_statements_history",
+          "events_waits_current",
+          "events_waits_history"
+        ],
+        "historySlots": {
+          "statements": 32,
+          "stages": 32,
+          "waits": 128
+        },
+        "mysqlVersion": "8.4.8"
+      },
+      "workload": {
+        "run": "01-limit-2",
+        "mockRamMiB": 384,
+        "mockSwapMiB": 384,
+        "startedUtc": "2026-12-08T05:28:17.291914+00:00",
+        "finishedUtc": "2026-12-08T05:42:09.709717+00:00",
+        "exitCode": 0,
+        "scheduledUtc": "2026-12-08T05:32:52Z",
+        "rawReportSha256": "f86c507ad32b73197cb85f82f5f59014b016e73d28108fbe0c7659c264877c1c",
+        "status": "completed",
+        "acceptanceMs": {
+          "first": 571.824924,
+          "p95": 517734.774927,
+          "last": 541309.283091
+        },
+        "acceptedPerSecond": 184.7372715076621,
+        "mixedRealtimeApi": {
+          "p99": 570.090333,
+          "max": 1212.0184590000001,
+          "p95": 102.684459,
+          "count": 2230,
+          "p50": 16.922833
+        },
+        "meetsLastAcceptance": false,
+        "meetsRealtimeP95": false,
+        "meetsBoth": false,
+        "mockMemory": {
+          "limitEvents": 17380,
+          "fileRefaults": 134727,
+          "pagesScanned": 843697,
+          "reclaimedMiB": 3236.58984375,
+          "pressureSomePercent": 0.3076326685805112,
+          "oomKills": 0,
+          "heapMaxBytes": 129761280,
+          "fileCacheAtEndBytes": 68476928,
+          "h2FileAtEndBytes": 725274624
+        },
+        "roleUtilization": {
+          "campaign-b": {
+            "averageCores": 0.2026457796675466,
+            "cpuSomePercent": 2.23698474878699,
+            "ioSomePercent": 0.0
+          },
+          "app": {
+            "averageCores": 0.19379131829568064,
+            "cpuSomePercent": 2.5525959708033747,
+            "ioSomePercent": 3.6949721835196176e-06
+          },
+          "campaign-a": {
+            "averageCores": 0.20441651749208253,
+            "cpuSomePercent": 2.26210908164605,
+            "ioSomePercent": 0.00019213855354302013
+          },
+          "mysql": {
+            "averageCores": 0.6413458216669838,
+            "cpuSomePercent": 9.042993078312048,
+            "ioSomePercent": 15.148429693629337
+          },
+          "mock": {
+            "averageCores": 0.3534934384390778,
+            "cpuSomePercent": 2.9458261802386922,
+            "ioSomePercent": 8.211504619921387
+          }
+        },
+        "workerStages": {
+          "worker.claim.initial": {
+            "calls": 20020,
+            "meanMs": 1.9474310033966034
+          },
+          "worker.claim.admitted": {
+            "calls": 20020,
+            "meanMs": 15.960426520229772
+          },
+          "worker.provider": {
+            "calls": 100020,
+            "meanMs": 14.825364060647871
+          },
+          "worker.complete": {
+            "calls": 21754,
+            "meanMs": 20.10095450128712
+          }
+        },
+        "measuredWorkByProcess": {
+          "campaign-a": {
+            "requestPartitions": [
+              0,
+              1
+            ],
+            "completed": 50005,
+            "providerCalls": 50013
+          },
+          "campaign-b": {
+            "requestPartitions": [
+              2,
+              3
+            ],
+            "completed": 49995,
+            "providerCalls": 50007
+          }
+        },
+        "precheckCommits": 20020,
+        "peakMockActiveRequests": 4,
+        "campaignAccepted": 100000,
+        "warmAccepted": 2400,
+        "realtimeAccepted": 2280,
+        "matchedReceipts": 104680,
+        "missingCampaignAcceptances": 0,
+        "extraStoredAcceptances": 0,
+        "attempts": 104702,
+        "idempotencyReplays": 22,
+        "matchedOutbox": 3326,
+        "kafkaReplays": 0,
+        "endLag": 0,
+        "partitionsChecked": 19,
+        "dlq": 0,
+        "checkpointSha256": "5ddb6e5402283e0e464758889e07d9d82a48d7bce76d010e7444dd3c31496d3e",
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "extraAttempts": 22,
+        "retryErrors": {
+          "HTTP_UNKNOWN_TIMEOUT": 22
+        }
+      },
+      "fileTrace": {
+        "rawSha256": "3040eab49a9178724ecc66a20350b2bc0fbec7c46c762e6b2c40480dc7436118",
+        "validatedBatches": 416,
+        "clockMarkers": 15166,
+        "syncsByFile": {
+          "redo": 181745,
+          "binlog": 51567
+        },
+        "unresolvedThreadByFile": {},
+        "markerRoundTripP95Ms": 3.3735,
+        "pendingAtLastCommitFence": 0
+      },
+      "sessionWaits": {
+        "mixedRequests": 2230,
+        "over50ms": 228,
+        "liveLookups": 558,
+        "crossedDiscarded": 47,
+        "liveMatches": 510,
+        "liveUnder25ms": 345,
+        "jdbcAtLeast25ms": {
+          "requests": 181,
+          "coverage": {
+            "complete": 165,
+            "missedLive": 16
+          },
+          "coveredJdbcMs": 35322.633927,
+          "coveredStatementMs": 35226.9458,
+          "directAndGroupWait": {
+            "directOnly": 96,
+            "groupOnly": 69,
+            "both": 0,
+            "neither": 0
+          },
+          "statementLongerThanJdbc": 14,
+          "maxStatementExcessOverJdbcMs": 2.3802780000000894,
+          "leafTimerExcessMs": 43.49336362500002,
+          "allJdbcMs": 35919.422178,
+          "timeByCategory": {
+            "directBinlogSync": {
+              "totalMs": 4429.219892625,
+              "shareOfCoveredStatementPct": 12.573386060125031,
+              "requestsWithPositiveTime": 96,
+              "majorityOfStatement": 27
+            },
+            "directRedoSync": {
+              "totalMs": 0,
+              "shareOfCoveredStatementPct": 0.0,
+              "requestsWithPositiveTime": 0,
+              "majorityOfStatement": 0
+            },
+            "groupCompletionWait": {
+              "totalMs": 17446.91441868,
+              "shareOfCoveredStatementPct": 49.5271844392482,
+              "requestsWithPositiveTime": 69,
+              "majorityOfStatement": 62
+            },
+            "binlogLogMutex": {
+              "totalMs": 4114.24225218,
+              "shareOfCoveredStatementPct": 11.679247685957492,
+              "requestsWithPositiveTime": 97,
+              "majorityOfStatement": 12
+            },
+            "binlogSyncMutex": {
+              "totalMs": 1748.896581735,
+              "shareOfCoveredStatementPct": 4.964655725944313,
+              "requestsWithPositiveTime": 83,
+              "majorityOfStatement": 6
+            },
+            "binlogCommitMutex": {
+              "totalMs": 9.831323655,
+              "shareOfCoveredStatementPct": 0.027908532606877316,
+              "requestsWithPositiveTime": 71,
+              "majorityOfStatement": 0
+            },
+            "otherTimedWait": {
+              "totalMs": 38.202537735,
+              "shareOfCoveredStatementPct": 0.10844692001371291,
+              "requestsWithPositiveTime": 109,
+              "majorityOfStatement": 0
+            },
+            "serverWithoutTimedLeaf": {
+              "totalMs": 7483.132157015,
+              "shareOfCoveredStatementPct": 21.24263681416003,
+              "requestsWithPositiveTime": 109,
+              "majorityOfStatement": 32
+            }
+          },
+          "handlerStageMs": 35199.368461,
+          "slowestCovered": [
+            {
+              "probe": 794,
+              "clientMs": 1212.0184590000001,
+              "commitMs": 1189.781793,
+              "status": "complete",
+              "serverMs": 1185.687,
+              "handlerStageMs": 1185.575334,
+              "jdbcMinusStatementMs": 4.094793000000209,
+              "leafTimerExcessMs": 3.7823040000000674,
+              "durationMs": {
+                "directBinlogSync": 0,
+                "directRedoSync": 0,
+                "groupCompletionWait": 1189.469304,
+                "binlogLogMutex": 0,
+                "binlogSyncMutex": 0,
+                "binlogCommitMutex": 0,
+                "otherTimedWait": 0,
+                "serverWithoutTimedLeaf": 0
+              }
+            },
+            {
+              "probe": 2027,
+              "clientMs": 1177.1047919999999,
+              "commitMs": 1139.539542,
+              "status": "complete",
+              "serverMs": 1138.812709,
+              "handlerStageMs": 1138.618834,
+              "jdbcMinusStatementMs": 0.7268329999999423,
+              "leafTimerExcessMs": 0,
+              "durationMs": {
+                "directBinlogSync": 13.136677785,
+                "directRedoSync": 0,
+                "groupCompletionWait": 0,
+                "binlogLogMutex": 317.60194932,
+                "binlogSyncMutex": 0.50441913,
+                "binlogCommitMutex": 0.00033444,
+                "otherTimedWait": 2.96380728,
+                "serverWithoutTimedLeaf": 804.605521045
+              }
+            },
+            {
+              "probe": 348,
+              "clientMs": 1178.408417,
+              "commitMs": 1058.345292,
+              "status": "complete",
+              "serverMs": 1057.648626,
+              "handlerStageMs": 1057.512667,
+              "jdbcMinusStatementMs": 0.6966660000000502,
+              "leafTimerExcessMs": 0,
+              "durationMs": {
+                "directBinlogSync": 368.60530347,
+                "directRedoSync": 0,
+                "groupCompletionWait": 0,
+                "binlogLogMutex": 4.1805e-05,
+                "binlogSyncMutex": 4.1805e-05,
+                "binlogCommitMutex": 0.00016722,
+                "otherTimedWait": 1.140649425,
+                "serverWithoutTimedLeaf": 687.9024222749999
+              }
+            }
+          ]
+        },
+        "over50msCommitMajority": {
+          "requests": 126,
+          "coverage": {
+            "complete": 120,
+            "missedLive": 6
+          },
+          "coveredJdbcMs": 32663.174218,
+          "coveredStatementMs": 32621.344212,
+          "directAndGroupWait": {
+            "directOnly": 63,
+            "groupOnly": 57,
+            "both": 0,
+            "neither": 0
+          },
+          "statementLongerThanJdbc": 10,
+          "maxStatementExcessOverJdbcMs": 2.3802780000000894,
+          "leafTimerExcessMs": 41.11169228500012,
+          "allJdbcMs": 32935.287385,
+          "timeByCategory": {
+            "directBinlogSync": {
+              "totalMs": 3849.00950997,
+              "shareOfCoveredStatementPct": 11.799052439274142,
+              "requestsWithPositiveTime": 63,
+              "majorityOfStatement": 16
+            },
+            "directRedoSync": {
+              "totalMs": 0,
+              "shareOfCoveredStatementPct": 0.0,
+              "requestsWithPositiveTime": 0,
+              "majorityOfStatement": 0
+            },
+            "groupCompletionWait": {
+              "totalMs": 16372.64581542,
+              "shareOfCoveredStatementPct": 50.18997901808474,
+              "requestsWithPositiveTime": 57,
+              "majorityOfStatement": 52
+            },
+            "binlogLogMutex": {
+              "totalMs": 3974.633576775,
+              "shareOfCoveredStatementPct": 12.184150202225272,
+              "requestsWithPositiveTime": 67,
+              "majorityOfStatement": 10
+            },
+            "binlogSyncMutex": {
+              "totalMs": 1604.232803925,
+              "shareOfCoveredStatementPct": 4.9177397273987,
+              "requestsWithPositiveTime": 54,
+              "majorityOfStatement": 3
+            },
+            "binlogCommitMutex": {
+              "totalMs": 9.82885716,
+              "shareOfCoveredStatementPct": 0.030130141468494062,
+              "requestsWithPositiveTime": 46,
+              "majorityOfStatement": 0
+            },
+            "otherTimedWait": {
+              "totalMs": 23.505488325,
+              "shareOfCoveredStatementPct": 0.07205554796345068,
+              "requestsWithPositiveTime": 72,
+              "majorityOfStatement": 0
+            },
+            "serverWithoutTimedLeaf": {
+              "totalMs": 6828.59985271,
+              "shareOfCoveredStatementPct": 20.93291989542862,
+              "requestsWithPositiveTime": 70,
+              "majorityOfStatement": 24
+            }
+          },
+          "handlerStageMs": 32601.583879,
+          "slowestCovered": [
+            {
+              "probe": 794,
+              "clientMs": 1212.0184590000001,
+              "commitMs": 1189.781793,
+              "status": "complete",
+              "serverMs": 1185.687,
+              "handlerStageMs": 1185.575334,
+              "jdbcMinusStatementMs": 4.094793000000209,
+              "leafTimerExcessMs": 3.7823040000000674,
+              "durationMs": {
+                "directBinlogSync": 0,
+                "directRedoSync": 0,
+                "groupCompletionWait": 1189.469304,
+                "binlogLogMutex": 0,
+                "binlogSyncMutex": 0,
+                "binlogCommitMutex": 0,
+                "otherTimedWait": 0,
+                "serverWithoutTimedLeaf": 0
+              }
+            },
+            {
+              "probe": 2027,
+              "clientMs": 1177.1047919999999,
+              "commitMs": 1139.539542,
+              "status": "complete",
+              "serverMs": 1138.812709,
+              "handlerStageMs": 1138.618834,
+              "jdbcMinusStatementMs": 0.7268329999999423,
+              "leafTimerExcessMs": 0,
+              "durationMs": {
+                "directBinlogSync": 13.136677785,
+                "directRedoSync": 0,
+                "groupCompletionWait": 0,
+                "binlogLogMutex": 317.60194932,
+                "binlogSyncMutex": 0.50441913,
+                "binlogCommitMutex": 0.00033444,
+                "otherTimedWait": 2.96380728,
+                "serverWithoutTimedLeaf": 804.605521045
+              }
+            },
+            {
+              "probe": 348,
+              "clientMs": 1178.408417,
+              "commitMs": 1058.345292,
+              "status": "complete",
+              "serverMs": 1057.648626,
+              "handlerStageMs": 1057.512667,
+              "jdbcMinusStatementMs": 0.6966660000000502,
+              "leafTimerExcessMs": 0,
+              "durationMs": {
+                "directBinlogSync": 368.60530347,
+                "directRedoSync": 0,
+                "groupCompletionWait": 0,
+                "binlogLogMutex": 4.1805e-05,
+                "binlogSyncMutex": 4.1805e-05,
+                "binlogCommitMutex": 0.00016722,
+                "otherTimedWait": 1.140649425,
+                "serverWithoutTimedLeaf": 687.9024222749999
+              }
+            }
+          ]
+        }
+      },
+      "secondsFromBaselineToSchedule": 118.088505,
+      "workers": {
+        "campaign-a": {
+          "enteredAtOne": 14425,
+          "enteredAtTwo": 6482,
+          "contended": 118,
+          "waitNanos": 7541680213,
+          "timedOut": 0,
+          "interrupted": 0,
+          "groupedClaims": 10000,
+          "singleClaims": 26,
+          "groupedResults": 10860,
+          "singleResults": 21,
+          "otherWrites": 0,
+          "readOnly": 10500,
+          "committed": 20907,
+          "rolledBack": 0,
+          "unknown": 0,
+          "beginFailed": 0,
+          "observedPeak": 2,
+          "meanAdmissionWaitMsPerWrite": 0.36072512617783514,
+          "meanContendedWaitMs": 63.912544177966105,
+          "completed": 50005
+        },
+        "campaign-b": {
+          "enteredAtOne": 14319,
+          "enteredAtTwo": 6568,
+          "contended": 101,
+          "waitNanos": 9406661669,
+          "timedOut": 0,
+          "interrupted": 0,
+          "groupedClaims": 10000,
+          "singleClaims": 14,
+          "groupedResults": 10854,
+          "singleResults": 19,
+          "otherWrites": 0,
+          "readOnly": 10500,
+          "committed": 20887,
+          "rolledBack": 0,
+          "unknown": 0,
+          "beginFailed": 0,
+          "observedPeak": 2,
+          "meanAdmissionWaitMsPerWrite": 0.45035963369560017,
+          "meanContendedWaitMs": 93.13526404950495,
+          "completed": 49995
+        }
+      },
+      "slowCommitSummary": {
+        "covered": 120,
+        "eligible": 126,
+        "groupWaitMsPerCoveredRequest": 136.4387151285,
+        "groupWaitShareOfCoveredStatementsPct": 50.18997901808474,
+        "mixedRequestsOver50msPct": 10.22421524663677
+      }
+    },
+    {
+      "perWorkerWriteLimit": 1,
+      "instruments": {
+        "timed": [
+          "stage/sql/waiting for handler commit",
+          "statement/sql/commit",
+          "wait/io/file/innodb/innodb_data_file",
+          "wait/io/file/innodb/innodb_log_file",
+          "wait/io/file/sql/binlog",
+          "wait/synch/cond/sql/MYSQL_BIN_LOG::COND_done",
+          "wait/synch/mutex/sql/MYSQL_BIN_LOG::LOCK_commit",
+          "wait/synch/mutex/sql/MYSQL_BIN_LOG::LOCK_log",
+          "wait/synch/mutex/sql/MYSQL_BIN_LOG::LOCK_sync"
+        ],
+        "consumers": [
+          "events_stages_current",
+          "events_stages_history",
+          "events_statements_current",
+          "events_statements_history",
+          "events_waits_current",
+          "events_waits_history"
+        ],
+        "historySlots": {
+          "statements": 32,
+          "stages": 32,
+          "waits": 128
+        },
+        "mysqlVersion": "8.4.8"
+      },
+      "workload": {
+        "run": "02-limit-1",
+        "mockRamMiB": 384,
+        "mockSwapMiB": 384,
+        "startedUtc": "2026-12-08T05:42:33.576563+00:00",
+        "finishedUtc": "2026-12-08T05:53:32.229455+00:00",
+        "exitCode": 0,
+        "scheduledUtc": "2026-12-08T05:47:08Z",
+        "rawReportSha256": "57ab9a324ca6d6c0e80b6c1afafa62cda630e7aecc6118491d3ea86be1023e19",
+        "status": "completed",
+        "acceptanceMs": {
+          "first": 240.073375,
+          "p95": 355675.20172,
+          "last": 373128.256839
+        },
+        "acceptedPerSecond": 268.00436087891546,
+        "mixedRealtimeApi": {
+          "p95": 194.402917,
+          "count": 1551,
+          "p50": 9.491458,
+          "p99": 774.941375,
+          "max": 1310.549501
+        },
+        "meetsLastAcceptance": false,
+        "meetsRealtimeP95": false,
+        "meetsBoth": false,
+        "mockMemory": {
+          "limitEvents": 17900,
+          "fileRefaults": 152119,
+          "pagesScanned": 871977,
+          "reclaimedMiB": 3324.44140625,
+          "pressureSomePercent": 0.09739645653957243,
+          "oomKills": 0,
+          "heapMaxBytes": 129761280,
+          "fileCacheAtEndBytes": 60297216,
+          "h2FileAtEndBytes": 809865216
+        },
+        "roleUtilization": {
+          "app": {
+            "averageCores": 0.09111917776487334,
+            "cpuSomePercent": 0.7731169889598031,
+            "ioSomePercent": 0.12459848570037826
+          },
+          "mock": {
+            "averageCores": 0.1967078806119011,
+            "cpuSomePercent": 0.9651538107021735,
+            "ioSomePercent": 10.90758485499837
+          },
+          "mysql": {
+            "averageCores": 0.3420671637049388,
+            "cpuSomePercent": 2.6740084345016917,
+            "ioSomePercent": 18.827708753681417
+          },
+          "campaign-a": {
+            "averageCores": 0.11477342614121794,
+            "cpuSomePercent": 0.7205505035454096,
+            "ioSomePercent": 4.207977631757017e-05
+          },
+          "campaign-b": {
+            "averageCores": 0.11417734064739453,
+            "cpuSomePercent": 0.7258986554985357,
+            "ioSomePercent": 0.0006320007169224871
+          }
+        },
+        "workerStages": {
+          "worker.claim.initial": {
+            "calls": 20041,
+            "meanMs": 0.7291883306721221
+          },
+          "worker.claim.admitted": {
+            "calls": 20041,
+            "meanMs": 10.08894359762487
+          },
+          "worker.provider": {
+            "calls": 100041,
+            "meanMs": 10.623478770264192
+          },
+          "worker.complete": {
+            "calls": 20823,
+            "meanMs": 15.587855387264081
+          }
+        },
+        "measuredWorkByProcess": {
+          "campaign-a": {
+            "requestPartitions": [
+              0,
+              1
+            ],
+            "completed": 49999,
+            "providerCalls": 50024
+          },
+          "campaign-b": {
+            "requestPartitions": [
+              2,
+              3
+            ],
+            "completed": 50001,
+            "providerCalls": 50017
+          }
+        },
+        "precheckCommits": 20041,
+        "peakMockActiveRequests": 4,
+        "campaignAccepted": 100000,
+        "warmAccepted": 2400,
+        "realtimeAccepted": 1601,
+        "matchedReceipts": 104001,
+        "missingCampaignAcceptances": 0,
+        "extraStoredAcceptances": 0,
+        "attempts": 104045,
+        "idempotencyReplays": 44,
+        "matchedOutbox": 2669,
+        "kafkaReplays": 0,
+        "endLag": 0,
+        "partitionsChecked": 19,
+        "dlq": 0,
+        "checkpointSha256": "12fceb63b87ac5a99b9dc1edb70dc840910f23b587b9c1e80db529396f3b6c7e",
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "extraAttempts": 44,
+        "retryErrors": {
+          "HTTP_UNKNOWN_TIMEOUT": 44
+        }
+      },
+      "fileTrace": {
+        "rawSha256": "6c364721be6d76964d119ce3e45e50970c0de1d24cc4a21d5ef0dbace3ad3de7",
+        "validatedBatches": 316,
+        "clockMarkers": 13171,
+        "syncsByFile": {
+          "redo": 143768,
+          "binlog": 49402
+        },
+        "unresolvedThreadByFile": {},
+        "markerRoundTripP95Ms": 2.088167,
+        "pendingAtLastCommitFence": 0
+      },
+      "sessionWaits": {
+        "mixedRequests": 1551,
+        "over50ms": 118,
+        "liveLookups": 331,
+        "crossedDiscarded": 12,
+        "liveMatches": 319,
+        "liveUnder25ms": 191,
+        "jdbcAtLeast25ms": {
+          "requests": 128,
+          "coverage": {
+            "complete": 127,
+            "timerDisagreement": 1
+          },
+          "coveredJdbcMs": 37578.338897,
+          "coveredStatementMs": 37527.540876,
+          "directAndGroupWait": {
+            "directOnly": 72,
+            "groupOnly": 55,
+            "both": 0,
+            "neither": 0
+          },
+          "statementLongerThanJdbc": 4,
+          "maxStatementExcessOverJdbcMs": 1.295569999999998,
+          "leafTimerExcessMs": 18.30196718000048,
+          "allJdbcMs": 37954.104980000004,
+          "timeByCategory": {
+            "directBinlogSync": {
+              "totalMs": 2942.29660105,
+              "shareOfCoveredStatementPct": 7.840366121436132,
+              "requestsWithPositiveTime": 72,
+              "majorityOfStatement": 15
+            },
+            "directRedoSync": {
+              "totalMs": 0,
+              "shareOfCoveredStatementPct": 0.0,
+              "requestsWithPositiveTime": 0,
+              "majorityOfStatement": 0
+            },
+            "groupCompletionWait": {
+              "totalMs": 17935.95267808,
+              "shareOfCoveredStatementPct": 47.794106033605274,
+              "requestsWithPositiveTime": 55,
+              "majorityOfStatement": 49
+            },
+            "binlogLogMutex": {
+              "totalMs": 4480.2450307,
+              "shareOfCoveredStatementPct": 11.938552130297598,
+              "requestsWithPositiveTime": 61,
+              "majorityOfStatement": 22
+            },
+            "binlogSyncMutex": {
+              "totalMs": 3634.39367588,
+              "shareOfCoveredStatementPct": 9.68460386969908,
+              "requestsWithPositiveTime": 62,
+              "majorityOfStatement": 5
+            },
+            "binlogCommitMutex": {
+              "totalMs": 0.0030448299999999997,
+              "shareOfCoveredStatementPct": 8.113587858210183e-06,
+              "requestsWithPositiveTime": 47,
+              "majorityOfStatement": 0
+            },
+            "otherTimedWait": {
+              "totalMs": 10.53173329,
+              "shareOfCoveredStatementPct": 0.028064011241235802,
+              "requestsWithPositiveTime": 81,
+              "majorityOfStatement": 0
+            },
+            "serverWithoutTimedLeaf": {
+              "totalMs": 8542.42007935,
+              "shareOfCoveredStatementPct": 22.763069148538683,
+              "requestsWithPositiveTime": 76,
+              "majorityOfStatement": 29
+            }
+          },
+          "handlerStageMs": 37522.125532,
+          "slowestCovered": [
+            {
+              "probe": 463,
+              "clientMs": 1310.549501,
+              "commitMs": 1305.115959,
+              "status": "complete",
+              "serverMs": 1302.618834,
+              "handlerStageMs": 1302.509168,
+              "jdbcMinusStatementMs": 2.497124999999869,
+              "leafTimerExcessMs": 0.9598960599998918,
+              "durationMs": {
+                "directBinlogSync": 8.57774492,
+                "directRedoSync": 0,
+                "groupCompletionWait": 0,
+                "binlogLogMutex": 0.32988439,
+                "binlogSyncMutex": 1294.66559503,
+                "binlogCommitMutex": 8.342e-05,
+                "otherTimedWait": 0.0054223,
+                "serverWithoutTimedLeaf": 0
+              }
+            },
+            {
+              "probe": 515,
+              "clientMs": 1149.297,
+              "commitMs": 1144.360209,
+              "status": "complete",
+              "serverMs": 1144.307376,
+              "handlerStageMs": 1144.281959,
+              "jdbcMinusStatementMs": 0.05283299999996416,
+              "leafTimerExcessMs": 1.1468671100001302,
+              "durationMs": {
+                "directBinlogSync": 0,
+                "directRedoSync": 0,
+                "groupCompletionWait": 1145.45424311,
+                "binlogLogMutex": 0,
+                "binlogSyncMutex": 0,
+                "binlogCommitMutex": 0,
+                "otherTimedWait": 0,
+                "serverWithoutTimedLeaf": 0
+              }
+            },
+            {
+              "probe": 1351,
+              "clientMs": 1118.833792,
+              "commitMs": 1115.012126,
+              "status": "complete",
+              "serverMs": 1114.508542,
+              "handlerStageMs": 1114.482459,
+              "jdbcMinusStatementMs": 0.5035840000000462,
+              "leafTimerExcessMs": 1.1084526099998584,
+              "durationMs": {
+                "directBinlogSync": 0,
+                "directRedoSync": 0,
+                "groupCompletionWait": 1115.61699461,
+                "binlogLogMutex": 0,
+                "binlogSyncMutex": 0,
+                "binlogCommitMutex": 0,
+                "otherTimedWait": 0,
+                "serverWithoutTimedLeaf": 0
+              }
+            }
+          ],
+          "timerDisagreementExamples": [
+            {
+              "probe": 752,
+              "clientMs": 383.9705,
+              "commitMs": 375.766083,
+              "status": "timerDisagreement",
+              "serverMs": 362.493528,
+              "leafTotalMs": 375.82620318,
+              "handlerStageMs": 362.242944
+            }
+          ]
+        },
+        "over50msCommitMajority": {
+          "requests": 94,
+          "coverage": {
+            "complete": 93,
+            "timerDisagreement": 1
+          },
+          "coveredJdbcMs": 35342.927894,
+          "coveredStatementMs": 35319.394873,
+          "directAndGroupWait": {
+            "directOnly": 44,
+            "groupOnly": 49,
+            "both": 0,
+            "neither": 0
+          },
+          "statementLongerThanJdbc": 3,
+          "maxStatementExcessOverJdbcMs": 1.295569999999998,
+          "leafTimerExcessMs": 18.28606940000047,
+          "allJdbcMs": 35718.693977,
+          "timeByCategory": {
+            "directBinlogSync": {
+              "totalMs": 2619.90799857,
+              "shareOfCoveredStatementPct": 7.417760151300881,
+              "requestsWithPositiveTime": 44,
+              "majorityOfStatement": 5
+            },
+            "directRedoSync": {
+              "totalMs": 0,
+              "shareOfCoveredStatementPct": 0.0,
+              "requestsWithPositiveTime": 0,
+              "majorityOfStatement": 0
+            },
+            "groupCompletionWait": {
+              "totalMs": 17633.17203002,
+              "shareOfCoveredStatementPct": 49.9248984684608,
+              "requestsWithPositiveTime": 49,
+              "majorityOfStatement": 44
+            },
+            "binlogLogMutex": {
+              "totalMs": 3977.74826867,
+              "shareOfCoveredStatementPct": 11.262220893005164,
+              "requestsWithPositiveTime": 41,
+              "majorityOfStatement": 15
+            },
+            "binlogSyncMutex": {
+              "totalMs": 3523.17312668,
+              "shareOfCoveredStatementPct": 9.975179754207224,
+              "requestsWithPositiveTime": 40,
+              "majorityOfStatement": 5
+            },
+            "binlogCommitMutex": {
+              "totalMs": 0.00216892,
+              "shareOfCoveredStatementPct": 6.140875311705967e-06,
+              "requestsWithPositiveTime": 30,
+              "majorityOfStatement": 0
+            },
+            "otherTimedWait": {
+              "totalMs": 8.6289648,
+              "shareOfCoveredStatementPct": 0.0244312362401102,
+              "requestsWithPositiveTime": 51,
+              "majorityOfStatement": 0
+            },
+            "serverWithoutTimedLeaf": {
+              "totalMs": 7575.04838474,
+              "shareOfCoveredStatementPct": 21.447276806349716,
+              "requestsWithPositiveTime": 45,
+              "majorityOfStatement": 19
+            }
+          },
+          "handlerStageMs": 35315.326655,
+          "slowestCovered": [
+            {
+              "probe": 463,
+              "clientMs": 1310.549501,
+              "commitMs": 1305.115959,
+              "status": "complete",
+              "serverMs": 1302.618834,
+              "handlerStageMs": 1302.509168,
+              "jdbcMinusStatementMs": 2.497124999999869,
+              "leafTimerExcessMs": 0.9598960599998918,
+              "durationMs": {
+                "directBinlogSync": 8.57774492,
+                "directRedoSync": 0,
+                "groupCompletionWait": 0,
+                "binlogLogMutex": 0.32988439,
+                "binlogSyncMutex": 1294.66559503,
+                "binlogCommitMutex": 8.342e-05,
+                "otherTimedWait": 0.0054223,
+                "serverWithoutTimedLeaf": 0
+              }
+            },
+            {
+              "probe": 515,
+              "clientMs": 1149.297,
+              "commitMs": 1144.360209,
+              "status": "complete",
+              "serverMs": 1144.307376,
+              "handlerStageMs": 1144.281959,
+              "jdbcMinusStatementMs": 0.05283299999996416,
+              "leafTimerExcessMs": 1.1468671100001302,
+              "durationMs": {
+                "directBinlogSync": 0,
+                "directRedoSync": 0,
+                "groupCompletionWait": 1145.45424311,
+                "binlogLogMutex": 0,
+                "binlogSyncMutex": 0,
+                "binlogCommitMutex": 0,
+                "otherTimedWait": 0,
+                "serverWithoutTimedLeaf": 0
+              }
+            },
+            {
+              "probe": 1351,
+              "clientMs": 1118.833792,
+              "commitMs": 1115.012126,
+              "status": "complete",
+              "serverMs": 1114.508542,
+              "handlerStageMs": 1114.482459,
+              "jdbcMinusStatementMs": 0.5035840000000462,
+              "leafTimerExcessMs": 1.1084526099998584,
+              "durationMs": {
+                "directBinlogSync": 0,
+                "directRedoSync": 0,
+                "groupCompletionWait": 1115.61699461,
+                "binlogLogMutex": 0,
+                "binlogSyncMutex": 0,
+                "binlogCommitMutex": 0,
+                "otherTimedWait": 0,
+                "serverWithoutTimedLeaf": 0
+              }
+            }
+          ],
+          "timerDisagreementExamples": [
+            {
+              "probe": 752,
+              "clientMs": 383.9705,
+              "commitMs": 375.766083,
+              "status": "timerDisagreement",
+              "serverMs": 362.493528,
+              "leafTotalMs": 375.82620318,
+              "handlerStageMs": 362.242944
+            }
+          ]
+        }
+      },
+      "secondsFromBaselineToSchedule": 119.675674,
+      "workers": {
+        "campaign-a": {
+          "enteredAtOne": 20460,
+          "enteredAtTwo": 0,
+          "contended": 5110,
+          "waitNanos": 61115773164,
+          "timedOut": 0,
+          "interrupted": 0,
+          "groupedClaims": 10000,
+          "singleClaims": 48,
+          "groupedResults": 10363,
+          "singleResults": 49,
+          "otherWrites": 0,
+          "readOnly": 10500,
+          "committed": 20460,
+          "rolledBack": 0,
+          "unknown": 0,
+          "beginFailed": 0,
+          "observedPeak": 1,
+          "meanAdmissionWaitMsPerWrite": 2.9870856873900293,
+          "meanContendedWaitMs": 11.960033887279844,
+          "completed": 49999
+        },
+        "campaign-b": {
+          "enteredAtOne": 20445,
+          "enteredAtTwo": 0,
+          "contended": 5299,
+          "waitNanos": 69679526665,
+          "timedOut": 0,
+          "interrupted": 0,
+          "groupedClaims": 10000,
+          "singleClaims": 34,
+          "groupedResults": 10378,
+          "singleResults": 33,
+          "otherWrites": 0,
+          "readOnly": 10500,
+          "committed": 20445,
+          "rolledBack": 0,
+          "unknown": 0,
+          "beginFailed": 0,
+          "observedPeak": 1,
+          "meanAdmissionWaitMsPerWrite": 3.4081451046710685,
+          "meanContendedWaitMs": 13.149561552179657,
+          "completed": 50001
+        }
+      },
+      "slowCommitSummary": {
+        "covered": 93,
+        "eligible": 94,
+        "groupWaitMsPerCoveredRequest": 189.60400032279568,
+        "groupWaitShareOfCoveredStatementsPct": 49.9248984684608,
+        "mixedRequestsOver50msPct": 7.607994842037395
+      }
+    }
+  ],
+  "excludedWarmup": {
+    "limit": 2,
+    "preparationLeadSeconds": 140,
+    "failureType": "ConditionTimeoutException",
+    "preloadingSeconds": 94.489123669,
+    "completedApiProbes": 0,
+    "secondsFromPreloadToSchedule": 38.995148,
+    "rawReportSha256": "37fed6cb000da1737df990a56b685daa5ec413a37fb3eaea3eeb774765d6ce47"
+  },
+  "limitOneMinusTwo": {
+    "lastAcceptanceSeconds": -168.18102625200007,
+    "acceptedPerSecond": 83.26708937125338,
+    "realtimeP95Ms": 91.718458
+  }
+}

@@ -71,6 +71,26 @@ class SessionWaitTest(unittest.TestCase):
         self.assertEqual(0, times["durationMs"]["groupCompletionWait"])
         self.assertEqual(70, times["durationMs"]["serverWithoutTimedLeaf"])
 
+    def test_inconsistent_timers_exclude_only_the_affected_statement(self):
+        for field, excess in (("waits", 76), ("stages", 80)):
+            with self.subTest(field=field):
+                row = session_row()
+                row[field]["events"][0][-1] = excess * PS_PER_MS
+                rejected, evidence = statement_times(row, 85, self.slots)
+                valid, measured = statement_times(session_row(), 75, self.slots)
+                result = summarize_group([
+                    dict(probe=1, clientMs=90, commitMs=85, status=rejected, **evidence),
+                    dict(probe=2, clientMs=90, commitMs=75, status=valid, **measured),
+                ])
+                self.assertEqual({"timerDisagreement": 1, "complete": 1}, result["coverage"])
+                self.assertEqual(160, result["allJdbcMs"])
+                self.assertEqual(70, result["coveredStatementMs"])
+                self.assertEqual(50, result["timeByCategory"]["groupCompletionWait"]["totalMs"])
+                example, = result["timerDisagreementExamples"]
+                self.assertEqual(70, example["serverMs"])
+                self.assertEqual(excess + 6 if field == "waits" else 56, example["leafTotalMs"])
+                self.assertEqual(excess if field == "stages" else 65, example["handlerStageMs"])
+
     def test_evicted_or_unlinked_history_is_unattributed(self):
         row = session_row()
         row["waits"]["retained"] = 128

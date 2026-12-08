@@ -76,12 +76,12 @@ def statement_times(row, jdbc_ms, slots):
             elapsed[wait_kind(name, op)] += duration / PS_PER_MS
     server_ms = row["statementPs"] / PS_PER_MS
     timed = sum(elapsed.values())
-    # Wait and statement clocks have different native resolutions; reject material disagreement.
-    tolerance = max(0.1, server_ms * 0.01)
-    assert timed <= server_ms + tolerance
-    elapsed["serverWithoutTimedLeaf"] = max(0, server_ms - timed)
     handler = sum(e[-1] for e in stages if e[3] == HANDLER) / PS_PER_MS
-    assert handler <= server_ms + tolerance
+    # MySQL times waits and statements with different clocks. Keep the request, exclude its attribution.
+    tolerance = max(0.1, server_ms * 0.01)
+    if max(timed, handler) > server_ms + tolerance:
+        return "timerDisagreement", dict(serverMs=server_ms, leafTotalMs=timed, handlerStageMs=handler)
+    elapsed["serverWithoutTimedLeaf"] = max(0, server_ms - timed)
     return "complete", dict(
         serverMs=server_ms,
         handlerStageMs=handler,
@@ -108,7 +108,7 @@ def summarize_group(rows):
             requestsWithPositiveTime=sum(r["durationMs"][kind] > 0 for r in complete),
             majorityOfStatement=sum(2 * r["durationMs"][kind] > r["serverMs"] for r in complete),
         )
-    return dict(
+    result = dict(
         requests=len(rows),
         coverage=dict(Counter(r["status"] for r in rows)),
         coveredJdbcMs=jdbc,
@@ -127,6 +127,10 @@ def summarize_group(rows):
         handlerStageMs=sum(r["handlerStageMs"] for r in complete),
         slowestCovered=sorted(complete, key=lambda r: r["commitMs"], reverse=True)[:3],
     )
+    disagreements = [r for r in rows if r["status"] == "timerDisagreement"]
+    if disagreements:
+        result["timerDisagreementExamples"] = disagreements[:3]
+    return result
 
 
 def attribute(report, linked, slots):
@@ -178,14 +182,7 @@ def attribute(report, linked, slots):
     )
 
 
-def summarize(directory, runtime, previous_run, previous_runtime, reference):
-    if not __debug__:
-        raise RuntimeError("Evidence verification requires assertions")
-    prior = read(reference)
-    assert binary_manifest(previous_runtime) == prior["runtime"]
-    manifest = binary_manifest(runtime)
-    assert manifest["lib"] == prior["runtime"]["lib"]
-
+def changed_classpath_files(previous_runtime, runtime):
     def classpath_files(root):
         directory = root / "classes"
         return {
@@ -195,7 +192,17 @@ def summarize(directory, runtime, previous_run, previous_runtime, reference):
         }
 
     old, new = classpath_files(previous_runtime), classpath_files(runtime)
-    changed = sorted(k for k in old.keys() | new.keys() if old.get(k) != new.get(k))
+    return sorted(k for k in old.keys() | new.keys() if old.get(k) != new.get(k))
+
+
+def summarize(directory, runtime, previous_run, previous_runtime, reference):
+    if not __debug__:
+        raise RuntimeError("Evidence verification requires assertions")
+    prior = read(reference)
+    assert binary_manifest(previous_runtime) == prior["runtime"]
+    manifest = binary_manifest(runtime)
+    assert manifest["lib"] == prior["runtime"]["lib"]
+    changed = changed_classpath_files(previous_runtime, runtime)
     package = "dev/jinhyeon/notificationlab/campaign/batch/"
     assert changed == sorted(
         package + name + ".class"
@@ -217,6 +224,11 @@ def summarize(directory, runtime, previous_run, previous_runtime, reference):
             assert value.count(FLAG) == 1 and [f for f in value if f != FLAG] == control[key]
         else:
             assert value == control[key], key
+    return dict(referenceSha256=sha256(reference.read_bytes()).hexdigest(), runtime=manifest,
+                changedClasses=changed, **session_evidence(directory, workload))
+
+
+def session_evidence(directory, workload):
     (case,) = directory.glob("01-*")
     instruments = read(case / "mysql-session-instruments.json")
     assert (instruments["mysqlVersion"], sorted(SESSION_INSTRUMENTS), SESSION_HISTORY) == (
@@ -227,13 +239,7 @@ def summarize(directory, runtime, previous_run, previous_runtime, reference):
     assert set(instruments["consumers"]) == {
         f"events_{k}_{m}" for k in SESSION_HISTORY for m in ("current", "history")
     }
-    result = dict(
-        referenceSha256=sha256(reference.read_bytes()).hexdigest(),
-        runtime=manifest,
-        changedClasses=changed,
-        instruments=instruments,
-        workload=workload,
-    )
+    result = dict(instruments=instruments, workload=workload)
     if workload["status"] != "completed":
         return result
     (raw,) = (case / "reports").rglob("result.json")
