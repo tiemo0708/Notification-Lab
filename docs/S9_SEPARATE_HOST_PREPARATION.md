@@ -2500,6 +2500,79 @@ python3 -B -m scripts.experiments.verify_campaign_target_repeats "$out" "$runtim
   --passing-run build/reports/s9-local-campaign-precheck-reverse-100k-20261205/grouped
 ```
 
+## 실시간 JDBC 커밋과 MySQL 파일 동기화 시각 대조
+
+2026-12-08에 합성 캠페인 10만 건을 미리 준비하고, 실시간 API의 JDBC 커밋 동안 MySQL의 redo·binlog 파일 동기화가 실제로 겹치는지 측정했다. 두 회차 모두 로컬 Docker에서 4파티션·4컨슈머(워커 JVM 2개), Mock 384MiB, 허가 전 DB 확인 최대 5건과 초당 허가 1,000건을 사용했다. 캠페인 예약 시각부터 마지막 고유 Mock 수락까지 120초, 동시 실시간 접수 API p95 50ms가 기준이다. [이전 무계측 반복](experiments/s9-local-campaign-target-repeats-100k-2026-12-08.json) · [두 회차 측정 자료](experiments/s9-local-campaign-commit-file-overlap-100k-2026-12-08.json)
+
+| 회차 | 95,000번째 수락 | 마지막 수락 | 평균 수락/초 | 실시간 API p95 | 성능 기준 | JUnit |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| 첫 계측 | 436.599초 | 460.930초 | 216.95 | 233.51ms (1,801건) | 양쪽 초과 | 10분 제한 실패 |
+| 재실행 | 342.837초 | 365.775초 | 273.39 | 189.52ms (1,536건) | 양쪽 초과 | 통과 |
+
+첫 계측은 JUnit 10분 제한으로 실패했다. 종료 처리 중 저장한 영수증·발송 이력·오프셋을 독립적으로 대조했다. 재실행에서는 JUnit 총 제한을 20분, Mock의 최종 스냅샷 요청 대기를 15분, Docker 실행기의 대기를 22분으로 설정했다. HTTP 응답 타임아웃, 재시도 정책, 실시간 요청 간격 및 성능 기준은 두 회차에서 같았다. 관찰용 SQL이 추가된 로컬 진단 회차이므로 이전 무계측 실행과의 시간 차이에는 계측 부하와 실행 간 편차가 함께 들어 있다.
+
+### 느린 API 요청에서 관측한 동기화
+
+아래 표에서는 클라이언트가 측정한 API 응답이 50ms를 넘은 요청 중 JDBC 커밋 비중이 50%를 초과한 요청을 골랐다. 표에서 ‘가능’은 시계 표식 오차 때문에 확정할 수 없는 건수다.
+
+| 회차 | API 50ms 초과 | 그중 JDBC 커밋 비중 >50% | redo 또는 binlog 확정 / 가능 | 백그라운드 redo 확정 | 같은 API 연결의 binlog 확정 / 가능 / 관측 없음 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 첫 계측 | 225 | 111 | 108 / 3 | 107 | 39 / 12 / 60 |
+| 재실행 | 118 | 106 | 106 / 0 | 106 | 40 / 8 / 58 |
+
+첫 계측에서 가장 느린 JDBC 커밋은 예약 후 277.953초에 시작해 1,217.19ms 걸렸다. 백그라운드 redo 동기화 한 번과 확실히 겹친 시간은 최소 1,032.71ms였다. 같은 커밋에서 다른 스레드의 binlog 동기화와도 최소 92.11ms 겹쳤다.
+
+재실행에서 가장 느린 JDBC 커밋은 예약 후 141.378초에 시작해 1,181.31ms 걸렸다. 백그라운드 redo 동기화 한 번과 확실히 겹친 시간은 최소 746.12ms였다. 같은 커밋에서 다른 스레드의 binlog 동기화와도 최소 797.94ms 겹쳤다.
+
+재실행에서 JDBC 커밋 비중이 50%를 초과한 느린 요청 106건의 커밋 시간을 더하면 36.667초였다. 최소 35.983초 동안 하나 이상의 로그 파일 동기화가 진행 중이었고, 그중 같은 API 연결의 binlog 동기화와 겹친 시간의 하한은 2.975초였다. 이 값은 서로 겹치는 동기화 구간을 한 번만 합산한 것이다.
+
+실시간 API가 50ms 이내였던 요청도 첫 계측은 1,576건 중 1,327건, 재실행은 1,418건 중 1,227건에서 하나 이상의 파일 동기화와 겹쳤다. 긴 커밋의 원인을 좁히려면 같은 시각에 동기화가 있었다는 사실에 더해 그 요청의 MySQL 세션이 무엇을 기다렸는지를 봐야 한다. MySQL은 여러 트랜잭션을 한 그룹으로 커밋할 수 있다. 다음은 느린 커밋에서 해당 API의 MySQL 세션이 어떤 대기 상태에 머물렀는지 확인해, 직접 파일 동기화에 쓴 시간과 다른 스레드가 작업을 끝내기를 기다린 시간을 구분하는 것이다. [MySQL 바이너리 로그와 그룹 커밋](https://dev.mysql.com/doc/refman/8.4/en/replication-options-binary-log.html#sysvar_binlog_order_commits)
+
+### 두 시계의 대조 방법
+
+- 실제 JDBC `commit()`을 잰 기존 타이머의 시작·종료 값과 MySQL 드라이버가 이미 알고 있는 물리 연결 번호를 기록했다. 실시간 요청 경로에 관찰용 SQL을 추가하지 않았다. 각 커밋의 소요 시간을 같은 요청의 API 타이머와 대조했고 커밋 구간이 서블릿 처리 시간 안에 드는지 확인했다.
+- 별도 읽기 전용 연결에서 짧은 MySQL 대기 이벤트를 만들고 그 전후를 API와 같은 JVM의 단조 시계로 기록했다. 파일 이벤트의 시작·종료는 MySQL 대기 타이머 값이다. 두 시계의 순서만으로 어느 쪽 경계에서도 겹침이 확실한 이벤트, 오차 범위 안에서만 가능한 이벤트, 관측된 겹침이 없는 경우로 분류했다. 같은 시각에 여러 파일이 동기화되면 공통 구간은 한 번만 합산했다. [MySQL 8.4 대기 이벤트 시간 측정](https://dev.mysql.com/doc/refman/8.4/en/performance-schema-events-waits-current-table.html)
+- 각 구간을 읽은 뒤 시작·끝 표식이 65,536행 순환 이력에 모두 남아 있는지 확인했다. 마지막 커밋까지 시작된 동기화 작업도 끝났는지 조회했다. 파일 동기화를 실행한 MySQL 스레드와 물리 연결을 매칭해 같은 API 연결에서 수행한 binlog 동기화와 백그라운드 redo 동기화를 구분했다. 두 종류가 한 커밋 안에서 함께 관측될 수 있다. [MySQL 대기 이력](https://dev.mysql.com/doc/refman/8.4/en/performance-schema-events-waits-history-long-table.html) · [MySQL 스레드와 연결 번호](https://dev.mysql.com/doc/refman/8.4/en/performance-schema-threads-table.html)
+
+첫 계측과 재실행의 시계 표식은 각각 13,384개와 12,918개, 이력 보존을 검증한 구간은 326개와 285개였다. 이 요청들의 커밋 시작 경계를 둘러싼 표식 간격의 p95는 130.34ms와 68.96ms였다. 이 간격을 반영해 확정·가능을 분리했다.
+
+### 발송 기록과 영수증
+
+| 회차 | 캠페인 고유 수락 | 예열·실시간 포함 MySQL↔H2 일치 | 추가 시도 | 기존 영수증 재응답 | 추가 저장 | Kafka 최종 지연 / DLQ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 첫 계측 종료 스냅샷 | 100,000 | 104,251 | 50 | 50 | 0 | 0 / 0 |
+| 재실행 | 100,000 | 103,986 | 37 | 37 | 0 | 0 / 0 |
+
+예열·실시간을 포함해 MySQL 발송 기록과 H2 영수증 208,237쌍이 일치했다. 두 회차의 추가 저장·최종 Kafka 지연·DLQ는 모두 0건이었다. 각 회차에서 19개 Kafka 파티션의 커밋 오프셋과 끝 오프셋을 대조했다. 수락 경계는 HTTP Mock이 영수증을 저장한 시점이다.
+
+분석 테스트를 포함한 Python 테스트 99개를 새로 실행했다. 두 회차의 가장 느린 커밋 다섯 건씩은 모든 파일 이벤트를 다시 순회해 겹침과 중복을 제거한 시간을 따로 검산했다. 집계 JSON을 두 번 생성해 바이트 일치를 확인했다. 기본 `./gradlew --offline --console=plain test`는 `:test UP-TO-DATE`였으며 기존 XML 57개 클래스·473건을 재사용했다. 실험 라벨의 컨테이너·네트워크·볼륨은 모두 0개였다.
+
+### 재현
+
+이전에 준비한 타임아웃 기록용 실험 런타임에 테스트 계측만 덧붙인다. 아래 경로에서 Java 21과 로컬 Docker를 사용한다. 출력 경로는 새 디렉터리를 지정한다.
+
+```bash
+base=build/reports/s9-local-campaign-timeout-checkpoint-20261205/runtime
+out=build/reports/s9-commit-file-overlap-rerun
+src="$out/overlay/src/test/java/dev/jinhyeon/notificationlab/campaign/batch"
+campaign_id=build/reports/s9-local-campaign-receipt-reverse-100k-20261207/synthetic-id.txt
+mkdir -p "$src" "$out/overlay/scripts/experiments"
+cp -R "$base" "$out/runtime"
+cp build/reports/s9-local-campaign-precheck-100k-20261205/src/DeliveryTiming.java "$src"
+cp build/reports/s9-local-campaign-timeout-checkpoint-20261205/src/CampaignDeliveryPilotTest.java "$src"
+cp scripts/experiments/IsolatedCampaignMock.java "$out/overlay/scripts/experiments/"
+git apply --directory="$out/overlay" docs/experiments/s9-scheduled-campaign-commit-file-overlap.patch
+javac --release 21 -proc:none -parameters -cp "$base/classes:$base/lib/*" -d "$out/runtime/classes" \
+  "$src/DeliveryTiming.java" "$src/CampaignDeliveryPilotTest.java" \
+  "$out/overlay/scripts/experiments/IsolatedCampaignMock.java" scripts/experiments/CampaignCommitSync.java
+python3 -B scripts/run_shared_cpu_comparison.py "$out/runtime" "$out/measured" "$campaign_id" \
+  --compare unforced-retry --request-partitions 4 --guarded-result-update false --http-cpu-window \
+  --isolated-roles --isolated-mock-memory-mib 384 --mock-memory-boundaries-only \
+  --campaign-precheck-batch true --precheck-100k --commit-file-overlap
+python3 -B -m scripts.experiments.summarize_campaign_commit_file_overlap "$out/measured" "$out/runtime" \
+  docs/experiments/s9-local-campaign-target-repeats-100k-2026-12-08.json "$base" "$out/verified.json"
+```
+
 ## AWS가 필요한가
 
 별도 PC/서버가 있으면 AWS 없이도 부하 발생기와 앱을 다른 머신에 배치할 수 있다.

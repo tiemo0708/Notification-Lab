@@ -1,0 +1,55 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming.java
+@@ -136,6 +136,7 @@
+         } finally {
+             long end = System.nanoTime();
+             long nanos = end - start;
++            if (phase == Phase.API_SUBMIT && part == Part.COMMIT && CampaignCommitSync.ENABLED) CampaignCommitSync.completed(start, end, failed);
+             WorkerWindowTrace.jdbc(phase.name(), part.name(), start, end, failed, resultSql.ordinal());
+             stats[phase.ordinal()][part.ordinal()].record(nanos, failed);
+             if (sqlStats != null) sqlStats.record(nanos, failed);
+@@ -255,6 +256,7 @@
+                 default -> null;
+             };
+             boolean observeCommit = claimHistory != null && phase == Phase.WORKER_ADMITTED && part == Part.COMMIT;
++            if (phase == Phase.API_SUBMIT && part == Part.COMMIT && CampaignCommitSync.ENABLED) CampaignCommitSync.entering(target);
+             long commitStart = observeCommit ? System.nanoTime() : 0;
+             Object result = measure(phase, part, () -> {
+                 if (detail == null) return invoke(target, method, args);
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -94,6 +94,7 @@
+     private final boolean httpCpuWindow = Boolean.getBoolean("campaign.delivery.httpCpuWindow");
+     private final boolean observeUnforced = Boolean.getBoolean("campaign.delivery.observeUnforced");
+     private final boolean isolated = IsolatedCampaignMock.enabled();
++    private CampaignCommitSync commitSync;
+     private Instant realtimeTimeoutAt;
+     private CampaignTimeoutRehearsal timeoutRehearsal;
+     private IsolatedCampaignMock.Ready peerReady;
+@@ -516,6 +517,7 @@
+         } finally {
+             PilotFinalization.run(primaryFailure, report, () -> {
+                 TimeZone.setDefault(originalZone);
++                if (commitSync != null) report.put("commitFileOverlap", commitSync.finish());
+                 if (apiDbObservation != null) {
+                     apiDbObservation.close();
+                     report.put("apiDbObservation", apiDbObservation.snapshot());
+@@ -729,6 +731,7 @@
+                 if (memory != null) memory.start(groups.required("mock").required("pid").asLong(), scheduledAt);
+             }
+             var window = httpCpuWindow && !isolated ? new CampaignCpuWindow() : null;
++            if (CampaignCommitSync.ENABLED) commitSync = CampaignCommitSync.arm(output, drainStart);
+             while (Instant.now().isBefore(scheduledAt)) Thread.sleep(5);
+             if (window != null) audit.startCpuWindow(window);
+             long nextSample = 0;
+--- a/scripts/experiments/IsolatedCampaignMock.java
++++ b/scripts/experiments/IsolatedCampaignMock.java
+@@ -150,7 +150,7 @@
+             post("armed", topology);
+             while (Instant.now().isBefore(scheduled)) Thread.sleep(5);
+             audit.startCpuWindow(window);
+-            if (!receivedControl("checkpoint", Duration.ofMinutes(8), audit, endpoint, campaignId)) return;
++            if (!receivedControl("checkpoint", Duration.ofMinutes(CampaignCommitSync.ENABLED ? 15 : 8), audit, endpoint, campaignId)) return;
+             var receipts = Map.<String, String>of();
+             if (Boolean.getBoolean("campaign.delivery.precheck100k")) {
+                 UnforcedCampaignEvidence.exportReceipts(endpoint, CONTROL.resolve("receipts.tsv"));

@@ -1,0 +1,846 @@
+{
+  "referenceSha256": "34634e164a77cff7974eef8af3214bf3c27054d6a24db6ae72622dbb16f8800e",
+  "runtime": {
+    "lib": {
+      "files": 121,
+      "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+    },
+    "classes": {
+      "files": 381,
+      "sha256": "db1fea74eca2314189f600eaf07c112be5d5d9f2bdbdc8b231f2854202455daf"
+    }
+  },
+  "changedClasses": [
+    "dev/jinhyeon/notificationlab/campaign/batch/CampaignCommitSync.class",
+    "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest$Audit.class",
+    "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest$AuditConfiguration$1.class",
+    "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest$AuditConfiguration.class",
+    "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest$Probe.class",
+    "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.class",
+    "dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming$ConnectionBoundary.class",
+    "dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming$Stats.class",
+    "dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming$TimedDataSource.class",
+    "dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming$Wiring$1.class",
+    "dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming$Wiring.class",
+    "dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming.class",
+    "dev/jinhyeon/notificationlab/campaign/batch/IsolatedCampaignMock.class"
+  ],
+  "instrumentationFlag": "-Dcampaign.delivery.commitFileOverlap=true",
+  "junitLimit": "20m",
+  "workload": {
+    "run": "confirmed",
+    "mockRamMiB": 384,
+    "mockSwapMiB": 384,
+    "startedUtc": "2026-12-08T02:06:15.895560+00:00",
+    "finishedUtc": "2026-12-08T02:15:07.968368+00:00",
+    "exitCode": 0,
+    "scheduledUtc": "2026-12-08T02:08:54Z",
+    "rawReportSha256": "d903026370efd01a907ef02e7458c69280aeddd58ddc90089ac8cd17c288d81d",
+    "status": "completed",
+    "acceptanceMs": {
+      "first": 166.73426,
+      "p95": 342837.220585,
+      "last": 365774.817512
+    },
+    "acceptedPerSecond": 273.3922490350755,
+    "mixedRealtimeApi": {
+      "p95": 189.516292,
+      "count": 1536,
+      "p50": 8.715417,
+      "p99": 756.652208,
+      "max": 1191.720376
+    },
+    "meetsLastAcceptance": false,
+    "meetsRealtimeP95": false,
+    "meetsBoth": false,
+    "mockMemory": {
+      "limitEvents": 18305,
+      "fileRefaults": 155347,
+      "pagesScanned": 876022,
+      "reclaimedMiB": 3414.83203125,
+      "pressureSomePercent": 0.08072623484222721,
+      "oomKills": 0,
+      "heapMaxBytes": 129761280,
+      "fileCacheAtEndBytes": 60678144,
+      "h2FileAtEndBytes": 795664384
+    },
+    "roleUtilization": {
+      "campaign-a": {
+        "averageCores": 0.09342803825724154,
+        "cpuSomePercent": 0.38424883981095315,
+        "ioSomePercent": 0.00011783654417895765
+      },
+      "app": {
+        "averageCores": 0.07448156510321995,
+        "cpuSomePercent": 0.3490947264686553,
+        "ioSomePercent": 0.0
+      },
+      "campaign-b": {
+        "averageCores": 0.09171719380514352,
+        "cpuSomePercent": 0.38786513672477,
+        "ioSomePercent": 0.0
+      },
+      "mock": {
+        "averageCores": 0.16097270544000014,
+        "cpuSomePercent": 0.5365384929255385,
+        "ioSomePercent": 10.497470998806333
+      },
+      "mysql": {
+        "averageCores": 0.28834858538878394,
+        "cpuSomePercent": 1.745803082542199,
+        "ioSomePercent": 19.974341097098197
+      }
+    },
+    "workerStages": {
+      "worker.claim.initial": {
+        "calls": 20035,
+        "meanMs": 0.5973065848764662
+      },
+      "worker.claim.admitted": {
+        "calls": 20035,
+        "meanMs": 8.900952019216371
+      },
+      "worker.provider": {
+        "calls": 100035,
+        "meanMs": 10.894948159444194
+      },
+      "worker.complete": {
+        "calls": 20875,
+        "meanMs": 13.940158587065868
+      }
+    },
+    "measuredWorkByProcess": {
+      "campaign-a": {
+        "requestPartitions": [
+          0,
+          1
+        ],
+        "completed": 50005,
+        "providerCalls": 50024
+      },
+      "campaign-b": {
+        "requestPartitions": [
+          2,
+          3
+        ],
+        "completed": 49995,
+        "providerCalls": 50011
+      }
+    },
+    "precheckCommits": 20035,
+    "peakMockActiveRequests": 4,
+    "campaignAccepted": 100000,
+    "warmAccepted": 2400,
+    "realtimeAccepted": 1586,
+    "matchedReceipts": 103986,
+    "missingCampaignAcceptances": 0,
+    "extraStoredAcceptances": 0,
+    "attempts": 104023,
+    "idempotencyReplays": 37,
+    "matchedOutbox": 2647,
+    "kafkaReplays": 0,
+    "endLag": 0,
+    "partitionsChecked": 19,
+    "dlq": 0,
+    "checkpointSha256": "fc5ea1cec34b9e78f1ccb8ebb5bac16ebd5098adc8c23fe4ce8c1b968c498298",
+    "junit": {
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0
+    },
+    "extraAttempts": 37,
+    "retryErrors": {
+      "HTTP_UNKNOWN_TIMEOUT": 37
+    }
+  },
+  "commitFileOverlap": {
+    "rawSha256": "941ffb5c882c71d1bf244014e6e42d0094a85136dcd5f7190ed5a6ad5ed77919",
+    "validatedBatches": 285,
+    "clockMarkers": 12918,
+    "syncsByFile": {
+      "redo": 130079,
+      "binlog": 47747
+    },
+    "unresolvedThreadByFile": {},
+    "markerRoundTripP95Ms": 1.892333,
+    "pendingAtLastCommitFence": 0,
+    "clockRule": "ordered markers on the coordinator monotonic clock; no interpolation",
+    "mixedApi": {
+      "requests": 1536,
+      "overlap": {
+        "either": {
+          "definite": 1345,
+          "possibleOnly": 191,
+          "none": 0
+        },
+        "redo": {
+          "definite": 959,
+          "possibleOnly": 577,
+          "none": 0
+        },
+        "binlog": {
+          "definite": 1036,
+          "possibleOnly": 500,
+          "none": 0
+        },
+        "sameSession": {
+          "definite": 653,
+          "possibleOnly": 725,
+          "none": 158
+        },
+        "sameSessionBinlog": {
+          "definite": 653,
+          "possibleOnly": 725,
+          "none": 158
+        },
+        "backgroundRedo": {
+          "definite": 959,
+          "possibleOnly": 577,
+          "none": 0
+        }
+      },
+      "commitTotalMs": 46830.549574,
+      "startBracketP95Ms": 120.81113308,
+      "endBracketP95Ms": 45.354799919,
+      "unionOverlapAtLeastMs": 40409.31110799,
+      "sameSessionBinlogAtLeastMs": 4133.588355842
+    },
+    "atMost50Ms": {
+      "requests": 1418,
+      "overlap": {
+        "either": {
+          "definite": 1227,
+          "possibleOnly": 191,
+          "none": 0
+        },
+        "redo": {
+          "definite": 841,
+          "possibleOnly": 577,
+          "none": 0
+        },
+        "binlog": {
+          "definite": 922,
+          "possibleOnly": 496,
+          "none": 0
+        },
+        "sameSession": {
+          "definite": 608,
+          "possibleOnly": 714,
+          "none": 96
+        },
+        "sameSessionBinlog": {
+          "definite": 608,
+          "possibleOnly": 714,
+          "none": 96
+        },
+        "backgroundRedo": {
+          "definite": 841,
+          "possibleOnly": 577,
+          "none": 0
+        }
+      },
+      "commitTotalMs": 9084.076804,
+      "startBracketP95Ms": 121.009379634,
+      "endBracketP95Ms": 45.631652858,
+      "unionOverlapAtLeastMs": 3401.138772625,
+      "sameSessionBinlogAtLeastMs": 1119.518306918
+    },
+    "over50Ms": {
+      "requests": 118,
+      "overlap": {
+        "either": {
+          "definite": 118,
+          "possibleOnly": 0,
+          "none": 0
+        },
+        "redo": {
+          "definite": 118,
+          "possibleOnly": 0,
+          "none": 0
+        },
+        "binlog": {
+          "definite": 114,
+          "possibleOnly": 4,
+          "none": 0
+        },
+        "sameSession": {
+          "definite": 45,
+          "possibleOnly": 11,
+          "none": 62
+        },
+        "sameSessionBinlog": {
+          "definite": 45,
+          "possibleOnly": 11,
+          "none": 62
+        },
+        "backgroundRedo": {
+          "definite": 118,
+          "possibleOnly": 0,
+          "none": 0
+        }
+      },
+      "commitTotalMs": 37746.47277,
+      "startBracketP95Ms": 79.401914977,
+      "endBracketP95Ms": 42.95077897,
+      "unionOverlapAtLeastMs": 37008.172335365,
+      "sameSessionBinlogAtLeastMs": 3014.070048924
+    },
+    "over50MsCommitMajority": {
+      "requests": 106,
+      "overlap": {
+        "either": {
+          "definite": 106,
+          "possibleOnly": 0,
+          "none": 0
+        },
+        "redo": {
+          "definite": 106,
+          "possibleOnly": 0,
+          "none": 0
+        },
+        "binlog": {
+          "definite": 102,
+          "possibleOnly": 4,
+          "none": 0
+        },
+        "sameSession": {
+          "definite": 40,
+          "possibleOnly": 8,
+          "none": 58
+        },
+        "sameSessionBinlog": {
+          "definite": 40,
+          "possibleOnly": 8,
+          "none": 58
+        },
+        "backgroundRedo": {
+          "definite": 106,
+          "possibleOnly": 0,
+          "none": 0
+        }
+      },
+      "commitTotalMs": 36666.929643,
+      "startBracketP95Ms": 68.964446584,
+      "endBracketP95Ms": 42.95077897,
+      "unionOverlapAtLeastMs": 35983.160879644,
+      "sameSessionBinlogAtLeastMs": 2974.839582968
+    },
+    "slowApiMajority": {
+      "jdbcCommit": 106,
+      "sqlExecute": 11,
+      "acquire": 0,
+      "outsideServlet": 0,
+      "noSingleMajority": 1
+    },
+    "jdbcCommitP95Ms": 146.932917,
+    "slowestCommitProbes": [
+      {
+        "probe": 613,
+        "commitStartAfterScheduleMs": 141378.368656,
+        "clientMs": 1191.720376,
+        "commitMs": 1181.312709,
+        "startBracketMs": 41.344247945,
+        "endBracketMs": 6.263406798,
+        "overlap": {
+          "either": "definite",
+          "redo": "definite",
+          "binlog": "definite",
+          "sameSession": "none",
+          "sameSessionBinlog": "none",
+          "backgroundRedo": "definite"
+        },
+        "unionOverlapAtLeastMs": 1177.986695204,
+        "sameSessionBinlogAtLeastMs": 0.0
+      },
+      {
+        "probe": 1029,
+        "commitStartAfterScheduleMs": 242010.452743,
+        "clientMs": 1180.4930419999998,
+        "commitMs": 1176.582834,
+        "startBracketMs": 121.332937693,
+        "endBracketMs": 9.135187864,
+        "overlap": {
+          "either": "definite",
+          "redo": "definite",
+          "binlog": "definite",
+          "sameSession": "none",
+          "sameSessionBinlog": "none",
+          "backgroundRedo": "definite"
+        },
+        "unionOverlapAtLeastMs": 1168.300512027,
+        "sameSessionBinlogAtLeastMs": 0.0
+      },
+      {
+        "probe": 404,
+        "commitStartAfterScheduleMs": 90394.815841,
+        "clientMs": 1154.091959,
+        "commitMs": 1145.051543,
+        "startBracketMs": 43.887842141,
+        "endBracketMs": 4.560754968,
+        "overlap": {
+          "either": "definite",
+          "redo": "definite",
+          "binlog": "definite",
+          "sameSession": "none",
+          "sameSessionBinlog": "none",
+          "backgroundRedo": "definite"
+        },
+        "unionOverlapAtLeastMs": 1142.550728341,
+        "sameSessionBinlogAtLeastMs": 0.0
+      },
+      {
+        "probe": 647,
+        "commitStartAfterScheduleMs": 150749.033702,
+        "clientMs": 1138.015917,
+        "commitMs": 1135.269542,
+        "startBracketMs": 40.411813585,
+        "endBracketMs": 3.095089921,
+        "overlap": {
+          "either": "definite",
+          "redo": "definite",
+          "binlog": "definite",
+          "sameSession": "none",
+          "sameSessionBinlog": "none",
+          "backgroundRedo": "definite"
+        },
+        "unionOverlapAtLeastMs": 1133.035686068,
+        "sameSessionBinlogAtLeastMs": 0.0
+      },
+      {
+        "probe": 254,
+        "commitStartAfterScheduleMs": 55379.232409,
+        "clientMs": 1004.3685,
+        "commitMs": 999.022334,
+        "startBracketMs": 54.228105503,
+        "endBracketMs": 6.315824955,
+        "overlap": {
+          "either": "definite",
+          "redo": "definite",
+          "binlog": "definite",
+          "sameSession": "none",
+          "sameSessionBinlog": "none",
+          "backgroundRedo": "definite"
+        },
+        "unionOverlapAtLeastMs": 978.41429961,
+        "sameSessionBinlogAtLeastMs": 0.0
+      }
+    ],
+    "slowestCommitWitness": {
+      "probe": 613,
+      "commitStartAfterScheduleMs": 141378.368656,
+      "commitMs": 1181.312709,
+      "files": {
+        "redo": {
+          "syncMs": 746.116251947,
+          "overlapAtLeastMs": 746.116251947,
+          "sameSession": false,
+          "background": true,
+          "startAfterScheduleRangeMs": [
+            141787.937031,
+            141796.131906
+          ],
+          "endAfterScheduleRangeMs": [
+            142532.274115,
+            142541.266865
+          ]
+        },
+        "binlog": {
+          "syncMs": 797.939836089,
+          "overlapAtLeastMs": 797.939836089,
+          "sameSession": false,
+          "background": false,
+          "startAfterScheduleRangeMs": [
+            141741.033281,
+            141749.373156
+          ],
+          "endAfterScheduleRangeMs": [
+            142532.274115,
+            142541.266865
+          ]
+        }
+      }
+    }
+  },
+  "firstAttempt": {
+    "referenceSha256": "34634e164a77cff7974eef8af3214bf3c27054d6a24db6ae72622dbb16f8800e",
+    "runtime": {
+      "lib": {
+        "files": 121,
+        "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+      },
+      "classes": {
+        "files": 381,
+        "sha256": "726e78a5c2083274b221ffd84717a325498a98a8b38662d20685c830d5dad50e"
+      }
+    },
+    "changedClasses": [
+      "dev/jinhyeon/notificationlab/campaign/batch/CampaignCommitSync.class",
+      "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest$Audit.class",
+      "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest$AuditConfiguration$1.class",
+      "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest$AuditConfiguration.class",
+      "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest$Probe.class",
+      "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.class",
+      "dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming$ConnectionBoundary.class",
+      "dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming$Stats.class",
+      "dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming$TimedDataSource.class",
+      "dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming$Wiring$1.class",
+      "dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming$Wiring.class",
+      "dev/jinhyeon/notificationlab/campaign/batch/DeliveryTiming.class"
+    ],
+    "instrumentationFlag": "-Dcampaign.delivery.commitFileOverlap=true",
+    "junitLimit": "10m",
+    "workload": {
+      "status": "junitTimedOutWithReconciledSnapshot",
+      "junit": {
+        "passed": 0,
+        "failed": 1,
+        "skipped": 0
+      },
+      "scheduledUtc": "2026-12-08T01:55:59Z",
+      "exitCode": 1,
+      "acceptanceMs": {
+        "first": 216.18997,
+        "p95": 436598.745589,
+        "last": 460930.431003
+      },
+      "acceptedPerSecond": 216.95247975360763,
+      "mixedRealtimeApi": {
+        "max": 1238.750668,
+        "p99": 652.595125,
+        "p50": 12.972249999999999,
+        "count": 1801,
+        "p95": 233.512792
+      },
+      "meetsLastAcceptance": false,
+      "meetsRealtimeP95": false,
+      "meetsBoth": false,
+      "campaignAccepted": 100000,
+      "warmAccepted": 2400,
+      "realtimeAccepted": 1851,
+      "attempts": 104301,
+      "matchedReceipts": 104251,
+      "missingCampaignAcceptances": 0,
+      "extraStoredAcceptances": 0,
+      "idempotencyReplays": 50,
+      "endLag": 0,
+      "dlq": 0,
+      "partitionsChecked": 19,
+      "matchedOutbox": 2925,
+      "kafkaReplays": 0,
+      "rawReportSha256": "1f4891460d207c7a6c2a6ca28a6be98cbea0d835862a20a6c95bba0ffbe1c62f",
+      "checkpointSha256": "adba9060f99de2020845155d16e3aa996bdabbb23603fb04413655ab2ccd4046",
+      "extraAttempts": 50,
+      "retryErrors": {
+        "HTTP_UNKNOWN_TIMEOUT": 50
+      }
+    },
+    "commitFileOverlap": {
+      "rawSha256": "d49663168a2c5d8daa47906a2b9e1c0b633e1f083f1e9e5f872379f6ac71fd49",
+      "validatedBatches": 326,
+      "clockMarkers": 13384,
+      "syncsByFile": {
+        "redo": 157776,
+        "binlog": 49860
+      },
+      "unresolvedThreadByFile": {},
+      "markerRoundTripP95Ms": 3.240042,
+      "pendingAtLastCommitFence": 0,
+      "clockRule": "ordered markers on the coordinator monotonic clock; no interpolation",
+      "mixedApi": {
+        "requests": 1801,
+        "overlap": {
+          "either": {
+            "definite": 1521,
+            "possibleOnly": 280,
+            "none": 0
+          },
+          "redo": {
+            "definite": 1037,
+            "possibleOnly": 764,
+            "none": 0
+          },
+          "binlog": {
+            "definite": 1214,
+            "possibleOnly": 587,
+            "none": 0
+          },
+          "sameSession": {
+            "definite": 796,
+            "possibleOnly": 852,
+            "none": 153
+          },
+          "sameSessionBinlog": {
+            "definite": 796,
+            "possibleOnly": 852,
+            "none": 153
+          },
+          "backgroundRedo": {
+            "definite": 1037,
+            "possibleOnly": 764,
+            "none": 0
+          }
+        },
+        "commitTotalMs": 49706.902046,
+        "startBracketP95Ms": 124.356850023,
+        "endBracketP95Ms": 69.717972324,
+        "unionOverlapAtLeastMs": 39386.676486423,
+        "sameSessionBinlogAtLeastMs": 3611.0334661379998
+      },
+      "atMost50Ms": {
+        "requests": 1576,
+        "overlap": {
+          "either": {
+            "definite": 1327,
+            "possibleOnly": 249,
+            "none": 0
+          },
+          "redo": {
+            "definite": 858,
+            "possibleOnly": 718,
+            "none": 0
+          },
+          "binlog": {
+            "definite": 1036,
+            "possibleOnly": 540,
+            "none": 0
+          },
+          "sameSession": {
+            "definite": 712,
+            "possibleOnly": 790,
+            "none": 74
+          },
+          "sameSessionBinlog": {
+            "definite": 712,
+            "possibleOnly": 790,
+            "none": 74
+          },
+          "backgroundRedo": {
+            "definite": 858,
+            "possibleOnly": 718,
+            "none": 0
+          }
+        },
+        "commitTotalMs": 10015.128946,
+        "startBracketP95Ms": 122.149324815,
+        "endBracketP95Ms": 56.055384168,
+        "unionOverlapAtLeastMs": 3109.200571113,
+        "sameSessionBinlogAtLeastMs": 1214.983293699
+      },
+      "over50Ms": {
+        "requests": 225,
+        "overlap": {
+          "either": {
+            "definite": 194,
+            "possibleOnly": 31,
+            "none": 0
+          },
+          "redo": {
+            "definite": 179,
+            "possibleOnly": 46,
+            "none": 0
+          },
+          "binlog": {
+            "definite": 178,
+            "possibleOnly": 47,
+            "none": 0
+          },
+          "sameSession": {
+            "definite": 84,
+            "possibleOnly": 62,
+            "none": 79
+          },
+          "sameSessionBinlog": {
+            "definite": 84,
+            "possibleOnly": 62,
+            "none": 79
+          },
+          "backgroundRedo": {
+            "definite": 179,
+            "possibleOnly": 46,
+            "none": 0
+          }
+        },
+        "commitTotalMs": 39691.7731,
+        "startBracketP95Ms": 354.758823027,
+        "endBracketP95Ms": 354.758823027,
+        "unionOverlapAtLeastMs": 36277.47591531,
+        "sameSessionBinlogAtLeastMs": 2396.050172439
+      },
+      "over50MsCommitMajority": {
+        "requests": 111,
+        "overlap": {
+          "either": {
+            "definite": 108,
+            "possibleOnly": 3,
+            "none": 0
+          },
+          "redo": {
+            "definite": 107,
+            "possibleOnly": 4,
+            "none": 0
+          },
+          "binlog": {
+            "definite": 103,
+            "possibleOnly": 8,
+            "none": 0
+          },
+          "sameSession": {
+            "definite": 39,
+            "possibleOnly": 12,
+            "none": 60
+          },
+          "sameSessionBinlog": {
+            "definite": 39,
+            "possibleOnly": 12,
+            "none": 60
+          },
+          "backgroundRedo": {
+            "definite": 107,
+            "possibleOnly": 4,
+            "none": 0
+          }
+        },
+        "commitTotalMs": 36850.129434,
+        "startBracketP95Ms": 130.343589621,
+        "endBracketP95Ms": 261.274570221,
+        "unionOverlapAtLeastMs": 34765.951142076,
+        "sameSessionBinlogAtLeastMs": 2067.673286889
+      },
+      "slowApiMajority": {
+        "jdbcCommit": 111,
+        "sqlExecute": 12,
+        "acquire": 0,
+        "outsideServlet": 21,
+        "noSingleMajority": 81
+      },
+      "jdbcCommitP95Ms": 80.180625,
+      "slowestCommitProbes": [
+        {
+          "probe": 1062,
+          "commitStartAfterScheduleMs": 277953.105054,
+          "clientMs": 1238.750668,
+          "commitMs": 1217.189293,
+          "startBracketMs": 44.170783482,
+          "endBracketMs": 14.469922152,
+          "overlap": {
+            "either": "definite",
+            "redo": "definite",
+            "binlog": "definite",
+            "sameSession": "none",
+            "sameSessionBinlog": "none",
+            "backgroundRedo": "definite"
+          },
+          "unionOverlapAtLeastMs": 1208.702629113,
+          "sameSessionBinlogAtLeastMs": 0.0
+        },
+        {
+          "probe": 1016,
+          "commitStartAfterScheduleMs": 263190.370423,
+          "clientMs": 1174.789167,
+          "commitMs": 1137.450917,
+          "startBracketMs": 42.094948686,
+          "endBracketMs": 19.18440552,
+          "overlap": {
+            "either": "definite",
+            "redo": "definite",
+            "binlog": "definite",
+            "sameSession": "none",
+            "sameSessionBinlog": "none",
+            "backgroundRedo": "definite"
+          },
+          "unionOverlapAtLeastMs": 1131.384542736,
+          "sameSessionBinlogAtLeastMs": 0.0
+        },
+        {
+          "probe": 1101,
+          "commitStartAfterScheduleMs": 288422.984434,
+          "clientMs": 1138.135584,
+          "commitMs": 1129.101084,
+          "startBracketMs": 45.985574166,
+          "endBracketMs": 50.296682625,
+          "overlap": {
+            "either": "definite",
+            "redo": "definite",
+            "binlog": "definite",
+            "sameSession": "none",
+            "sameSessionBinlog": "none",
+            "backgroundRedo": "definite"
+          },
+          "unionOverlapAtLeastMs": 1091.914055442,
+          "sameSessionBinlogAtLeastMs": 0.0
+        },
+        {
+          "probe": 1139,
+          "commitStartAfterScheduleMs": 297625.78548,
+          "clientMs": 1114.746626,
+          "commitMs": 1103.466043,
+          "startBracketMs": 44.605537095,
+          "endBracketMs": 8.662900743,
+          "overlap": {
+            "either": "definite",
+            "redo": "definite",
+            "binlog": "definite",
+            "sameSession": "none",
+            "sameSessionBinlog": "none",
+            "backgroundRedo": "definite"
+          },
+          "unionOverlapAtLeastMs": 1093.573037508,
+          "sameSessionBinlogAtLeastMs": 0.0
+        },
+        {
+          "probe": 606,
+          "commitStartAfterScheduleMs": 148558.988747,
+          "clientMs": 1124.4470419999998,
+          "commitMs": 1041.523875,
+          "startBracketMs": 15.077675907,
+          "endBracketMs": 25.206195798,
+          "overlap": {
+            "either": "definite",
+            "redo": "definite",
+            "binlog": "definite",
+            "sameSession": "none",
+            "sameSessionBinlog": "none",
+            "backgroundRedo": "definite"
+          },
+          "unionOverlapAtLeastMs": 1019.657996616,
+          "sameSessionBinlogAtLeastMs": 0.0
+        }
+      ],
+      "slowestCommitWitness": {
+        "probe": 1062,
+        "commitStartAfterScheduleMs": 277953.105054,
+        "commitMs": 1217.189293,
+        "files": {
+          "redo": {
+            "syncMs": 1051.601559015,
+            "overlapAtLeastMs": 1032.71112021,
+            "sameSession": false,
+            "background": true,
+            "startAfterScheduleRangeMs": [
+              277907.906804,
+              277954.571179
+            ],
+            "endAfterScheduleRangeMs": [
+              278980.896722,
+              278991.455763
+            ]
+          },
+          "binlog": {
+            "syncMs": 92.109681972,
+            "overlapAtLeastMs": 92.109681972,
+            "sameSession": false,
+            "background": false,
+            "startAfterScheduleRangeMs": [
+              279043.650972,
+              279051.450055
+            ],
+            "endAfterScheduleRangeMs": [
+              279135.277555,
+              279143.68418
+            ]
+          }
+        }
+      }
+    }
+  }
+}

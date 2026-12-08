@@ -24,6 +24,8 @@ CampaignAcceptanceCheckpoint.java, CampaignTimeoutRehearsal.java and IsolatedCam
 For --segment-timing, apply s9-scheduled-campaign-receipt-commit-segments.patch on this runtime
 and compile CampaignReceiptSegments.java alongside the patched classes.
 For --file-io, layer s9-scheduled-campaign-file-io.patch and CampaignFileIo.java on that runtime.
+For --commit-file-overlap, use the timeout-checkpoint runtime with s9-scheduled-campaign-commit-file-overlap.patch
+and CampaignCommitSync.java. The observer records on the coordinator and shares its monotonic clock with the API.
 For --receipt-sync-batch-size, compile the current Mock sources and apply s9-scheduled-campaign-receipt-sync.patch to the isolated Mock harness.
 For --receipt-group-timing, layer s9-scheduled-campaign-receipt-group-timing.patch and compile ReceiptGroupTiming.java.
 All images must be cached.
@@ -42,10 +44,11 @@ from pathlib import Path, PurePosixPath
 IMAGES = {"mysql": "mysql:8.4.8", "kafka": "apache/kafka:4.0.2",
           "redis": "redis:7.4.11-alpine", "app": "eclipse-temurin:21-jre"}
 MEMORY_PROFILE_FLAG = "-Dcampaign.delivery.mockMemoryProfile=true"
+JUNIT_LIMIT = "-Djunit.jupiter.execution.timeout.test.method.default="
 COORDINATOR_MIB_BY_MOCK_MIB = {256: 896, 384: 768, 768: 768}
 FLAGS = [
     "-Xms128m", "-Xmx768m", "-XX:ActiveProcessorCount=4",
-    "-Djunit.jupiter.execution.timeout.test.method.default=10m",
+    JUNIT_LIMIT + "10m",
     "-Dcampaign.delivery.load=false", "-Dcampaign.delivery.targets=10000",
     "-Dcampaign.delivery.scheduleLeadSeconds=100", "-Dcampaign.delivery.partitionComparison=true",
     "-Dcampaign.delivery.campaignPartitions=4", "-Dcampaign.delivery.consumerComparison=true",
@@ -90,15 +93,19 @@ def mysql_flags(file_io):
             flags.append("--performance-schema-instrument=wait/io/file/" + instrument + "=ON")
     return flags
 
-def grant_file_observer(name, env, *, clock_markers=False):
+def grant_file_observer(name, env, *, clock_markers=False, commit_overlap=False):
     clock_grant = ("GRANT SELECT ON performance_schema.events_waits_history TO 'lab_io_observer'@'%';"
                    if clock_markers else "")
+    session_grants = ("GRANT SELECT (THREAD_ID,TYPE,PROCESSLIST_ID) ON performance_schema.threads TO 'lab_io_observer'@'%';\n"
+                      "GRANT SELECT ON performance_schema.events_waits_current TO 'lab_io_observer'@'%';"
+                      if commit_overlap else "")
     docker("exec", "-i", "-e", "LAB_IO_PASSWORD", name, "sh", "-ec", f"""
         MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root <<SQL
 CREATE USER 'lab_io_observer'@'%' IDENTIFIED BY '$LAB_IO_PASSWORD';
 GRANT SELECT ON performance_schema.events_waits_history_long TO 'lab_io_observer'@'%';
 GRANT SELECT ON performance_schema.file_summary_by_event_name TO 'lab_io_observer'@'%';
 {clock_grant}
+{session_grants}
 SQL
     """, env=env)
 
@@ -194,7 +201,7 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
              isolated_roles=False, isolated_mock_memory_mib=256, mock_memory_profile=False,
              mock_memory_boundaries_only=False, campaign_precheck_batch=None, precheck_100k=False,
              reproduce_realtime_timeout=None, segment_timing=False, file_io=False, receipt_sync_batch_size=None,
-             receipt_group_timing=False, slow_receipts=False, receipt_storage=None):
+             receipt_group_timing=False, slow_receipts=False, receipt_storage=None, commit_file_overlap=False):
     measure_mock_memory = mock_memory_profile or mock_memory_boundaries_only
     if measure_mock_memory and (not isolated_roles or (mock_memory_profile and mock_memory_boundaries_only)):
         raise ValueError("Select one Mock memory mode with isolated roles")
@@ -211,6 +218,10 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         flags.append("-Dcampaign.delivery.segmentTiming=true")
     if file_io:
         flags.append("-Dcampaign.delivery.fileIo=true")
+    if commit_file_overlap:
+        flags.append("-Dcampaign.delivery.commitFileOverlap=true")
+        # Preparation, delivery and final reconciliation all count against the JUnit wall clock.
+        flags[flags.index(JUNIT_LIMIT + "10m")] = JUNIT_LIMIT + "20m"
     if reproduce_realtime_timeout:
         flags.append(f"-Dcampaign.delivery.reproduceRealtimeTimeout={reproduce_realtime_timeout}")
     if precheck_100k:
@@ -280,12 +291,16 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
             stack.callback(docker, "rm", "--force", "--volumes", name, stdout=subprocess.DEVNULL)
             return name
 
-        if file_io:
+        if file_io or commit_file_overlap:
             env["LAB_IO_PASSWORD"] = secrets.token_hex(24)
+        mysql_options = mysql_flags(file_io or commit_file_overlap)
+        if commit_file_overlap:
+            mysql_options += ["--performance-schema-consumer-events-waits-history=ON",
+                              "--performance-schema-instrument=wait/synch/cond/sql/Item_func_sleep::cond=ON"]
         create("mysql", ["--cpus=2", "--memory=2g", "-e", "MYSQL_DATABASE=notification_lab",
                          "-e", "MYSQL_USER=notification_test", "-e", "MYSQL_PASSWORD",
                          "-e", "MYSQL_ROOT_HOST=%", "-e", "MYSQL_ROOT_PASSWORD"],
-               mysql_flags(file_io))
+               mysql_options)
         kafka_options = ["--cpus=1", "--memory=1g"]
         for key, value in KAFKA_ENV.items():
             kafka_options.extend(["-e", key + "=" + value])
@@ -295,14 +310,16 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         for role in ("mysql", "kafka", "redis"):
             docker("start", names[role], stdout=subprocess.DEVNULL)
         wait_ready(names["mysql"], "sh", "-ec", 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u notification_test notification_lab -Nse "SELECT 1"')
-        if file_io:
-            grant_file_observer(names["mysql"], env)
+        if file_io or commit_file_overlap:
+            grant_file_observer(names["mysql"], env, clock_markers=commit_file_overlap, commit_overlap=commit_file_overlap)
         wait_ready(names["kafka"], "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9094", "--list")
         wait_ready(names["redis"], "redis-cli", "PING")
         # The 768 MiB Mock adds RAM to the 384 MiB layout without taking RAM from the coordinator.
         app_memory = f"{COORDINATOR_MIB_BY_MOCK_MIB[isolated_mock_memory_mib]}m" if isolated_roles else "2g"
         app_options = ["--memory=" + app_memory, "--workdir=/lab", "-e", "MYSQL_PASSWORD", "-e", "MYSQL_ROOT_PASSWORD",
                        "-e", "CAMPAIGN_EXPERIMENT_FIXED_ID"]
+        if commit_file_overlap:
+            app_options.extend(["-e", "LAB_IO_PASSWORD"])
         db_cgroups = []
         for role in ("mysql", "kafka", "redis"):
             db_cgroups.extend(["-e", "LAB_CGROUP_" + role.upper() + "=" + output("exec", names[role], "cat", "/proc/1/cgroup")])
@@ -362,7 +379,7 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         write_json(case / "launch.json", launch)
         with (case / "console.log").open("w") as log:
             try:
-                docker("start", "--attach", app, stdout=log, stderr=subprocess.STDOUT, timeout=780)
+                docker("start", "--attach", app, stdout=log, stderr=subprocess.STDOUT, timeout=1320 if commit_file_overlap else 780)
             except subprocess.CalledProcessError:
                 pass  # Inspect the test's status and collect its evidence even on failure.
         state = json.loads(output("inspect", "--format", "{{json .State}}", app))
@@ -495,6 +512,8 @@ def main():
                         help="Select and verify the isolated Mock's H2 storage before the scheduled run")
     parser.add_argument("--segment-timing", action="store_true",
                         help="Capture Mock receipt writes and actual worker commits for each 10,000 acceptances")
+    parser.add_argument("--commit-file-overlap", action="store_true",
+                        help="Bracket realtime JDBC commits against completed MySQL redo and binlog syncs")
     parser.add_argument("--file-io", action="store_true",
                         help="Observe Linux I/O pressure, H2 file forces and MySQL file sync waits")
     parser.add_argument("--reproduce-realtime-timeout", choices=("baseline", "mixed"),
@@ -514,6 +533,8 @@ def main():
                              and args.mock_memory_boundaries_only and args.campaign_precheck_batch == "true"
                              and not args.reproduce_realtime_timeout):
         parser.error("--file-io requires segment or receipt-group timing and the 768 MiB boundary-only Mock")
+    if args.commit_file_overlap and not (args.compare == "unforced-retry" and args.isolated_roles):
+        parser.error("--commit-file-overlap requires the isolated scheduled campaign")
     if args.segment_timing and not args.precheck_100k:
         parser.error("--segment-timing requires --precheck-100k")
     if args.reproduce_realtime_timeout and not (args.isolated_roles and args.compare == "unforced-retry"):
@@ -544,6 +565,8 @@ def main():
         parser.error("Build the diagnostic Mock with scripts/prepare_campaign_slow_receipts.py")
     if args.receipt_group_timing and not (runtime / "classes/dev/jinhyeon/notificationlab/experiments/ReceiptGroupTiming.class").is_file():
         parser.error("Compile the receipt-group timing overlay for this measurement")
+    if args.commit_file_overlap and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignCommitSync.class").is_file():
+        parser.error("Compile the JDBC commit/file overlap overlay")
     if args.file_io and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignFileIo.class").is_file():
         parser.error("Compile the scheduled file I/O overlay for --file-io")
     if args.segment_timing and not (
@@ -599,7 +622,7 @@ def main():
                  reproduce_realtime_timeout=args.reproduce_realtime_timeout, segment_timing=args.segment_timing,
                  file_io=args.file_io, receipt_sync_batch_size=args.receipt_sync_batch_size,
                  receipt_group_timing=args.receipt_group_timing, slow_receipts=args.slow_receipts,
-                 receipt_storage=args.receipt_storage)
+                 receipt_storage=args.receipt_storage, commit_file_overlap=args.commit_file_overlap)
         return
     if args.compare == "warm-partitions":
         failures = []
