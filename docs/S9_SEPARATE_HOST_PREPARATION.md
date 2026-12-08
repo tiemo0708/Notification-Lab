@@ -2812,7 +2812,7 @@ run_limit 01-limit-1 1 && run_limit 02-limit-2 2 &&
 
 평균 동시 호출 추정치는 캠페인 워커의 공급자 호출 누적 시간을 예약 이후 마지막 수락까지의 시간으로 나눴다. Mock의 최대값은 서버가 관찰한 수치다. CPU·입출력 관측 구간에서 작업 일부가 입출력을 기다린 시간 비율(PSI some)은 MySQL 9.27→18.29%, Mock 5.82→11.03%였다. 추적을 켠 회차의 50ms 초과 API 116건 중 88건은 JDBC 커밋이 응답 시간의 절반을 넘었다. 이 중 87건의 MySQL 커밋 문장을 확인했고, 그 문장 시간 합계의 38.25%는 그룹 커밋 완료 대기로 집계됐다.
 
-후속 비교에서는 상세 추적을 끄고 캠페인 HTTP 동시 요청 상한을 4개와 6개로 바꿔 실제 평균·최대 동시 요청과 MySQL 대기, 실시간 API p95를 함께 본다.
+상세 추적을 끈 후속 실험에서 [캠페인 HTTP 동시 요청 4개와 6개](#캠페인-http-동시-요청-4개와-6개-비교)를 비교했다.
 
 ### 발송 정합성과 테스트
 
@@ -2856,6 +2856,82 @@ run_trace 01-tracing-off &&
   run_trace 02-tracing-on --commit-file-overlap --commit-session-waits &&
   python3 -B -m scripts.experiments.compare_campaign_trace_overhead "$out" "$out/runtime" \
     "$prior" "$base" "$ref" "$out/verified.json"
+```
+
+## 캠페인 HTTP 동시 요청 4개와 6개 비교
+
+2026-12-08에 로컬 Docker에서 같은 합성 캠페인을 각 10만 건씩 준비한 뒤 동시 요청 상한 4개→6개 순서로 발송했다. `campaign-flexible`, Kafka 요청 4파티션·4컨슈머(워커 JVM 2개 × 각 2컨슈머), CPU 4개 공유, MySQL CPU 상한 2개, Mock 384MiB, JVM당 동시 DB 쓰기 1개, 캠페인 허가 초당 1,000건을 고정했다. 허가 전 확인·선점·결과 커밋은 각각 최대 5건이며 MySQL 상세 커밋 추적을 껐다. 예약 전에는 워커별 예열 합계 2,400건과 실시간 API 기준 요청 50건을 완료했다. 수락 시간은 예약 시각부터 고유 대상의 HTTP 202 응답 완료까지다. 실시간 API p95는 캠페인 발송 중 요청을 정렬해 95번째 백분위 순위의 응답 시간으로 집계했다. [상세 추적을 끈 기준 회차](#mysql-상세-추적을-끈-10만-건과-켠-10만-건-비교) · [측정 자료](experiments/s9-local-campaign-http-concurrency-100k-2026-12-08.json)
+
+두 회차는 같은 실험용 바이너리를 사용했다. 워커 JVM마다 HTTP 스레드 풀 2개 또는 3개를 두 컨슈머가 공유하며 대기열은 JVM당 10건으로 제한한다. DB 선점이 끝난 작업만 큐에 넣고, HTTP 호출을 시작하기 직전에 리스너 처리 기한과 선점 유효 시간을 확인한다. 리스너는 제출한 응답을 모두 회수하고 성공 결과나 재시도를 저장한 뒤 반환한다. Mock은 자체 단조 시계로 캠페인 요청의 진입·처리 완료가 겹친 최대 개수를 계산한다. 예열과 실시간 요청은 이 동시성 집계에서 제외한다. [Java 21 스레드 풀](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ThreadPoolExecutor.html) · [Spring Kafka 3.3.16 오프셋 커밋](https://docs.spring.io/spring-kafka/reference/3.3/kafka/receiving-messages/message-listener-container.html#committing-offsets)
+
+### 예약 후 수락과 실시간 API
+
+| HTTP 상한 합계 | 첫 수락 | 95,000번째 수락 | 마지막 수락 | 평균 수락/초 | 실시간 API p95 (표본) | 120초 / 50ms |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 4개 | 0.214초 | 150.045초 | 159.826초 | 625.68건 | 21.31ms (754건) | 초과 / 충족 |
+| 6개 | 0.330초 | 329.838초 | 353.175초 | 283.15건 | 169.83ms (1,477건) | 초과 / 초과 |
+
+동시 요청 상한 6개 회차에서 마지막 수락이 193.348초, 실시간 API p95가 148.52ms 길었다. 예약 후 처음 120초에 시작한 실시간 요청으로 범위를 맞춰도 p95는 22.56ms(564건)와 101.91ms(518건)였다. 4개 회차에서 120초까지 39.826초를 더 줄여야 한다. 10만 건을 120초에 수락하려면 초당 평균 833.33건이 필요하며, 4개 회차 평균은 초당 625.68건이다. 순서를 고정해 회차당 한 번 관측했으므로 차이에 로컬 호스트와 저장소의 회차별 변동이 포함될 수 있다.
+
+### HTTP 동시성과 워커·저장소 대기
+
+| HTTP 상한 합계 | JVM당 실제 HTTP 최대 | 캠페인 서블릿 최대 | 평균 호출 동시성 추정 | 워커 선점 평균 | 워커 HTTP 호출 평균 | 워커 결과 저장 평균 | MySQL / Mock I/O 대기 비율 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4개 | 2개 / 2개 | 4개 | 3.70개 | 5.42ms | 5.91ms | 5.18ms | 10.87% / 6.43% |
+| 6개 | 3개 / 3개 | 12개 | 5.52개 | 9.07ms | 19.47ms | 12.36ms | 18.88% / 10.67% |
+
+JVM별 호출 최대값은 워커가 전송을 시작할 때 집계했다. 워커 호출 시간 합계를 마지막 수락까지의 시간으로 나눈 값을 평균 동시성의 추정치로 사용했다. Mock의 캠페인 서블릿 최대값은 서버 필터 안에서 처리 시간이 겹친 요청 수이며 클라이언트가 타임아웃을 보고한 뒤 남은 서버 처리도 포함할 수 있다. Mock 엔드포인트가 영수증 저장 뒤 별도로 세는 활성 처리 최대값은 4개와 5개였고 Mock 429 및 `MOCK_BUSY`는 두 회차 모두 0건이었다.
+
+회차별 워커 JVM당 실제 동시 DB 쓰기 최대값은 모두 1개였다. 100,000건 처리 동안 MySQL과 Mock 두 컨테이너에서 일부 작업이 I/O를 기다린 시간 비율(PSI `some`)이 높았고, 선점·HTTP·결과 저장 시간이 함께 길었다. 6개까지 늘린 회차의 저하를 하나의 병목으로 돌리기에는 측정 반복이 필요하다. 4개 조건을 다음 비교의 기준으로 두고, 역순 반복에서 MySQL·Mock 저장소 대기와 실시간 API 지연을 같은 기준으로 대조한다.
+
+### 정합성과 검증
+
+| HTTP 상한 합계 | 캠페인 고유 수락 | 예열·실시간 포함 DB·H2 영수증 일치 | 타임아웃 재시도 캠페인 / 실시간 | 기존 영수증 반환 | 캠페인 누락 / 추가 수락 | Kafka 최종 지연 / DLQ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4개 | 100,000 | 103,204 | 0 / 0 | 0 | 0 / 0 | 0 / 0 |
+| 6개 | 100,000 | 103,927 | 83 / 6 | 89 | 0 / 0 | 0 / 0 |
+
+두 회차에서 MySQL 발송 결과와 H2 영수증 총 207,131쌍, 각 회차의 요청·재시도·DLQ 토픽 19개 파티션의 최종 오프셋을 대조했다. 6개 회차에서 `HTTP_UNKNOWN_TIMEOUT` 뒤 재시도한 89건은 기존 영수증을 반환했다. 부하 JUnit 2개와 Java 정합성 검증 5개가 새로 통과했다. Java 검증에는 앞선 호출이 아직 끝나지 않았을 때 리스너가 기다리는 조건, 재시도 저장 실패가 리스너 밖으로 전달되는 조건, 다른 호출의 결과도 계속 처리하는 조건이 포함된다. Python 테스트 118개가 새로 통과했고 `./gradlew --offline --console=plain test`는 기존 57개 클래스 473건의 결과를 재사용했다. 종료 뒤 실험용 Docker 컨테이너·네트워크·볼륨은 각각 0개였다.
+
+### 재현
+
+상세 추적을 끈 10만 건 회차의 런타임, 직전 단계에서 보관한 워커와 부하 테스트 소스, 동일한 합성 캠페인 ID를 사용한다. 새 경로에 런타임을 복사해 두 소스에 실험 패치를 적용하고, 캠페인 HTTP 호출 및 Mock 계측 클래스를 함께 컴파일한다. 비교기는 직전 기준의 JAR·리소스 및 실행 옵션, 이번 두 회차의 바이너리·수락·영수증 증거를 대조한다.
+
+```bash
+base=build/reports/s9-local-campaign-trace-overhead-100k-20261208
+worker=build/reports/s9-local-campaign-precheck-20261205/patch-proof/src/main/java/dev/jinhyeon/notificationlab/worker
+pilot=build/reports/s9-local-campaign-write-limit-100k-20261208/overlay/src/test/java/dev/jinhyeon/notificationlab/campaign/batch
+out=build/reports/s9-local-campaign-http-concurrency-rerun
+src_worker="$out/overlay/src/main/java/dev/jinhyeon/notificationlab/worker"
+src_pilot="$out/overlay/src/test/java/dev/jinhyeon/notificationlab/campaign/batch"
+campaign_id=build/reports/s9-local-campaign-receipt-reverse-100k-20261207/synthetic-id.txt
+ref=docs/experiments/s9-local-campaign-trace-overhead-100k-2026-12-08.json
+
+mkdir -p "$src_worker" "$src_pilot" "$out/checks"
+cp -R "$base/runtime" "$out/runtime"
+cp "$worker/NotificationWorker.java" "$src_worker/"
+cp "$pilot/CampaignDeliveryPilotTest.java" "$src_pilot/"
+git apply --directory="$out/overlay" docs/experiments/s9-scheduled-campaign-http-concurrency.patch
+javac --release 21 -parameters -proc:none -cp "$base/runtime/classes:$base/runtime/lib/*" \
+  -d "$out/runtime/classes" "$src_worker/NotificationWorker.java" "$src_pilot/CampaignDeliveryPilotTest.java" \
+  scripts/experiments/CampaignHttpCalls.java scripts/experiments/CampaignMockHttpWindows.java
+javac --release 21 -parameters -proc:none -cp "$out/runtime/classes:$out/runtime/lib/*" -d "$out/checks" \
+  scripts/experiments/CampaignHttpCallsCheck.java scripts/experiments/CampaignMockHttpWindowsCheck.java
+java -cp "$out/checks:$out/runtime/classes:$out/runtime/lib/*" org.junit.runner.JUnitCore \
+  dev.jinhyeon.notificationlab.worker.CampaignHttpCallsCheck \
+  dev.jinhyeon.notificationlab.campaign.batch.CampaignMockHttpWindowsCheck
+
+run_http() {
+  python3 -B scripts/run_shared_cpu_comparison.py "$out/runtime" "$out/$1" "$campaign_id" \
+    --compare unforced-retry --request-partitions 4 --guarded-result-update false --http-cpu-window \
+    --isolated-roles --isolated-mock-memory-mib 384 --mock-memory-boundaries-only \
+    --campaign-precheck-batch true --precheck-100k --campaign-write-limit 1 \
+    --schedule-lead-seconds 240 --extended-timeouts --campaign-http-limit "$2"
+}
+run_http 01-http-4 2 &&
+  run_http 02-http-6 3 &&
+  python3 -B -m scripts.experiments.compare_campaign_http_concurrency "$out" "$out/runtime" \
+    "$base/01-tracing-off" "$base/runtime" "$ref" "$out/verified.json"
 ```
 
 ## AWS가 필요한가

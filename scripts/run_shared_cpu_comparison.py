@@ -31,6 +31,8 @@ and compile it with CampaignSessionWaits.java.
 For --campaign-write-limit, add s9-scheduled-campaign-write-limit.patch to the pilot and compile CampaignWriteLimit.java.
 For --extended-timeouts, apply s9-scheduled-campaign-mock-checkpoint-timeout.patch to the commit file overlap
 version of IsolatedCampaignMock.java and recompile it.
+For --campaign-http-limit, apply s9-scheduled-campaign-http-concurrency.patch to the write-limit pilot and
+precheck worker sources, then compile them with CampaignHttpCalls.java and CampaignMockHttpWindows.java.
 For --receipt-sync-batch-size, compile the current Mock sources and apply s9-scheduled-campaign-receipt-sync.patch to the isolated Mock harness.
 For --receipt-group-timing, layer s9-scheduled-campaign-receipt-group-timing.patch and compile ReceiptGroupTiming.java.
 All images must be cached.
@@ -51,6 +53,7 @@ IMAGES = {"mysql": "mysql:8.4.8", "kafka": "apache/kafka:4.0.2",
 MEMORY_PROFILE_FLAG = "-Dcampaign.delivery.mockMemoryProfile=true"
 JUNIT_LIMIT = "-Djunit.jupiter.execution.timeout.test.method.default="
 MOCK_CHECKPOINT_LIMIT = "-Dcampaign.delivery.mockCheckpointMinutes=15"
+CAMPAIGN_HTTP_LIMIT = "-Dcampaign.delivery.workerHttpLimit="
 COORDINATOR_MIB_BY_MOCK_MIB = {256: 896, 384: 768, 768: 768}
 FLAGS = [
     "-Xms128m", "-Xmx768m", "-XX:ActiveProcessorCount=4",
@@ -249,7 +252,7 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
              reproduce_realtime_timeout=None, segment_timing=False, file_io=False, receipt_sync_batch_size=None,
              receipt_group_timing=False, slow_receipts=False, receipt_storage=None, commit_file_overlap=False,
              commit_session_waits=False, campaign_write_limit=None, schedule_lead_seconds=None,
-             extended_timeouts=False):
+             extended_timeouts=False, campaign_http_limit=None):
     measure_mock_memory = mock_memory_profile or mock_memory_boundaries_only
     if measure_mock_memory and (not isolated_roles or (mock_memory_profile and mock_memory_boundaries_only)):
         raise ValueError("Select one Mock memory mode with isolated roles")
@@ -270,6 +273,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         flags.append("-Dcampaign.delivery.commitSessionWaits=true")
     if campaign_write_limit is not None:
         flags.append(f"-Dcampaign.delivery.workerWriteLimit={campaign_write_limit}")
+    if campaign_http_limit is not None:
+        flags.append(CAMPAIGN_HTTP_LIMIT + str(campaign_http_limit))
     if commit_file_overlap:
         flags.append("-Dcampaign.delivery.commitFileOverlap=true")
     use_long_timeouts = commit_file_overlap or extended_timeouts
@@ -584,6 +589,8 @@ def main():
                         help="Identify nested waits belonging to a live realtime MySQL COMMIT")
     parser.add_argument("--campaign-write-limit", type=int, choices=(1, 2),
                         help="Limit simultaneous write transactions in each isolated campaign worker JVM")
+    parser.add_argument("--campaign-http-limit", type=int, choices=(2, 3),
+                        help="Limit simultaneous provider HTTP calls in each isolated campaign worker JVM")
     parser.add_argument("--schedule-lead-seconds", type=int,
                         help="Allow this many seconds for preloading, warmup and baseline before scheduled delivery")
     parser.add_argument("--extended-timeouts", action="store_true",
@@ -613,6 +620,8 @@ def main():
         parser.error("--commit-session-waits requires --commit-file-overlap")
     if args.campaign_write_limit is not None and not (args.isolated_roles and args.compare == "unforced-retry"):
         parser.error("--campaign-write-limit requires the isolated unforced campaign workers")
+    if args.campaign_http_limit is not None and not (args.isolated_roles and args.compare == "unforced-retry"):
+        parser.error("--campaign-http-limit requires the isolated unforced campaign workers")
     if args.schedule_lead_seconds is not None and (args.schedule_lead_seconds <= 0 or args.compare != "unforced-retry"):
         parser.error("--schedule-lead-seconds requires a positive lead for the unforced scheduled campaign")
     if args.extended_timeouts and not (args.isolated_roles and args.compare == "unforced-retry"):
@@ -659,6 +668,16 @@ def main():
         if (not (package / "CampaignWriteLimit.class").is_file()
                 or b"campaign.delivery.workerWriteLimit" not in (package / "CampaignDeliveryPilotTest.class").read_bytes()):
             parser.error("Compile CampaignWriteLimit with the patched worker pilot")
+    if args.campaign_http_limit is not None:
+        worker = runtime / "classes/dev/jinhyeon/notificationlab/worker"
+        pilot = runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch"
+        listener_class = worker / "NotificationWorker.class"
+        if (not (worker / "CampaignHttpCalls.class").is_file()
+                or not (pilot / "CampaignMockHttpWindows.class").is_file()
+                or not listener_class.is_file()
+                or b"setCampaignHttpCalls" not in listener_class.read_bytes()
+                or not (pilot / "CampaignDeliveryPilotTest$CampaignHttpConfiguration.class").is_file()):
+            parser.error("Compile the campaign HTTP concurrency worker and pilot with their helpers")
     if args.extended_timeouts:
         mock = runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/IsolatedCampaignMock.class"
         if not mock.is_file() or b"campaign.delivery.mockCheckpointMinutes" not in mock.read_bytes():
@@ -720,7 +739,8 @@ def main():
                  receipt_group_timing=args.receipt_group_timing, slow_receipts=args.slow_receipts,
                  receipt_storage=args.receipt_storage, commit_file_overlap=args.commit_file_overlap,
                  commit_session_waits=args.commit_session_waits, campaign_write_limit=args.campaign_write_limit,
-                 schedule_lead_seconds=args.schedule_lead_seconds, extended_timeouts=args.extended_timeouts)
+                 schedule_lead_seconds=args.schedule_lead_seconds, extended_timeouts=args.extended_timeouts,
+                 campaign_http_limit=args.campaign_http_limit)
         return
     if args.compare == "warm-partitions":
         failures = []

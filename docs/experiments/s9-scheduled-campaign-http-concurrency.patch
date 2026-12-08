@@ -1,0 +1,240 @@
+--- a/src/main/java/dev/jinhyeon/notificationlab/worker/NotificationWorker.java
++++ b/src/main/java/dev/jinhyeon/notificationlab/worker/NotificationWorker.java
+@@ -4,6 +4,7 @@
+ import com.fasterxml.jackson.databind.JsonNode;
+ import com.fasterxml.jackson.databind.ObjectMapper;
+ import dev.jinhyeon.notificationlab.campaign.CampaignChunk;
++import dev.jinhyeon.notificationlab.notification.Notification;
+ import dev.jinhyeon.notificationlab.notification.NotificationService;
+ import dev.jinhyeon.notificationlab.notification.NotificationStatus;
+ import dev.jinhyeon.notificationlab.provider.ProviderCircuitBreaker;
+@@ -16,6 +17,7 @@
+ import java.util.concurrent.TimeUnit;
+ import java.util.function.IntPredicate;
+ import org.apache.kafka.clients.consumer.ConsumerRecord;
++import org.springframework.beans.factory.annotation.Autowired;
+ import org.springframework.beans.factory.annotation.Value;
+ import org.springframework.context.annotation.Profile;
+ import org.springframework.dao.DataAccessException;
+@@ -42,6 +44,7 @@
+     private final CampaignPermitPrecheck permitPrecheck;
+     private final CampaignClaimBatches claimBatches;
+     private final CampaignCompletionBatch.Factory completionBatches;
++    private CampaignHttpCalls campaignHttpCalls;
+
+     public NotificationWorker(WorkerStore store, NotificationService service,
+                               ObjectMapper mapper, MeterRegistry registry, WorkerAdmission admission,
+@@ -68,6 +71,11 @@
+         this.chunkBudgetNanos = TimeUnit.MILLISECONDS.toNanos(pollIntervalMs / 2);
+     }
+
++    @Autowired(required = false)
++    void setCampaignHttpCalls(CampaignHttpCalls calls) {
++        campaignHttpCalls = calls;
++    }
++
+     @KafkaListener(id = "notification-worker", topics = {"#{@trafficRouting.topic()}", "#{@trafficRouting.retryTopic()}"},
+             groupId = "#{@trafficRouting.group()}", concurrency = "${app.worker.consumers:1}",
+             autoStartup = "${app.async.worker-enabled:true}")
+@@ -153,10 +161,11 @@
+             checkClaimWindow(start, batch);
+             var token = UUID.randomUUID().toString();
+             if (!needsPermit.test(i)) {
++                long claimStart = System.nanoTime();
+                 var initial = initialClaimTime.record(() -> claim(target.notificationId(), eventId, token,
+                         target.taskId(), false, true));
+                 if (initial.isEmpty() || !initial.get().needsPermit()) {
+-                    dispatch(initial, token, null, batch);
++                    dispatch(initial, token, null, batch, null, () -> checkDispatchWindow(start, claimStart, batch));
+                     continue;
+                 }
+             }
+@@ -186,15 +195,23 @@
+         checkClaimWindow(start, batch);
+         long claimStart = System.nanoTime();
+         var claims = admittedClaimTime.record(() -> claimBatches.claim(eventId, requests));
+-        for (int i = 0; i < claims.size(); i++) {
+-            checkClaimWindow(start, batch);
+-            // Leave at least half the original lease for the call and result persistence.
+-            if (System.nanoTime() - claimStart >= TimeUnit.SECONDS.toNanos(WorkerStore.LEASE_SECONDS) / 2) {
+-                throw new ChunkDeferred();
+-            }
+-            dispatch(claims.get(i), requests.get(i).token(), null, batch);
++        Runnable beforeSend = () -> checkDispatchWindow(start, claimStart, batch);
++        // Drain all submitted sends on the listener before its result buffer can close.
++        try (var pending = campaignHttpCalls == null ? null : campaignHttpCalls.openBatch()) {
++            for (int i = 0; i < claims.size(); i++) {
++                beforeSend.run();
++                dispatch(claims.get(i), requests.get(i).token(), null, batch, pending, beforeSend);
++            }
+         }
+         requests.clear();
++    }
++
++    private void checkDispatchWindow(long start, long claimStart, CampaignCompletionBatch batch) {
++        checkClaimWindow(start, batch);
++        // A queued send must still leave half the original lease for the call and result persistence.
++        if (System.nanoTime() - claimStart >= TimeUnit.SECONDS.toNanos(WorkerStore.LEASE_SECONDS) / 2) {
++            throw new ChunkDeferred();
++        }
+     }
+
+     static final class ChunkDeferred extends RuntimeException { }
+@@ -202,20 +219,24 @@
+     private void processTarget(UUID id, UUID eventId, UUID taskId, boolean grouped, CampaignCompletionBatch batch,
+             boolean prechecked) {
+         String token = UUID.randomUUID().toString();
++        long claimStart = System.nanoTime();
+         var claimed = prechecked ? Optional.<WorkerStore.Claim>empty()
+                 : initialClaimTime.record(() -> claim(id, eventId, token, taskId, !quota.enabled() && !circuit.enabled(), grouped));
+         boolean needsPermit = prechecked || (claimed.isPresent() && claimed.get().needsPermit());
+         try (var permit = needsPermit ? circuit.acquire() : null) {
+             if (needsPermit) {
+                 quota.awaitPermit();
++                claimStart = System.nanoTime();
+                 claimed = admittedClaimTime.record(() -> claim(id, eventId, token, taskId, true, grouped));
+             }
+-            dispatch(claimed, token, permit, batch);
++            long leaseStart = claimStart;
++            dispatch(claimed, token, permit, batch, null, () -> checkDispatchWindow(leaseStart, leaseStart, batch));
+         }
+     }
+
+     private void dispatch(Optional<WorkerStore.Claim> claimed, String token,
+-            ProviderCircuitBreaker.Permit permit, CampaignCompletionBatch batch) {
++            ProviderCircuitBreaker.Permit permit, CampaignCompletionBatch batch,
++            CampaignHttpCalls.Batch pending, Runnable beforeSend) {
+         if (claimed.isEmpty()) {
+             registry.counter("notification.worker.replays").increment();
+             return;
+@@ -228,7 +249,22 @@
+             return;
+         }
+         if (batch != null) batch.check(); // A timer can fail while this target waits for its claim or quota.
+-        var completed = providerTime.record(() -> service.attempt(claim.notification())); // Outside all DB transactions.
++        if (pending != null) {
++            pending.enqueue(beforeSend, () -> attempt(claim),
++                    result -> persistResult(result, token, permit, batch, sample));
++            return;
++        }
++        var completed = campaignHttpCalls == null ? attempt(claim)
++                : campaignHttpCalls.call(beforeSend, () -> attempt(claim));
++        persistResult(completed, token, permit, batch, sample);
++    }
++
++    private Notification attempt(WorkerStore.Claim claim) {
++        return providerTime.record(() -> service.attempt(claim.notification())); // Outside all DB transactions.
++    }
++
++    private void persistResult(Notification completed, String token, ProviderCircuitBreaker.Permit permit,
++            CampaignCompletionBatch batch, Timer.Sample sample) {
+         if (permit != null) permit.complete(completed);
+         if (batch != null && completed.status() == NotificationStatus.PROVIDER_ACCEPTED) {
+             batch.accepted(completed, token, sample);
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -9,6 +9,7 @@
+ import dev.jinhyeon.notificationlab.campaign.CampaignRequest;
+ import dev.jinhyeon.notificationlab.campaign.CampaignService;
+ import dev.jinhyeon.notificationlab.config.TrafficRouting;
++import dev.jinhyeon.notificationlab.worker.CampaignHttpCalls;
+ import dev.jinhyeon.notificationmock.MockPushEndpoint;
+ import dev.jinhyeon.notificationmock.MockServerApplication;
+ import dev.jinhyeon.notificationlabtest.OffsetCommitPolicy;
+@@ -549,6 +550,8 @@
+         completionSize = 5;
+         try (var app = application("CAMPAIGN", true)) {
+             var writeLimit = app.getBeanProvider(CampaignWriteLimit.class).getIfAvailable();
++            var httpCalls = app.getBeanProvider(CampaignHttpCalls.class).getIfAvailable();
++            if (System.getProperty(CampaignHttpCalls.LIMIT_PROPERTY) != null) assertThat(httpCalls).isNotNull();
+             if (System.getProperty("campaign.delivery.workerWriteLimit") != null) {
+                 assertThat(writeLimit).isNotNull();
+                 assertThat(app.getBean(org.springframework.jdbc.datasource.DataSourceTransactionManager.class)
+@@ -582,6 +585,7 @@
+                 var state = new LinkedHashMap<String, Object>();
+                 state.put("pid", ProcessHandle.current().pid());
+                 state.put("settings", fixed);
++                if (httpCalls != null) state.put("campaignHttpCalls", httpCalls.snapshot());
+                 if (writeLimit != null) {
+                     state.put("campaignWrites", writeLimit.snapshot());
+                     var results = new LinkedHashMap<Integer, Long>();
+@@ -1016,6 +1020,10 @@
+             var limit = new CampaignWriteLimit(Integer.parseInt(System.getProperty("campaign.delivery.workerWriteLimit")));
+             builder.initializers(ctx -> ctx.getBeanFactory().registerSingleton("campaignWriteLimit", limit));
+         }
++        if (live && workerSlot != null && lane.equals("CAMPAIGN")
++                && System.getProperty(CampaignHttpCalls.LIMIT_PROPERTY) != null) {
++            builder.sources(CampaignHttpConfiguration.class);
++        }
+         boolean traceCampaign = Boolean.getBoolean("campaign.delivery.campaignWorkerDbTiming") && lane.equals("CAMPAIGN") && (!twoProcesses || workerSlot != null);
+         if (live && (traceCampaign || Boolean.getBoolean("campaign.delivery.fineTiming") || api != null || failure != null)) {
+             DeliveryTiming.ApiObserver observer = failure != null ? failure.window : api == null ? null : api.observer();
+@@ -1570,6 +1578,14 @@
+     private static double seconds(long start) { return (System.nanoTime() - start) / 1_000_000_000.0; }
+     private record Probe(String id, double apiMillis) { }
+
++    @TestConfiguration(proxyBeanMethods = false)
++    static class CampaignHttpConfiguration {
++        @Bean
++        CampaignHttpCalls campaignHttpCalls() {
++            return new CampaignHttpCalls(Integer.getInteger(CampaignHttpCalls.LIMIT_PROPERTY));
++        }
++    }
++
+     static class Audit {
+         private final ObjectMapper mapper = new ObjectMapper();
+         private final UUID campaignId;
+@@ -1583,6 +1599,7 @@
+         private int invalid;
+         private int duplicates;
+         private final Instant[] campaignAcceptances;
++        private final CampaignMockHttpWindows httpWindows;
+         private CampaignCpuWindow cpuWindow;
+         private int measuredAcceptances;
+
+@@ -1639,20 +1656,30 @@
+             realtimeSeen = new BitSet(maxProbes + 1);
+             realtimeIds = new String[maxProbes + 1];
+             campaignAcceptances = new Instant[targets + 1];
++            httpWindows = System.getProperty(CampaignHttpCalls.LIMIT_PROPERTY) == null
++                    ? null : new CampaignMockHttpWindows(targets);
+         }
+         synchronized List<String> realtimeMappings() {
+             return Arrays.asList(realtimeIds).subList(1, Math.max(1, realtimeSeen.length()));
+         }
+         synchronized int count() { return warmCount() + campaignSeen.cardinality() + realtimeSeen.cardinality() + duplicates + invalid; }
+         synchronized Map<String, Integer> summary() {
+-            return Map.of("uniqueWarm", warmCount(), "uniqueCampaign", campaignSeen.cardinality(), "uniqueRealtime", realtimeSeen.cardinality(),
++            var counts = Map.of("uniqueWarm", warmCount(), "uniqueCampaign", campaignSeen.cardinality(), "uniqueRealtime", realtimeSeen.cardinality(),
+                     "duplicates", duplicates, "invalid", invalid);
+-        }
+-        synchronized void observe(byte[] body, int status) {
++            if (httpWindows == null) return counts;
++            var withTiming = new LinkedHashMap<>(counts);
++            withTiming.put("measuredHttpRequests", httpWindows.observed());
++            withTiming.put("measuredHttpPeak", httpWindows.peak());
++            return withTiming;
++        }
++        synchronized void observe(byte[] body, int status, long start, long end) {
+             try {
+                 var value = mapper.readTree(body);
+                 String recipient = value.path("recipientId").asText();
+                 boolean campaign = recipient.startsWith("synthetic-v1-");
++                if (httpWindows != null && campaign && value.path("title").asText().equals("CAMPAIGN")) {
++                    httpWindows.record(start, end);
++                }
+                 String prefix = campaign ? "synthetic-v1-" : "pilot-realtime-";
+                 if (!recipient.startsWith(prefix) || status != 202) { invalid++; return; }
+                 int ordinal = Integer.parseInt(recipient.substring(prefix.length()));
+@@ -1691,9 +1718,10 @@
+                     long start = System.nanoTime();
+                     try { chain.doFilter(cached, response); }
+                     finally {
++                        long end = System.nanoTime();
+                         WarmHttpTimings.elapsed(SERVER_SERVLET, start);
+                         WarmHttpTimings.finish(SERVER_SERVLET, SERVER_DELAY);
+-                        audit.observe(cached.getContentAsByteArray(), response.getStatus());
++                        audit.observe(cached.getContentAsByteArray(), response.getStatus(), start, end);
+                     }
+                 }
+             });
