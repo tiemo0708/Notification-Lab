@@ -1,0 +1,763 @@
+{
+  "sourceFile": "s9-local-campaign-first-repeat-io-100k-2026-12-07.json",
+  "sourceSha256": "0a7c40ce0a9cf3b1efb636341ca0e6a3f5c30828b34e098247050f80a868963e",
+  "thresholds": {
+    "lastAcceptanceMs": 120000,
+    "mixedRealtimeP95Ms": 50
+  },
+  "newLoadRuns": 0,
+  "runs": [
+    {
+      "run": "pair-1-first",
+      "acceptanceLastMs": 141759.205668,
+      "matchedReceipts": 103133,
+      "mountDevice": "254:1",
+      "writeAccountingDevice": "254:0",
+      "mysqlAverageCores": 0.5783826025996378,
+      "mysqlThrottledPeriods": 0,
+      "fullMixedApi": {
+        "count": 683,
+        "p95Ms": 12.951333,
+        "overBudget": 4
+      },
+      "outsideAcceptanceWindow": {
+        "count": 1,
+        "p95Ms": 9.061,
+        "overBudget": 0
+      },
+      "apiBy10000": [
+        {
+          "through": 10000,
+          "count": 76,
+          "p95Ms": 19.884,
+          "overBudget": 1
+        },
+        {
+          "through": 20000,
+          "count": 65,
+          "p95Ms": 11.922417,
+          "overBudget": 0
+        },
+        {
+          "through": 30000,
+          "count": 65,
+          "p95Ms": 14.203000000000001,
+          "overBudget": 2
+        },
+        {
+          "through": 40000,
+          "count": 62,
+          "p95Ms": 9.369250000000001,
+          "overBudget": 0
+        },
+        {
+          "through": 50000,
+          "count": 60,
+          "p95Ms": 9.5355,
+          "overBudget": 0
+        },
+        {
+          "through": 60000,
+          "count": 65,
+          "p95Ms": 11.3415,
+          "overBudget": 0
+        },
+        {
+          "through": 70000,
+          "count": 70,
+          "p95Ms": 18.518666,
+          "overBudget": 1
+        },
+        {
+          "through": 80000,
+          "count": 70,
+          "p95Ms": 11.520917,
+          "overBudget": 0
+        },
+        {
+          "through": 90000,
+          "count": 69,
+          "p95Ms": 12.491999999999999,
+          "overBudget": 0
+        },
+        {
+          "through": 100000,
+          "count": 80,
+          "p95Ms": 16.884375,
+          "overBudget": 0
+        }
+      ],
+      "first70000": {
+        "durationMs": 96284.074217,
+        "writtenMiBPer10000": {
+          "mock": 160.98549107142858,
+          "mysql": 427.6138392857143
+        },
+        "syncs": {
+          "h2Ledger": {
+            "callsPer10000": 4825.571428571428,
+            "meanMs": 0.7078732623819534,
+            "sumMsPer10000": 3415.8929900000003
+          },
+          "innodb_log_file": {
+            "callsPer10000": 11687.0,
+            "meanMs": 0.22672315670329668,
+            "sumMsPer10000": 2649.7135323914285
+          },
+          "binlog": {
+            "callsPer10000": 4453.714285714285,
+            "meanMs": 0.6357990450359251,
+            "sumMsPer10000": 2831.66728972
+          },
+          "innodb_data_file": {
+            "callsPer10000": 466.14285714285717,
+            "meanMs": 0.7945204434875881,
+            "sumMsPer10000": 370.36002958571424
+          }
+        },
+        "workerCommits": {
+          "claim": {
+            "callsPer10000": 2000.2857142857142,
+            "meanMs": 1.2668131750464218
+          },
+          "result": {
+            "callsPer10000": 2002.5714285714287,
+            "meanMs": 1.279174286988158
+          }
+        },
+        "realtime": {
+          "count": 463,
+          "p95Ms": 12.951333,
+          "overBudget": 4,
+          "startsPerSecond": 4.808687249321366,
+          "jdbcCommitP95Ms": 3.842625,
+          "overBudgetWithMajorityJdbcCommit": 0,
+          "overBudgetWithMajoritySqlExecution": 0
+        }
+      },
+      "last30000": {
+        "durationMs": 45475.131451,
+        "writtenMiBPer10000": {
+          "mock": 202.91276041666666,
+          "mysql": 633.1315104166666
+        },
+        "syncs": {
+          "h2Ledger": {
+            "callsPer10000": 4922.666666666667,
+            "meanMs": 0.8781702611050921,
+            "sumMsPer10000": 4322.939472
+          },
+          "innodb_log_file": {
+            "callsPer10000": 11567.0,
+            "meanMs": 0.27502727221993606,
+            "sumMsPer10000": 3181.2404577680004
+          },
+          "binlog": {
+            "callsPer10000": 4190.333333333333,
+            "meanMs": 0.8515191154247076,
+            "sumMsPer10000": 3568.1489333346667
+          },
+          "innodb_data_file": {
+            "callsPer10000": 753.6666666666666,
+            "meanMs": 1.0866130313224236,
+            "sumMsPer10000": 818.9440212733333
+          }
+        },
+        "workerCommits": {
+          "claim": {
+            "callsPer10000": 1999.3333333333333,
+            "meanMs": 1.6589850221740583
+          },
+          "result": {
+            "callsPer10000": 2000.6666666666667,
+            "meanMs": 1.6286996932689104
+          }
+        },
+        "realtime": {
+          "count": 219,
+          "p95Ms": 13.060833,
+          "overBudget": 0,
+          "startsPerSecond": 4.8158189544976935,
+          "jdbcCommitP95Ms": 7.888,
+          "overBudgetWithMajorityJdbcCommit": 0,
+          "overBudgetWithMajoritySqlExecution": 0
+        }
+      },
+      "mysqlSyncChange": {
+        "byFileMsPer10000": {
+          "innodb_log_file": 531.5269253765719,
+          "binlog": 736.4816436146666,
+          "innodb_data_file": 448.58399168761906
+        },
+        "totalMsPer10000": 1716.5925606788576,
+        "countEffectMsPer10000": 44.464668916870096,
+        "durationEffectMsPer10000": 1672.127891761987
+      },
+      "lastMsAtOwnEarlyPace": 137548.67745285714
+    },
+    {
+      "run": "pair-1-repeat",
+      "acceptanceLastMs": 242441.706345,
+      "matchedReceipts": 103553,
+      "mountDevice": "254:1",
+      "writeAccountingDevice": "254:0",
+      "mysqlAverageCores": 0.3997080331495457,
+      "mysqlThrottledPeriods": 0,
+      "fullMixedApi": {
+        "count": 1103,
+        "p95Ms": 31.264667000000003,
+        "overBudget": 38
+      },
+      "outsideAcceptanceWindow": {
+        "count": 0,
+        "p95Ms": null,
+        "overBudget": 0
+      },
+      "apiBy10000": [
+        {
+          "through": 10000,
+          "count": 86,
+          "p95Ms": 23.061249999999998,
+          "overBudget": 0
+        },
+        {
+          "through": 20000,
+          "count": 71,
+          "p95Ms": 22.258167,
+          "overBudget": 2
+        },
+        {
+          "through": 30000,
+          "count": 64,
+          "p95Ms": 11.310834,
+          "overBudget": 0
+        },
+        {
+          "through": 40000,
+          "count": 64,
+          "p95Ms": 9.581625,
+          "overBudget": 0
+        },
+        {
+          "through": 50000,
+          "count": 86,
+          "p95Ms": 15.420667,
+          "overBudget": 0
+        },
+        {
+          "through": 60000,
+          "count": 144,
+          "p95Ms": 15.137751,
+          "overBudget": 0
+        },
+        {
+          "through": 70000,
+          "count": 160,
+          "p95Ms": 22.903291,
+          "overBudget": 1
+        },
+        {
+          "through": 80000,
+          "count": 156,
+          "p95Ms": 44.1355,
+          "overBudget": 7
+        },
+        {
+          "through": 90000,
+          "count": 141,
+          "p95Ms": 209.998625,
+          "overBudget": 15
+        },
+        {
+          "through": 100000,
+          "count": 131,
+          "p95Ms": 276.090459,
+          "overBudget": 13
+        }
+      ],
+      "first70000": {
+        "durationMs": 141984.801507,
+        "writtenMiBPer10000": {
+          "mock": 173.53404017857142,
+          "mysql": 563.9040178571429
+        },
+        "syncs": {
+          "h2Ledger": {
+            "callsPer10000": 5240.0,
+            "meanMs": 1.7147939829880043,
+            "sumMsPer10000": 8985.520470857144
+          },
+          "innodb_log_file": {
+            "callsPer10000": 12441.0,
+            "meanMs": 0.46822404808157364,
+            "sumMsPer10000": 5825.175382182858
+          },
+          "binlog": {
+            "callsPer10000": 4584.714285714285,
+            "meanMs": 1.2666709461746797,
+            "sumMsPer10000": 5807.324382226286
+          },
+          "innodb_data_file": {
+            "callsPer10000": 672.7142857142857,
+            "meanMs": 0.9004121183418986,
+            "sumMsPer10000": 605.7200950388572
+          }
+        },
+        "workerCommits": {
+          "claim": {
+            "callsPer10000": 2000.142857142857,
+            "meanMs": 2.6104745906720948
+          },
+          "result": {
+            "callsPer10000": 2002.857142857143,
+            "meanMs": 2.642865037945792
+          }
+        },
+        "realtime": {
+          "count": 675,
+          "p95Ms": 18.790709,
+          "overBudget": 3,
+          "startsPerSecond": 4.754029958387636,
+          "jdbcCommitP95Ms": 9.332292,
+          "overBudgetWithMajorityJdbcCommit": 1,
+          "overBudgetWithMajoritySqlExecution": 0
+        }
+      },
+      "last30000": {
+        "durationMs": 100456.904838,
+        "writtenMiBPer10000": {
+          "mock": 218.875,
+          "mysql": 923.4479166666666
+        },
+        "syncs": {
+          "h2Ledger": {
+            "callsPer10000": 5415.666666666667,
+            "meanMs": 3.7976593969348187,
+            "sumMsPer10000": 20566.857407333333
+          },
+          "innodb_log_file": {
+            "callsPer10000": 11983.0,
+            "meanMs": 1.259520988132521,
+            "sumMsPer10000": 15092.840000791999
+          },
+          "binlog": {
+            "callsPer10000": 4464.666666666667,
+            "meanMs": 3.389905544287293,
+            "sumMsPer10000": 15134.798286728
+          },
+          "innodb_data_file": {
+            "callsPer10000": 1221.0,
+            "meanMs": 4.835174996606061,
+            "sumMsPer10000": 5903.748670856
+          }
+        },
+        "workerCommits": {
+          "claim": {
+            "callsPer10000": 1999.6666666666667,
+            "meanMs": 6.557531058676446
+          },
+          "result": {
+            "callsPer10000": 2036.6666666666667,
+            "meanMs": 10.529699937806873
+          }
+        },
+        "realtime": {
+          "count": 428,
+          "p95Ms": 209.998625,
+          "overBudget": 35,
+          "startsPerSecond": 4.260533416694516,
+          "jdbcCommitP95Ms": 207.335833,
+          "overBudgetWithMajorityJdbcCommit": 33,
+          "overBudgetWithMajoritySqlExecution": 2
+        }
+      },
+      "mysqlSyncChange": {
+        "byFileMsPer10000": {
+          "innodb_log_file": 9267.664618609142,
+          "binlog": 9327.473904501716,
+          "innodb_data_file": 5298.028575817143
+        },
+        "totalMsPer10000": 23893.167098928003,
+        "countEffectMsPer10000": 897.2111654940256,
+        "durationEffectMsPer10000": 22995.955933433976
+      },
+      "lastMsAtOwnEarlyPace": 202835.43072428572
+    },
+    {
+      "run": "pair-2-first",
+      "acceptanceLastMs": 173696.094586,
+      "matchedReceipts": 103282,
+      "mountDevice": "254:1",
+      "writeAccountingDevice": "254:0",
+      "mysqlAverageCores": 0.49781959039060353,
+      "mysqlThrottledPeriods": 0,
+      "fullMixedApi": {
+        "count": 832,
+        "p95Ms": 16.133083,
+        "overBudget": 5
+      },
+      "outsideAcceptanceWindow": {
+        "count": 0,
+        "p95Ms": null,
+        "overBudget": 0
+      },
+      "apiBy10000": [
+        {
+          "through": 10000,
+          "count": 84,
+          "p95Ms": 20.691458,
+          "overBudget": 2
+        },
+        {
+          "through": 20000,
+          "count": 74,
+          "p95Ms": 14.085624999999999,
+          "overBudget": 0
+        },
+        {
+          "through": 30000,
+          "count": 64,
+          "p95Ms": 12.275042,
+          "overBudget": 0
+        },
+        {
+          "through": 40000,
+          "count": 64,
+          "p95Ms": 9.34025,
+          "overBudget": 0
+        },
+        {
+          "through": 50000,
+          "count": 109,
+          "p95Ms": 16.674666000000002,
+          "overBudget": 0
+        },
+        {
+          "through": 60000,
+          "count": 72,
+          "p95Ms": 23.041124999999997,
+          "overBudget": 2
+        },
+        {
+          "through": 70000,
+          "count": 103,
+          "p95Ms": 14.021917,
+          "overBudget": 0
+        },
+        {
+          "through": 80000,
+          "count": 80,
+          "p95Ms": 13.851958,
+          "overBudget": 0
+        },
+        {
+          "through": 90000,
+          "count": 82,
+          "p95Ms": 16.133083,
+          "overBudget": 0
+        },
+        {
+          "through": 100000,
+          "count": 100,
+          "p95Ms": 15.102083,
+          "overBudget": 1
+        }
+      ],
+      "first70000": {
+        "durationMs": 119124.486838,
+        "writtenMiBPer10000": {
+          "mock": 168.50334821428572,
+          "mysql": 498.05970982142856
+        },
+        "syncs": {
+          "h2Ledger": {
+            "callsPer10000": 5044.428571428572,
+            "meanMs": 1.1629624906119906,
+            "sumMsPer10000": 5866.481215142857
+          },
+          "innodb_log_file": {
+            "callsPer10000": 11946.142857142857,
+            "meanMs": 0.33400837571965847,
+            "sumMsPer10000": 3990.1117718292858
+          },
+          "binlog": {
+            "callsPer10000": 4510.571428571428,
+            "meanMs": 0.9847800879072022,
+            "sumMsPer10000": 4441.920927940286
+          },
+          "innodb_data_file": {
+            "callsPer10000": 570.8571428571429,
+            "meanMs": 0.8619768448753754,
+            "sumMsPer10000": 492.06563887457145
+          }
+        },
+        "workerCommits": {
+          "claim": {
+            "callsPer10000": 2000.2857142857142,
+            "meanMs": 1.9011486826881874
+          },
+          "result": {
+            "callsPer10000": 2003.0,
+            "meanMs": 1.9930453648812496
+          }
+        },
+        "realtime": {
+          "count": 570,
+          "p95Ms": 16.674666000000002,
+          "overBudget": 4,
+          "startsPerSecond": 4.784910433865336,
+          "jdbcCommitP95Ms": 8.916,
+          "overBudgetWithMajorityJdbcCommit": 0,
+          "overBudgetWithMajoritySqlExecution": 0
+        }
+      },
+      "last30000": {
+        "durationMs": 54571.607748,
+        "writtenMiBPer10000": {
+          "mock": 202.91796875,
+          "mysql": 717.8763020833334
+        },
+        "syncs": {
+          "h2Ledger": {
+            "callsPer10000": 5027.666666666667,
+            "meanMs": 1.3265519819664524,
+            "sumMsPer10000": 6669.461181333333
+          },
+          "innodb_log_file": {
+            "callsPer10000": 11469.0,
+            "meanMs": 0.38696659393024674,
+            "sumMsPer10000": 4438.1198657859995
+          },
+          "binlog": {
+            "callsPer10000": 4233.666666666667,
+            "meanMs": 1.2565665112606883,
+            "sumMsPer10000": 5319.883753174
+          },
+          "innodb_data_file": {
+            "callsPer10000": 893.0,
+            "meanMs": 1.0651368960425531,
+            "sumMsPer10000": 951.1672481659999
+          }
+        },
+        "workerCommits": {
+          "claim": {
+            "callsPer10000": 1999.3333333333333,
+            "meanMs": 2.4298632074024678
+          },
+          "result": {
+            "callsPer10000": 2002.3333333333333,
+            "meanMs": 2.4760388808057265
+          }
+        },
+        "realtime": {
+          "count": 262,
+          "p95Ms": 15.5,
+          "overBudget": 1,
+          "startsPerSecond": 4.801031356999044,
+          "jdbcCommitP95Ms": 8.248042,
+          "overBudgetWithMajorityJdbcCommit": 0,
+          "overBudgetWithMajoritySqlExecution": 1
+        }
+      },
+      "mysqlSyncChange": {
+        "byFileMsPer10000": {
+          "innodb_log_file": 448.00809395671376,
+          "binlog": 877.9628252337143,
+          "innodb_data_file": 459.1016092914285
+        },
+        "totalMsPer10000": 1785.0725284818566,
+        "countEffectMsPer10000": -171.9208383986553,
+        "durationEffectMsPer10000": 1956.9933668805133
+      },
+      "lastMsAtOwnEarlyPace": 170177.83834
+    },
+    {
+      "run": "pair-2-repeat",
+      "acceptanceLastMs": 158401.188513,
+      "matchedReceipts": 103210,
+      "mountDevice": "254:1",
+      "writeAccountingDevice": "254:0",
+      "mysqlAverageCores": 0.5359541978052647,
+      "mysqlThrottledPeriods": 0,
+      "fullMixedApi": {
+        "count": 760,
+        "p95Ms": 15.432082999999999,
+        "overBudget": 3
+      },
+      "outsideAcceptanceWindow": {
+        "count": 0,
+        "p95Ms": null,
+        "overBudget": 0
+      },
+      "apiBy10000": [
+        {
+          "through": 10000,
+          "count": 77,
+          "p95Ms": 18.280291000000002,
+          "overBudget": 0
+        },
+        {
+          "through": 20000,
+          "count": 63,
+          "p95Ms": 9.406583,
+          "overBudget": 0
+        },
+        {
+          "through": 30000,
+          "count": 60,
+          "p95Ms": 8.7375,
+          "overBudget": 0
+        },
+        {
+          "through": 40000,
+          "count": 65,
+          "p95Ms": 12.956125,
+          "overBudget": 1
+        },
+        {
+          "through": 50000,
+          "count": 62,
+          "p95Ms": 9.757583,
+          "overBudget": 0
+        },
+        {
+          "through": 60000,
+          "count": 61,
+          "p95Ms": 7.635041999999999,
+          "overBudget": 0
+        },
+        {
+          "through": 70000,
+          "count": 87,
+          "p95Ms": 14.107167,
+          "overBudget": 1
+        },
+        {
+          "through": 80000,
+          "count": 131,
+          "p95Ms": 28.519790999999998,
+          "overBudget": 1
+        },
+        {
+          "through": 90000,
+          "count": 79,
+          "p95Ms": 15.432082999999999,
+          "overBudget": 0
+        },
+        {
+          "through": 100000,
+          "count": 75,
+          "p95Ms": 19.801208,
+          "overBudget": 0
+        }
+      ],
+      "first70000": {
+        "durationMs": 98489.831846,
+        "writtenMiBPer10000": {
+          "mock": 159.15457589285714,
+          "mysql": 436.6015625
+        },
+        "syncs": {
+          "h2Ledger": {
+            "callsPer10000": 4725.857142857143,
+            "meanMs": 0.7878981909253046,
+            "sumMsPer10000": 3723.4942934285714
+          },
+          "innodb_log_file": {
+            "callsPer10000": 11494.714285714286,
+            "meanMs": 0.23165517050402049,
+            "sumMsPer10000": 2662.809997752143
+          },
+          "binlog": {
+            "callsPer10000": 4440.285714285715,
+            "meanMs": 0.6751064927774596,
+            "sumMsPer10000": 2997.665715501286
+          },
+          "innodb_data_file": {
+            "callsPer10000": 485.14285714285717,
+            "meanMs": 0.7304821515014723,
+            "sumMsPer10000": 354.38819807128573
+          }
+        },
+        "workerCommits": {
+          "claim": {
+            "callsPer10000": 2000.0,
+            "meanMs": 1.3024781001428571
+          },
+          "result": {
+            "callsPer10000": 2002.857142857143,
+            "meanMs": 1.3659502350927248
+          }
+        },
+        "realtime": {
+          "count": 475,
+          "p95Ms": 11.820458,
+          "overBudget": 2,
+          "startsPerSecond": 4.822832886370608,
+          "jdbcCommitP95Ms": 5.463,
+          "overBudgetWithMajorityJdbcCommit": 1,
+          "overBudgetWithMajoritySqlExecution": 0
+        }
+      },
+      "last30000": {
+        "durationMs": 59911.356667,
+        "writtenMiBPer10000": {
+          "mock": 201.97526041666666,
+          "mysql": 721.3919270833334
+        },
+        "syncs": {
+          "h2Ledger": {
+            "callsPer10000": 5042.333333333333,
+            "meanMs": 1.5049859093012494,
+            "sumMsPer10000": 7588.640616666667
+          },
+          "innodb_log_file": {
+            "callsPer10000": 11891.333333333334,
+            "meanMs": 0.4881608636375792,
+            "sumMsPer10000": 5804.883549802334
+          },
+          "binlog": {
+            "callsPer10000": 4258.666666666667,
+            "meanMs": 1.393301624184252,
+            "sumMsPer10000": 5933.607183526001
+          },
+          "innodb_data_file": {
+            "callsPer10000": 892.0,
+            "meanMs": 1.1287603460833333,
+            "sumMsPer10000": 1006.8542287063333
+          }
+        },
+        "workerCommits": {
+          "claim": {
+            "callsPer10000": 2000.0,
+            "meanMs": 2.7350072979999998
+          },
+          "result": {
+            "callsPer10000": 2003.6666666666667,
+            "meanMs": 2.720945408417901
+          }
+        },
+        "realtime": {
+          "count": 285,
+          "p95Ms": 21.475250000000003,
+          "overBudget": 1,
+          "startsPerSecond": 4.757027980255735,
+          "jdbcCommitP95Ms": 11.58525,
+          "overBudgetWithMajorityJdbcCommit": 0,
+          "overBudgetWithMajoritySqlExecution": 0
+        }
+      },
+      "mysqlSyncChange": {
+        "byFileMsPer10000": {
+          "innodb_log_file": 3142.0735520501908,
+          "binlog": 2935.941468024715,
+          "innodb_data_file": 652.4660306350476
+        },
+        "totalMsPer10000": 6730.481050709954,
+        "countEffectMsPer10000": 333.1382640389998,
+        "durationEffectMsPer10000": 6397.342786670954
+      },
+      "lastMsAtOwnEarlyPace": 140699.75978
+    }
+  ]
+}
