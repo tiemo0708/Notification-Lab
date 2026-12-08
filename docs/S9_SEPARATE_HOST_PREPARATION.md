@@ -2573,6 +2573,65 @@ python3 -B -m scripts.experiments.summarize_campaign_commit_file_overlap "$out/m
   docs/experiments/s9-local-campaign-target-repeats-100k-2026-12-08.json "$base" "$out/verified.json"
 ```
 
+## 느린 실시간 API의 MySQL 커밋 대기
+
+2026-12-08에 로컬에서 캠페인 10만 건을 보내며 동시에 들어온 실시간 접수 요청을 관측했다. 직전 실험은 파일 동기화가 커밋과 겹친 시각을 기록했다. 이번에는 실행 중인 MySQL 문장을 특정하고, 그 문장에 속한 완료 이벤트의 시간을 읽었다. [직전 파일 동기화 실험](#실시간-jdbc-커밋과-mysql-파일-동기화-시각-대조) · [이번 회차의 검증 자료](experiments/s9-local-campaign-commit-session-waits-100k-2026-12-08.json)
+
+| 로컬 캠페인 10만 건 | 첫 고유 수락 | 95,000번째 수락 | 마지막 고유 수락 | 평균 수락/초 | 발송 중 실시간 API p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 직전 파일 동기화 계측 | 0.167초 | 342.837초 | 365.775초 | 273.39건 | 189.52ms |
+| 세션별 대기 계측 추가 | 0.537초 | 480.133초 | 512.626초 | 195.07건 | 194.29ms |
+
+이번 회차는 마지막 수락 목표 120초를 392.626초, API p95 목표 50ms를 144.29ms 초과했다. 발송 중 실시간 요청 2,012건 중 306건이 50ms를 넘었다. 그중 응답 시간의 절반을 초과해 JDBC 커밋을 기다린 요청은 127건이었다. **123건에서 같은 세션의 커밋 문장과 대기 이력을 확인했고, 4건은 실행 중 문장 관측을 놓쳤다.** 확인한 요청의 JDBC 커밋은 합계 35.887초로, 127건의 JDBC 커밋 시간 중 99.3%를 차지했다.
+
+| 확인한 123건의 MySQL COMMIT | 시간 합계 | 문장 시간 35.823초 중 비중 | 해당 시간이 문장의 절반을 넘긴 요청 |
+| --- | ---: | ---: | ---: |
+| 그룹 커밋 완료 신호 대기 (`COND_done`) | 23.415초 | 65.36% | 65건 |
+| 같은 세션이 수행한 binlog 파일 동기화 | 4.240초 | 11.84% | 21건 |
+| binlog flush 단계 뮤텍스 획득 (`LOCK_log`) | 2.459초 | 6.86% | 9건 |
+| binlog sync 단계 뮤텍스 획득 (`LOCK_sync`) | 1.124초 | 3.14% | 5건 |
+| binlog commit 단계 뮤텍스 획득과 그 밖의 계측 대기 | 0.010초 | 0.03% | 0건 |
+| 선택한 하위 대기로 설명되지 않은 문장 시간 | 4.584초 | 12.80% | 19건 |
+
+71건에서 그룹 완료 신호를 기다렸고 다른 52건에서 직접 binlog를 동기화했다. 이번 표본에서 두 이벤트를 함께 기록한 문장과 API 세션이 직접 redo 파일을 동기화한 문장은 각각 0건이었다. JDBC 커밋이 가장 긴 세 건은 약 1초씩 그룹 완료 신호를 기다렸다. 이 결과는 해당 세션이 시간을 보낸 위치를 보여 준다. 그룹을 처리한 다른 스레드의 디스크 시간, OS 스케줄링 시간 및 그룹별 리더의 신원은 미측정이다.
+
+표의 분모는 MySQL이 기록한 커밋 문장의 합계다. JDBC와 MySQL은 서로 다른 타이머와 경계에서 측정한다. 123건 중 5건에서는 MySQL 문장 시간이 JDBC보다 길었고 최대 차이는 1.146ms였다. MySQL의 대기·문장 타이머도 원래 해상도가 달라, 하위 대기의 합이 문장 시간을 소폭 초과한 양은 합계 8.974ms였다. 해당 문장의 미설명 시간은 0으로 표시했다. 계측용 이벤트와 관찰 SQL이 추가된 두 회차의 시간 차이에는 실행 간 편차도 포함된다. [MySQL 8.4 이벤트 타이머](https://dev.mysql.com/doc/refman/8.4/en/performance-schema-timing.html)
+
+### 발송 정합성과 다음 비교
+
+캠페인 100,000건, 예열 2,400건, 실시간 2,062건(기준 50건 포함)의 MySQL 발송 기록과 H2 영수증 104,462쌍이 일치했다. 추가 시도 60회 중 타임아웃은 58회, I/O 오류는 2회였다. Mock은 기존 영수증을 58회 반환했다. 캠페인 누락과 추가 저장은 모두 0건이었다. Kafka 19개 관련 파티션의 최종 지연·이벤트 재발행으로 인한 중복 기록·DLQ는 모두 0건이었다. 이번 부하 JUnit 1개와 Python 분석·실행기 테스트 106개는 새로 통과했고, 기본 Gradle 테스트는 기존 57개 클래스·473건의 결과를 재사용했다.
+
+다음 비교에서는 4개 Kafka 컨슈머를 유지한 채 캠페인 DB 쓰기 트랜잭션을 열기 전 동시 실행 상한을 JVM당 2개와 1개로 바꾼다. 캠페인 마지막 수락과 실시간 API p95를 함께 측정해 그룹 완료 대기 단축과 발송 처리량의 관계를 확인한다. 100만 건 20분 목표의 최종 검증에는 별도의 100만 건 실측이 필요하다.
+
+### 재현 조건과 확인 방법
+
+로컬 Docker의 내부 네트워크에서 MySQL 8.4.8, Kafka 4.0.2와 Java 21을 사용했다. 워커 JVM 2개에 캠페인 컨슈머를 2개씩 두고, 4파티션 균등 배정·초당 허가 1,000건·허가 전 DB 확인 최대 5건·Mock 384MiB를 사용했다. 실시간 API는 직전 응답을 받은 뒤 200ms 후 다음 요청을 보냈다. 지연을 주입하지 않았다.
+
+1. API 스레드는 기존 JDBC 커밋의 연결 번호와 호출 순번을 메모리에 표시한다. 별도의 관측용 연결이 8ms 이상 열린 호출을 확인하면, 실제 커밋이 진행 중인 MySQL 스레드와 문장 이벤트 번호를 읽는다. 조회가 끝나기 전에 호출이 바뀐 표본은 제외한다.
+2. JDBC 호출이 25ms 이상 걸렸으면 종료 후 같은 스레드·문장 번호의 완료 이력을 조회한다. SQL 본문이나 알림 식별자는 수집하지 않는다. 각 대기의 상위 이벤트가 그 문장에 연결되는지, 스레드별 보관 한도(문장·단계 각 32행, 대기 128행) 때문에 앞부분이 잘렸는지 검증한다. [MySQL 8.4 이벤트 이력](https://dev.mysql.com/doc/refman/8.4/en/performance-schema-event-tables.html) · [이벤트의 상하 관계](https://dev.mysql.com/doc/refman/8.4/en/performance-schema-statement-tables.html)
+3. 시간은 완료 이벤트의 `TIMER_WAIT`를 사용하고 중첩된 이벤트는 가장 안쪽 대기만 합산한다. `waiting for handler commit`은 여러 대기를 포함하는 상위 단계여서 별도로 제시한다. `COND_done`은 이 버전에서 같은 그룹의 작업 완료 신호를 기다릴 때 쓰는 조건 변수다. `LOCK_log`·`LOCK_sync`·`LOCK_commit`은 각각 binlog의 flush·sync·commit 단계 진입에 쓰는 뮤텍스다. 파일의 `sync`와 뮤텍스 획득 시간은 각각 집계했다. [MySQL 8.4.8 그룹 커밋 소스](https://github.com/mysql/mysql-server/blob/mysql-8.4.8/sql/rpl_commit_stage_manager.cc#L315-L340) · [binlog 단계 전환](https://github.com/mysql/mysql-server/blob/mysql-8.4.8/sql/binlog.cc#L8328-L8463)
+
+직전 파일 동기화 실험에서 검증한 런타임을 복사하고 이번 관측 클래스만 컴파일한다. 이전 절의 재현 절차로 기준 런타임과 기준 실행 자료를 준비할 수 있다. 실행마다 새 출력 경로를 사용한다.
+
+```bash
+base=build/reports/s9-local-campaign-commit-file-overlap-100k-20261208
+out=build/reports/s9-commit-session-waits-rerun
+campaign_id=build/reports/s9-local-campaign-receipt-reverse-100k-20261207/synthetic-id.txt
+ref=docs/experiments/s9-local-campaign-commit-file-overlap-100k-2026-12-08.json
+mkdir -p "$out/overlay/scripts/experiments"
+cp -R "$base/runtime" "$out/runtime"
+cp scripts/experiments/CampaignCommitSync.java "$out/overlay/scripts/experiments/"
+git apply --directory="$out/overlay" docs/experiments/s9-scheduled-campaign-commit-session-waits.patch
+javac --release 21 -proc:none -parameters -cp "$base/runtime/classes:$base/runtime/lib/*" -d "$out/runtime/classes" \
+  "$out/overlay/scripts/experiments/CampaignCommitSync.java" scripts/experiments/CampaignSessionWaits.java
+python3 -B scripts/run_shared_cpu_comparison.py "$out/runtime" "$out/measured" "$campaign_id" \
+  --compare unforced-retry --request-partitions 4 --guarded-result-update false --http-cpu-window \
+  --isolated-roles --isolated-mock-memory-mib 384 --mock-memory-boundaries-only \
+  --campaign-precheck-batch true --precheck-100k --commit-file-overlap --commit-session-waits
+python3 -B -m scripts.experiments.summarize_campaign_session_waits "$out/measured" "$out/runtime" \
+  "$base/confirmed" "$base/runtime" "$ref" "$out/verified.json"
+```
+
 ## AWS가 필요한가
 
 별도 PC/서버가 있으면 AWS 없이도 부하 발생기와 앱을 다른 머신에 배치할 수 있다.

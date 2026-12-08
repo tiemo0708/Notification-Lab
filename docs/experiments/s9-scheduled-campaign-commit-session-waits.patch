@@ -1,0 +1,39 @@
+--- a/scripts/experiments/CampaignCommitSync.java
++++ b/scripts/experiments/CampaignCommitSync.java
+@@ -34,4 +34,6 @@
+     private final Thread thread;
+     private volatile boolean stop;
++    private final CampaignSessionWaits sessions = Boolean.getBoolean("campaign.delivery.commitSessionWaits")
++            ? new CampaignSessionWaits() : null;
+     private volatile long openSession;
+     private volatile long lastCommitEnd;
+@@ -66,4 +68,5 @@
+         // Connector/J already holds this ID; this call sends no SQL on the measured connection.
+         trace.openSession = connection.unwrap(JdbcConnection.class).getId();
++        if (trace.sessions != null) trace.sessions.entering(trace.openSession);
+         LockSupport.unpark(trace.thread);
+     }
+@@ -76,4 +79,5 @@
+             else trace.spans.add(new long[]{start, end, trace.openSession, failed ? 1 : 0});
+         }
++        if (trace.sessions != null) trace.sessions.completed(start, end);
+         trace.lastCommitEnd = end;
+         trace.openSession = 0;
+@@ -166,4 +170,5 @@
+             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(openSession == 0 ? 80 : 5));
+             long current = mark(db, data);
++            if (sessions != null) sessions.observe(db);
+             if (System.nanoTime() >= next && previous > archived) {
+                 archive(db, data, archived, previous);
+@@ -173,4 +178,5 @@
+             previous = current;
+         }
++        if (sessions != null) sessions.observe(db);
+         mark(db, data);
+         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+@@ -208,4 +214,5 @@
+         if (error != null) result.put("error", error);
+         result.put("stopped", !thread.isAlive());
++        if (sessions != null) result.put("sessionWaits", sessions.report());
+         result.put("scheduledNanos", scheduledNanos);
+         result.put("marks", marks);

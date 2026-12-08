@@ -26,6 +26,8 @@ and compile CampaignReceiptSegments.java alongside the patched classes.
 For --file-io, layer s9-scheduled-campaign-file-io.patch and CampaignFileIo.java on that runtime.
 For --commit-file-overlap, use the timeout-checkpoint runtime with s9-scheduled-campaign-commit-file-overlap.patch
 and CampaignCommitSync.java. The observer records on the coordinator and shares its monotonic clock with the API.
+For --commit-session-waits, also apply s9-scheduled-campaign-commit-session-waits.patch to CampaignCommitSync.java
+and compile it with CampaignSessionWaits.java.
 For --receipt-sync-batch-size, compile the current Mock sources and apply s9-scheduled-campaign-receipt-sync.patch to the isolated Mock harness.
 For --receipt-group-timing, layer s9-scheduled-campaign-receipt-group-timing.patch and compile ReceiptGroupTiming.java.
 All images must be cached.
@@ -93,12 +95,52 @@ def mysql_flags(file_io):
             flags.append("--performance-schema-instrument=wait/io/file/" + instrument + "=ON")
     return flags
 
-def grant_file_observer(name, env, *, clock_markers=False, commit_overlap=False):
+SESSION_INSTRUMENTS = (
+    "statement/sql/commit", "stage/sql/waiting for handler commit",
+    "wait/synch/cond/sql/MYSQL_BIN_LOG::COND_done", "wait/synch/mutex/sql/MYSQL_BIN_LOG::LOCK_log",
+    "wait/synch/mutex/sql/MYSQL_BIN_LOG::LOCK_sync", "wait/synch/mutex/sql/MYSQL_BIN_LOG::LOCK_commit",
+    "wait/io/file/sql/binlog", "wait/io/file/innodb/innodb_log_file", "wait/io/file/innodb/innodb_data_file",
+)
+SESSION_HISTORY = {"statements": 32, "stages": 32, "waits": 128}
+
+
+def session_mysql_flags():
+    flags = ["--performance-schema-instrument=" + name + "=ON" for name in SESSION_INSTRUMENTS]
+    for kind, size in SESSION_HISTORY.items():
+        flags.extend([f"--performance-schema-consumer-events-{kind}-{mode}=ON" for mode in ("current", "history")])
+        flags.append(f"--performance-schema-events-{kind}-history-size={size}")
+    return flags
+
+
+def verify_session_instruments(name):
+    def query(sql):
+        return output("exec", "-i", name, "sh", "-ec",
+                      'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -u root -BN performance_schema', input=sql)
+    names = ",".join("'" + instrument + "'" for instrument in SESSION_INSTRUMENTS)
+    timed = query("SELECT NAME FROM setup_instruments WHERE ENABLED='YES' AND TIMED='YES' AND NAME IN (" + names + ")").splitlines()
+    consumers = set(query("SELECT NAME FROM setup_consumers WHERE ENABLED='YES'").splitlines())
+    needed = {f"events_{kind}_{mode}" for kind in SESSION_HISTORY for mode in ("current", "history")}
+    sizes = [int(n) for n in query("SELECT " + ",".join(
+        f"@@performance_schema_events_{kind}_history_size" for kind in SESSION_HISTORY)).split()]
+    actual = dict(zip(SESSION_HISTORY, sizes, strict=True))
+    if set(timed) != set(SESSION_INSTRUMENTS) or not needed <= consumers or actual != SESSION_HISTORY:
+        raise RuntimeError("MySQL session instruments, history consumers or retention sizes did not match")
+    return dict(timed=sorted(timed), consumers=sorted(needed), historySlots=actual, mysqlVersion=query("SELECT VERSION()"))
+
+
+def grant_file_observer(name, env, *, clock_markers=False, commit_overlap=False, session_waits=False):
     clock_grant = ("GRANT SELECT ON performance_schema.events_waits_history TO 'lab_io_observer'@'%';"
                    if clock_markers else "")
     session_grants = ("GRANT SELECT (THREAD_ID,TYPE,PROCESSLIST_ID) ON performance_schema.threads TO 'lab_io_observer'@'%';\n"
                       "GRANT SELECT ON performance_schema.events_waits_current TO 'lab_io_observer'@'%';"
                       if commit_overlap else "")
+    if session_waits:
+        for table, columns in (
+            ("events_statements_current", "THREAD_ID,EVENT_ID,END_EVENT_ID,EVENT_NAME"),
+            ("events_statements_history", "THREAD_ID,EVENT_ID,END_EVENT_ID,EVENT_NAME,TIMER_WAIT"),
+            ("events_stages_history", "THREAD_ID,EVENT_ID,NESTING_EVENT_ID,NESTING_EVENT_TYPE,EVENT_NAME,TIMER_WAIT"),
+        ):
+            session_grants += f"\nGRANT SELECT ({columns}) ON performance_schema.{table} TO 'lab_io_observer'@'%';"
     docker("exec", "-i", "-e", "LAB_IO_PASSWORD", name, "sh", "-ec", f"""
         MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root <<SQL
 CREATE USER 'lab_io_observer'@'%' IDENTIFIED BY '$LAB_IO_PASSWORD';
@@ -201,7 +243,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
              isolated_roles=False, isolated_mock_memory_mib=256, mock_memory_profile=False,
              mock_memory_boundaries_only=False, campaign_precheck_batch=None, precheck_100k=False,
              reproduce_realtime_timeout=None, segment_timing=False, file_io=False, receipt_sync_batch_size=None,
-             receipt_group_timing=False, slow_receipts=False, receipt_storage=None, commit_file_overlap=False):
+             receipt_group_timing=False, slow_receipts=False, receipt_storage=None, commit_file_overlap=False,
+             commit_session_waits=False):
     measure_mock_memory = mock_memory_profile or mock_memory_boundaries_only
     if measure_mock_memory and (not isolated_roles or (mock_memory_profile and mock_memory_boundaries_only)):
         raise ValueError("Select one Mock memory mode with isolated roles")
@@ -218,6 +261,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         flags.append("-Dcampaign.delivery.segmentTiming=true")
     if file_io:
         flags.append("-Dcampaign.delivery.fileIo=true")
+    if commit_session_waits:
+        flags.append("-Dcampaign.delivery.commitSessionWaits=true")
     if commit_file_overlap:
         flags.append("-Dcampaign.delivery.commitFileOverlap=true")
         # Preparation, delivery and final reconciliation all count against the JUnit wall clock.
@@ -297,6 +342,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         if commit_file_overlap:
             mysql_options += ["--performance-schema-consumer-events-waits-history=ON",
                               "--performance-schema-instrument=wait/synch/cond/sql/Item_func_sleep::cond=ON"]
+        if commit_session_waits:
+            mysql_options += session_mysql_flags()
         create("mysql", ["--cpus=2", "--memory=2g", "-e", "MYSQL_DATABASE=notification_lab",
                          "-e", "MYSQL_USER=notification_test", "-e", "MYSQL_PASSWORD",
                          "-e", "MYSQL_ROOT_HOST=%", "-e", "MYSQL_ROOT_PASSWORD"],
@@ -311,7 +358,10 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
             docker("start", names[role], stdout=subprocess.DEVNULL)
         wait_ready(names["mysql"], "sh", "-ec", 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u notification_test notification_lab -Nse "SELECT 1"')
         if file_io or commit_file_overlap:
-            grant_file_observer(names["mysql"], env, clock_markers=commit_file_overlap, commit_overlap=commit_file_overlap)
+            grant_file_observer(names["mysql"], env, clock_markers=commit_file_overlap,
+                                commit_overlap=commit_file_overlap, session_waits=commit_session_waits)
+        if commit_session_waits:
+            write_json(case / "mysql-session-instruments.json", verify_session_instruments(names["mysql"]))
         wait_ready(names["kafka"], "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9094", "--list")
         wait_ready(names["redis"], "redis-cli", "PING")
         # The 768 MiB Mock adds RAM to the 384 MiB layout without taking RAM from the coordinator.
@@ -514,6 +564,8 @@ def main():
                         help="Capture Mock receipt writes and actual worker commits for each 10,000 acceptances")
     parser.add_argument("--commit-file-overlap", action="store_true",
                         help="Bracket realtime JDBC commits against completed MySQL redo and binlog syncs")
+    parser.add_argument("--commit-session-waits", action="store_true",
+                        help="Identify nested waits belonging to a live realtime MySQL COMMIT")
     parser.add_argument("--file-io", action="store_true",
                         help="Observe Linux I/O pressure, H2 file forces and MySQL file sync waits")
     parser.add_argument("--reproduce-realtime-timeout", choices=("baseline", "mixed"),
@@ -535,6 +587,8 @@ def main():
         parser.error("--file-io requires segment or receipt-group timing and the 768 MiB boundary-only Mock")
     if args.commit_file_overlap and not (args.compare == "unforced-retry" and args.isolated_roles):
         parser.error("--commit-file-overlap requires the isolated scheduled campaign")
+    if args.commit_session_waits and not args.commit_file_overlap:
+        parser.error("--commit-session-waits requires --commit-file-overlap")
     if args.segment_timing and not args.precheck_100k:
         parser.error("--segment-timing requires --precheck-100k")
     if args.reproduce_realtime_timeout and not (args.isolated_roles and args.compare == "unforced-retry"):
@@ -567,6 +621,11 @@ def main():
         parser.error("Compile the receipt-group timing overlay for this measurement")
     if args.commit_file_overlap and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignCommitSync.class").is_file():
         parser.error("Compile the JDBC commit/file overlap overlay")
+    if args.commit_session_waits:
+        package = runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch"
+        if (not (package / "CampaignSessionWaits.class").is_file()
+                or b"campaign.delivery.commitSessionWaits" not in (package / "CampaignCommitSync.class").read_bytes()):
+            parser.error("Compile CampaignSessionWaits with the patched CampaignCommitSync")
     if args.file_io and not (runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignFileIo.class").is_file():
         parser.error("Compile the scheduled file I/O overlay for --file-io")
     if args.segment_timing and not (
@@ -622,7 +681,8 @@ def main():
                  reproduce_realtime_timeout=args.reproduce_realtime_timeout, segment_timing=args.segment_timing,
                  file_io=args.file_io, receipt_sync_batch_size=args.receipt_sync_batch_size,
                  receipt_group_timing=args.receipt_group_timing, slow_receipts=args.slow_receipts,
-                 receipt_storage=args.receipt_storage, commit_file_overlap=args.commit_file_overlap)
+                 receipt_storage=args.receipt_storage, commit_file_overlap=args.commit_file_overlap,
+                 commit_session_waits=args.commit_session_waits)
         return
     if args.compare == "warm-partitions":
         failures = []
