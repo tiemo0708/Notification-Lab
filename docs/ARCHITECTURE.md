@@ -2,7 +2,8 @@
 
 기준 소스: `76c4042`, 2026-11-04. [README 그림](../README.md#아키텍처)은
 역할 분리·Redis quota·HTTP 공급자 옵션을 켠 로컬 실험 구조다.
-논리적 처리 경로를 그린 것으로, 독립 서버나 클라우드 배포를 완료했다는 뜻은 아니다.
+그림의 각 상자는 처리 역할을 나타낸다. AWS 배포에서 앱 호스트는 서울 리전의 EC2 인스턴스다.
+두 호스트 인계 실험에서는 EC2 A에 API·Relay·Worker와 공유 MySQL·Kafka·HTTP Mock을, EC2 B에 API·Worker를 띄웠다. [호스트별 배치와 인계 결과](S9_SEPARATE_HOST_PREPARATION.md#두-ec2-앱-호스트의-처리-인계-검증)
 2026-11-07의 클래스별 검토와 읽는 순서는 [클래스 학습 안내](CLASS_GUIDE.md)를 참고한다.
 
 ## 두 가지 입력 경로

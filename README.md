@@ -8,6 +8,7 @@ S4에서 선택적 `Idempotency-Key` 접수 중복 방지, 발송 작업/시도 
 
 현재 구현 중 **역할 분리·Redis quota·HTTP Mock 옵션을 켠 로컬 실험 구성**이다.
 기본 실행은 단일 REALTIME 역할과 인메모리 Mock을 사용한다.
+AWS에 배포할 때 API·Relay·Worker를 실행하는 앱 호스트는 **서울 리전의 EC2 인스턴스**다. [EC2 두 대의 Worker 인계 실험](docs/S9_SEPARATE_HOST_PREPARATION.md#두-ec2-앱-호스트의-처리-인계-검증)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/architecture/notification-lab-dark.png">
@@ -521,8 +522,7 @@ API 제외 후 재접수·본문 충돌, 작업을 비운 Worker 종료 후 6파
 [원격 CI](https://github.com/tiemo0708/Notification-Lab/actions/runs/42173414421)는398개 통과/실패·스킵0이었다(24분16초).
 이전 실패3개와 새 제어 테스트도 통과했으나 과거 원격 실패의 정확한 원인은 미확정이다.
 
-[별도 머신·AWS 준비 계획](docs/S9_SEPARATE_HOST_PREPARATION.md)은 Mac 부하 발생기+EC2 한 대의 첫 원격 배포와
-여러 앱 호스트의 장애 검증을 분리한다. 계정·예산·접속 범위를 정하기 전이며 실제 AWS 배포는 하지 않았다.
+서울 EC2 두 대에서 같은 Kafka 컨슈머 그룹으로 Worker를 실행했다. 한 호스트를 중지하자 다른 호스트가 파티션을 인계받아 남은 6건을 처리했고, 실험 대상 25건의 DB 완료·Mock 수락 기록이 일치했다. [원격 배포 구성과 검증 결과](docs/S9_SEPARATE_HOST_PREPARATION.md#두-ec2-앱-호스트의-처리-인계-검증)
 
 ## 한계와 문서
 
