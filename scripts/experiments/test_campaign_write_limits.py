@@ -1,7 +1,18 @@
-import unittest
 from copy import deepcopy
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
 
-from .compare_campaign_write_limits import COUNTERS, LEAD, OPTION, measured_gate, verify_options
+from .compare_campaign_write_limits import (
+    COUNTERS,
+    LEAD,
+    OPTION,
+    compare_with_forward,
+    limit_one_minus_two,
+    measured_gate,
+    verify_options,
+)
 
 
 def snapshot(limit):
@@ -78,3 +89,41 @@ class CampaignWriteLimitTest(unittest.TestCase):
             verify_options({**new, "flags": ["repeatable", LEAD + "140", OPTION + "1"]}, prior, 1)
         with self.assertRaises(AssertionError):
             verify_options({**new, "probeSpacingMs": 100}, prior, 1)
+
+    def test_performance_difference_uses_the_limit_regardless_of_execution_order(self):
+        one = dict(perWorkerWriteLimit=1, workload=dict(
+            acceptanceMs={"last": 150_000}, acceptedPerSecond=600, mixedRealtimeApi={"p95": 45},
+        ))
+        two = dict(perWorkerWriteLimit=2, workload=dict(
+            acceptanceMs={"last": 200_000}, acceptedPerSecond=500, mixedRealtimeApi={"p95": 35},
+        ))
+        delta = dict(lastAcceptanceSeconds=-50, acceptedPerSecond=100, realtimeP95Ms=10)
+        self.assertEqual(delta, limit_one_minus_two([two, one]))
+        self.assertEqual(delta, limit_one_minus_two([one, two]))
+
+    def test_cross_order_report_requires_same_runtime_and_sequential_runs(self):
+        def run(limit, start, finish, group_wait):
+            return dict(
+                perWorkerWriteLimit=limit,
+                workload=dict(startedUtc=f"2026-12-08T{start}:00Z", finishedUtc=f"2026-12-08T{finish}:00Z"),
+                slowCommitSummary={"groupWaitMsPerCoveredRequest": group_wait},
+            )
+
+        settings = dict(
+            referenceSha256="baseline", runtime={"classes": "fingerprint"}, changedClasses=["Pilot.class"],
+            targetsPerRun=100_000, lastAcceptanceGoalSeconds=120, realtimeApiP95GoalMs=50,
+        )
+        forward = dict(settings, runs=[run(2, "06:00", "06:10", 136), run(1, "06:10", "06:20", 190)])
+        reverse = dict(settings, runs=[run(1, "06:20", "06:30", 80), run(2, "06:30", "06:40", 100)])
+        with TemporaryDirectory() as directory:
+            path = Path(directory, "forward.json")
+            path.write_text(json.dumps(forward))
+            result = compare_with_forward(path, reverse)
+            self.assertEqual({"forward": 54, "reverse": -20}, result["groupWaitPerCoveredRequestMsOneMinusTwo"])
+            with self.assertRaises(AssertionError):
+                compare_with_forward(path, dict(reverse, runtime={"classes": "changed"}))
+            with self.assertRaises(AssertionError):
+                compare_with_forward(path, dict(reverse, runs=reverse["runs"][::-1]))
+            reverse["runs"][0]["workload"]["startedUtc"] = "2026-12-08T06:19:50Z"
+            with self.assertRaises(AssertionError):
+                compare_with_forward(path, reverse)

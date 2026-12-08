@@ -2716,6 +2716,76 @@ python3 -B -m scripts.experiments.compare_campaign_write_limits "$out" "$out/run
   "$base/measured" "$base/runtime" "$ref" "$out/verified.json"
 ```
 
+## 캠페인 워커당 DB 쓰기 동시성 역순 비교
+
+2026-12-08에 로컬 Docker에서 워커 JVM당 DB 쓰기 상한을 1개→2개 순서로 바꿔 합성 캠페인 10만 건씩 보냈다. 앞선 2개→1개와 같은 런타임으로 4파티션·4컨슈머(2개 JVM), Mock 384MiB, 균등 파티션 배정, 캠페인 초당 허가 1,000건을 적용했다. 허가 전 확인·선점·결과 묶음은 각각 최대 5건이다. 공유 MySQL 8.4.8의 `sync_binlog`와 `innodb_flush_log_at_trx_commit`은 모두 1이었다. 예열 2,400건과 실시간 기준 요청 50건은 예약 시각보다 각각 164.4초와 167.7초 먼저 끝났다. [정순 실험 기록](#캠페인-워커당-db-쓰기-동시성-2개와-1개-비교) · [역순 검증 자료](experiments/s9-local-campaign-write-limit-reverse-100k-2026-12-08.json)
+
+### 예약 후 Mock 수락과 실시간 API p95
+
+| 실행 순서 | 워커 JVM당 동시 쓰기 | 첫 수락 | 95,000번째 수락 | 마지막 수락 | 평균 수락/초 | 실시간 API p95 (표본) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 직전 | 2개 | 0.572초 | 517.735초 | 541.309초 | 184.74건 | 102.68ms (2,230건) |
+| 직전 | 1개 | 0.240초 | 355.675초 | 373.128초 | 268.00건 | 194.40ms (1,551건) |
+| 이번 | 1개 | 0.250초 | 225.667초 | 242.198초 | 412.89건 | 51.60ms (1,077건) |
+| 이번 | 2개 | 0.263초 | 354.046초 | 371.054초 | 269.50건 | 131.77ms (1,576건) |
+
+워커 JVM당 쓰기 상한 1개는 2개보다 마지막 수락이 정순 168.181초, 역순 128.856초 빨랐다. 역순에서 평균 수락 속도는 269.50건/초에서 412.89건/초로 늘었다. 가장 빠른 회차도 마지막 수락 목표를 122.198초 초과했다. 네 회차 모두 마지막 수락 120초와 실시간 API p95 50ms를 넘었다.
+
+1개 조건의 전체 API p95는 2개 대비 정순에서 91.72ms 늘었고 역순에서는 80.17ms 줄었다. 요청 시작 시각으로 같은 구간을 잘라 보니, 예약 후 첫 120초의 p95는 상한 1개가 정순 64.32ms(507건), 역순 41.18ms(545건), 상한 2개가 정순 83.46ms(499건), 역순 66.82ms(518건)였다. 이어지는 120~240초에는 상한 1개가 정순 298.91ms·역순 82.63ms, 상한 2개가 정순 140.17ms·역순 255.19ms였다. 각 구간은 원본 요청 타이머의 `startAfterMillis - drainStartAfterMillis`로 나눠 p95를 다시 계산했다. 전체 p95 차이의 방향은 반복되지 않았다. 실시간 요청은 직전 응답을 받은 뒤 200ms 후 보냈으므로 발송 시간과 회차별 지연에 따라 표본 수가 달라진다.
+
+### 쓰기 상한과 실시간 MySQL 대기
+
+| 쓰기 상한 | 관측된 워커별 최고 동시 실행 | 쓰기 커밋 | 허가 대기 건수 | 스레드별 대기 합계 |
+| ---: | --- | ---: | ---: | ---: |
+| 1개 | A 1개, B 1개 | 40,338 | 9,930 (24.62%) | 55.068초 |
+| 2개 | A 2개, B 2개 | 41,116 | 70 (0.17%) | 6.773초 |
+
+역순 상한 1개와 2개에서 각 워커의 실제 최대 동시 쓰기가 설정한 값까지 도달했다. 허가를 기다린 시간은 스레드별 합계다. 두 회차 모두 허가 시간 초과와 트랜잭션 시작 실패는 없었다. 역순에서 상한 2개와 1개의 워커 평균 선점 시간은 8.76ms와 7.77ms, 결과 처리 시간은 13.41ms와 8.74ms, 공급자 호출 시간은 11.08ms와 6.30ms였다.
+
+| 실행 순서 | 쓰기 상한 | 실시간 API 50ms 초과 | 그중 JDBC 커밋 비중 >50% | 같은 MySQL 문장 확인 | 문장당 평균 그룹 대기 | 문장 시간 중 그룹 대기 / 직접 binlog 동기화 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 직전 | 2개 | 228/2,230 (10.22%) | 126 | 120 | 136.44ms | 50.19% / 11.80% |
+| 직전 | 1개 | 118/1,551 (7.61%) | 94 | 93 | 189.60ms | 49.92% / 7.42% |
+| 이번 | 1개 | 55/1,077 (5.11%) | 24 | 24 | 140.26ms | 42.11% / 8.44% |
+| 이번 | 2개 | 124/1,576 (7.87%) | 106 | 106 | 199.94ms | 70.02% / 10.60% |
+
+표는 실시간 API가 50ms를 넘고 JDBC 커밋이 응답 시간의 절반을 초과한 요청에서 같은 MySQL 문장을 확인한 결과다. 문장당 평균에는 확인된 문장 전체를 사용했다. 상한 1개의 그룹 완료 대기는 상한 2개 대비 정순에서 53.17ms 늘었고 역순에서 59.67ms 줄었다. 역순에서는 대상 커밋 24건과 106건 전부의 대기를 확인했다. 캠페인 마지막 수락은 두 비교에서 같은 방향이었고, 전체 실시간 API p95와 해당 MySQL 대기는 회차별 방향이 달랐다. 각 상한의 관찰은 두 회차다. 쓰기 1개는 후속 처리량 비교의 기준 후보로 두고 실시간 API p95를 함께 검증한다. [MySQL 문장과 하위 대기 연결 방법](#느린-실시간-api의-mysql-커밋-대기)
+
+### 발송 정합성과 테스트
+
+| 쓰기 상한 | 고유 캠페인 수락 | 예열·실시간 포함 MySQL↔H2 영수증 일치 | 추가 시도 / 기존 영수증 반환 | 캠페인 누락 / 추가 영수증 저장 | Kafka 최종 지연 / DLQ |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1개 | 100,000 | 103,527 | 9 / 9 | 0 / 0 | 0 / 0 |
+| 2개 | 100,000 | 104,026 | 31 / 31 | 0 / 0 | 0 / 0 |
+
+역순의 캠페인 고유 수락 20만 건을 확인했다. MySQL 발송 기록과 H2 영수증 207,553쌍을 대조했다. 두 회차의 응답 타임아웃 40회 뒤 추가 호출은 기존 영수증을 돌려받았다. Outbox와 Kafka 이벤트 4,841건의 연결을 검증했다. Kafka 재전달 이벤트와 최종 소비 지연, DLQ는 모두 0건이었다.
+
+두 부하 JUnit과 JDBC 쓰기 상한·롤백 검증 3개, Python 테스트 113개를 새로 통과했다. 정순 요약을 재생성해 기존 JSON과 바이트 단위로 대조했다. 기본 Gradle 테스트는 기존 57개 클래스의 473건을 재사용했다. 실험용 Docker 컨테이너·네트워크·볼륨의 잔여는 각각 0개였다.
+
+### 재현
+
+직전 실험에서 검증한 클래스와 라이브러리 묶음을 다시 사용한다. 로컬 Docker 이미지 ID와 CPU·메모리 설정, 실행 인자, MySQL 내구성, 예열 완료 시각을 원본과 대조한다. 각 명령은 합성 캠페인과 빈 DB·Kafka·Mock으로 새 회차를 실행한다. 실행마다 새로운 출력 경로를 지정한다.
+
+```bash
+forward=build/reports/s9-local-campaign-write-limit-100k-20261208
+sessions=build/reports/s9-local-campaign-commit-session-waits-100k-20261208
+out=build/reports/s9-local-campaign-write-limit-reverse-rerun
+campaign_id=build/reports/s9-local-campaign-receipt-reverse-100k-20261207/synthetic-id.txt
+reference=docs/experiments/s9-local-campaign-commit-session-waits-100k-2026-12-08.json
+forward_report=docs/experiments/s9-local-campaign-write-limit-100k-2026-12-08.json
+
+run_limit() {
+  python3 -B scripts/run_shared_cpu_comparison.py "$forward/runtime" "$out/$1" "$campaign_id" \
+    --compare unforced-retry --request-partitions 4 --guarded-result-update false --http-cpu-window \
+    --isolated-roles --isolated-mock-memory-mib 384 --mock-memory-boundaries-only \
+    --campaign-precheck-batch true --precheck-100k --commit-file-overlap --commit-session-waits \
+    --schedule-lead-seconds 240 --campaign-write-limit "$2"
+}
+run_limit 01-limit-1 1 && run_limit 02-limit-2 2 &&
+  python3 -B -m scripts.experiments.compare_campaign_write_limits "$out" "$forward/runtime" \
+    "$sessions/measured" "$sessions/runtime" "$reference" "$out/verified.json" --reverse-of "$forward_report"
+```
+
 ## AWS가 필요한가
 
 별도 PC/서버가 있으면 AWS 없이도 부하 발생기와 앱을 다른 머신에 배치할 수 있다.

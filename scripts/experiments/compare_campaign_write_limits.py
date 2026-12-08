@@ -1,4 +1,4 @@
-"""Compare two 100k runs with a per-worker campaign write limit of two, then one."""
+"""Compare 100k runs with per-worker campaign write limits of two and one."""
 
 import argparse
 from datetime import datetime
@@ -12,6 +12,7 @@ from .summarize_campaign_session_waits import changed_classpath_files, session_e
 
 OPTION = "-Dcampaign.delivery.workerWriteLimit="
 LEAD = "-Dcampaign.delivery.scheduleLeadSeconds="
+FORWARD_ORDER = (2, 1)
 COUNTERS = (
     "enteredAtOne",
     "enteredAtTwo",
@@ -88,7 +89,47 @@ def verify_options(settings, reference, limit):
             assert value == reference[key], key
 
 
-def compare(root, runtime, previous_run, previous_runtime, reference):
+def limit_one_minus_two(rows):
+    by_limit = {row["perWorkerWriteLimit"]: row["workload"] for row in rows}
+    one, two = by_limit[1], by_limit[2]
+    return dict(
+        lastAcceptanceSeconds=(one["acceptanceMs"]["last"] - two["acceptanceMs"]["last"]) / 1000,
+        acceptedPerSecond=one["acceptedPerSecond"] - two["acceptedPerSecond"],
+        realtimeP95Ms=one["mixedRealtimeApi"]["p95"] - two["mixedRealtimeApi"]["p95"],
+    )
+
+
+def compare_with_forward(reference, reverse):
+    forward = read(reference)
+    for key in (
+        "referenceSha256", "runtime", "changedClasses", "targetsPerRun",
+        "lastAcceptanceGoalSeconds", "realtimeApiP95GoalMs",
+    ):
+        assert forward[key] == reverse[key], key
+    assert tuple(row["perWorkerWriteLimit"] for row in forward["runs"]) == FORWARD_ORDER
+    assert tuple(row["perWorkerWriteLimit"] for row in reverse["runs"]) == FORWARD_ORDER[::-1]
+    assert datetime.fromisoformat(forward["runs"][-1]["workload"]["finishedUtc"]) <= datetime.fromisoformat(
+        reverse["runs"][0]["workload"]["startedUtc"]
+    )
+
+    def group_wait_difference(report):
+        waits = {
+            row["perWorkerWriteLimit"]: row.get("slowCommitSummary", {}).get("groupWaitMsPerCoveredRequest")
+            for row in report["runs"]
+        }
+        one, two = waits[1], waits[2]
+        return one - two if one is not None and two is not None else None
+
+    return dict(
+        reportSha256=sha256(reference.read_bytes()).hexdigest(),
+        limitOneMinusTwo=forward.get("limitOneMinusTwo"),
+        groupWaitPerCoveredRequestMsOneMinusTwo=dict(
+            forward=group_wait_difference(forward), reverse=group_wait_difference(reverse),
+        ),
+    )
+
+
+def compare(root, runtime, previous_run, previous_runtime, reference, *, reverse_of=None):
     if not __debug__:
         raise RuntimeError("Evidence verification requires assertions")
     prior = read(reference)
@@ -113,8 +154,9 @@ def compare(root, runtime, previous_run, previous_runtime, reference):
     control, previous = trial(previous_run, previous_runtime, 384)
     assert previous["rawReportSha256"] == prior["workload"]["rawReportSha256"]
     rows = []
-    for name, limit in (("01-limit-2", 2), ("02-limit-1", 1)):
-        directory = root / name
+    order = FORWARD_ORDER[::-1] if reverse_of is not None else FORWARD_ORDER
+    for index, limit in enumerate(order, 1):
+        directory = root / f"{index:02}-limit-{limit}"
         settings, workload = trial(directory, runtime, 384)
         verify_options(settings, control, limit)
         row = dict(perWorkerWriteLimit=limit, **session_evidence(directory, workload))
@@ -149,9 +191,9 @@ def compare(root, runtime, previous_run, previous_runtime, reference):
             * row["sessionWaits"]["over50ms"]
             / workload["mixedRealtimeApi"]["count"],
         )
-    two, one = rows
-    assert datetime.fromisoformat(two["workload"]["finishedUtc"]) <= datetime.fromisoformat(
-        one["workload"]["startedUtc"]
+    first, second = rows
+    assert datetime.fromisoformat(first["workload"]["finishedUtc"]) <= datetime.fromisoformat(
+        second["workload"]["startedUtc"]
     )
     result = dict(
         referenceSha256=sha256(reference.read_bytes()).hexdigest(),
@@ -188,12 +230,9 @@ def compare(root, runtime, previous_run, previous_runtime, reference):
             rawReportSha256=sha256(raw.read_bytes()).hexdigest(),
         )
     if all(row["workload"]["status"] == "completed" for row in rows):
-        a, b = two["workload"], one["workload"]
-        result["limitOneMinusTwo"] = dict(
-            lastAcceptanceSeconds=(b["acceptanceMs"]["last"] - a["acceptanceMs"]["last"]) / 1000,
-            acceptedPerSecond=b["acceptedPerSecond"] - a["acceptedPerSecond"],
-            realtimeP95Ms=b["mixedRealtimeApi"]["p95"] - a["mixedRealtimeApi"]["p95"],
-        )
+        result["limitOneMinusTwo"] = limit_one_minus_two(rows)
+    if reverse_of is not None:
+        result["forwardComparison"] = compare_with_forward(reverse_of, result)
     return result
 
 
@@ -201,6 +240,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("root", "runtime", "previous_run", "previous_runtime", "reference", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--reverse-of", type=Path, help="Verify limits one then two against this completed forward report")
     args = parser.parse_args()
-    data = compare(args.root, args.runtime, args.previous_run, args.previous_runtime, args.reference)
+    data = compare(args.root, args.runtime, args.previous_run, args.previous_runtime, args.reference,
+                   reverse_of=args.reverse_of)
     args.output.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")
