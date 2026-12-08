@@ -116,7 +116,7 @@ def summarize_trial(directory, runtime, reference, limit):
     return row
 
 
-def compare(root, runtime, reference_run, reference_runtime, reference_report):
+def compare(root, runtime, reference_run, reference_runtime, reference_report, *, reverse_of=None):
     if not __debug__:
         raise RuntimeError("Evidence verification requires assertions")
     pinned = read(reference_report)
@@ -128,21 +128,39 @@ def compare(root, runtime, reference_run, reference_runtime, reference_report):
     changed = changed_classpath_files(reference_runtime, runtime)
     assert manifest["lib"] == pinned["runtime"]["lib"]
     assert set(changed) == {"dev/jinhyeon/notificationlab/" + name + ".class" for name in OVERLAY}
-    four = summarize_trial(root / "01-http-4", runtime, reference, 2)
-    six = summarize_trial(root / "02-http-6", runtime, reference, 3)
-    a, b = four["workload"], six["workload"]
-    assert datetime.fromisoformat(a["finishedUtc"]) <= datetime.fromisoformat(b["startedUtc"])
+    order = (3, 2) if reverse_of is not None else (2, 3)
+    runs = [
+        summarize_trial(root / f"{index:02}-http-{2 * limit}", runtime, reference, limit)
+        for index, limit in enumerate(order, 1)
+    ]
+    assert datetime.fromisoformat(runs[0]["workload"]["finishedUtc"]) <= datetime.fromisoformat(
+        runs[1]["workload"]["startedUtc"]
+    )
     result = dict(
         referenceSha256=sha256(reference_report.read_bytes()).hexdigest(),
         runtime=manifest, changedClasses=changed, conditions=pinned["conditions"],
-        targetsPerRun=100_000, thresholds=pinned["thresholds"], runs=[four, six],
+        targetsPerRun=100_000, thresholds=pinned["thresholds"], runs=runs,
     )
+    four, six = sorted(runs, key=lambda run: run["campaignHttpLimit"])
+    a, b = four["workload"], six["workload"]
     if a["status"] == b["status"] == "completed":
         result["sixMinusFour"] = dict(
             lastAcceptanceSeconds=(b["acceptanceMs"]["last"] - a["acceptanceMs"]["last"]) / 1000,
             acceptedPerSecond=b["acceptedPerSecond"] - a["acceptedPerSecond"],
             realtimeP95Ms=b["mixedRealtimeApi"]["p95"] - a["mixedRealtimeApi"]["p95"],
             mockCampaignServletPeak=six["mockCampaignServletPeak"] - four["mockCampaignServletPeak"],
+        )
+    if reverse_of is not None:
+        forward = read(reverse_of)
+        for key in ("referenceSha256", "runtime", "changedClasses", "conditions", "targetsPerRun", "thresholds"):
+            assert forward[key] == result[key], key
+        assert [run["campaignHttpLimit"] for run in forward["runs"]] == [4, 6]
+        assert datetime.fromisoformat(forward["runs"][-1]["workload"]["finishedUtc"]) <= datetime.fromisoformat(
+            runs[0]["workload"]["startedUtc"]
+        )
+        result["forwardComparison"] = dict(
+            reportSha256=sha256(reverse_of.read_bytes()).hexdigest(),
+            sixMinusFour=forward.get("sixMinusFour"),
         )
     return result
 
@@ -151,6 +169,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("root", "runtime", "reference_run", "reference_runtime", "reference_report", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--reverse-of", type=Path, help="Verify six then four against this forward comparison")
     args = parser.parse_args()
-    data = compare(args.root, args.runtime, args.reference_run, args.reference_runtime, args.reference_report)
+    data = compare(args.root, args.runtime, args.reference_run, args.reference_runtime, args.reference_report,
+                   reverse_of=args.reverse_of)
     args.output.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")

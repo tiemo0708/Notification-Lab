@@ -2882,7 +2882,7 @@ run_trace 01-tracing-off &&
 
 JVM별 호출 최대값은 워커가 전송을 시작할 때 집계했다. 워커 호출 시간 합계를 마지막 수락까지의 시간으로 나눈 값을 평균 동시성의 추정치로 사용했다. Mock의 캠페인 서블릿 최대값은 서버 필터 안에서 처리 시간이 겹친 요청 수이며 클라이언트가 타임아웃을 보고한 뒤 남은 서버 처리도 포함할 수 있다. Mock 엔드포인트가 영수증 저장 뒤 별도로 세는 활성 처리 최대값은 4개와 5개였고 Mock 429 및 `MOCK_BUSY`는 두 회차 모두 0건이었다.
 
-회차별 워커 JVM당 실제 동시 DB 쓰기 최대값은 모두 1개였다. 100,000건 처리 동안 MySQL과 Mock 두 컨테이너에서 일부 작업이 I/O를 기다린 시간 비율(PSI `some`)이 높았고, 선점·HTTP·결과 저장 시간이 함께 길었다. 6개까지 늘린 회차의 저하를 하나의 병목으로 돌리기에는 측정 반복이 필요하다. 4개 조건을 다음 비교의 기준으로 두고, 역순 반복에서 MySQL·Mock 저장소 대기와 실시간 API 지연을 같은 기준으로 대조한다.
+회차별 워커 JVM당 실제 동시 DB 쓰기 최대값은 모두 1개였다. 100,000건 처리 동안 MySQL과 Mock 두 컨테이너에서 일부 작업이 I/O를 기다린 시간 비율(PSI `some`)이 높았고, 선점·HTTP·결과 저장 시간이 함께 길었다. 6개까지 늘린 회차의 저하를 하나의 병목으로 돌리기에는 측정 반복이 필요하다. [6개→4개 역순 반복](#캠페인-http-동시-요청-6개와-4개-역순-비교)에서 MySQL·Mock 저장소 대기와 실시간 API 지연을 같은 기준으로 대조했다.
 
 ### 정합성과 검증
 
@@ -2932,6 +2932,69 @@ run_http 01-http-4 2 &&
   run_http 02-http-6 3 &&
   python3 -B -m scripts.experiments.compare_campaign_http_concurrency "$out" "$out/runtime" \
     "$base/01-tracing-off" "$base/runtime" "$ref" "$out/verified.json"
+```
+
+## 캠페인 HTTP 동시 요청 6개와 4개 역순 비교
+
+2026-12-08에 정순 실험의 런타임과 합성 대상을 재사용해 로컬 Docker에서 6개→4개 순서로 10만 건씩 발송했다. 두 쌍 모두 `campaign-flexible`, 요청 4파티션·4컨슈머(2 JVM), 워커 JVM당 DB 쓰기 1개, Mock 384MiB, CPU 4개 공유, MySQL CPU 2개 상한, 캠페인 초당 1,000건 허가, MySQL 상세 추적 끔을 적용했다. 준비 시간 240초, 예열 2,400건, 예열 뒤 기준 API 요청 50건을 고정했다. 회차마다 새 컨테이너와 데이터 저장소를 사용했다. [정순 기록](#캠페인-http-동시-요청-4개와-6개-비교) · [역순 측정 자료](experiments/s9-local-campaign-http-concurrency-reverse-100k-2026-12-08.json)
+
+수락 시간은 예약 이후 HTTP Mock의 고유 대상 202 처리 완료까지다. 발송 중 실시간 API p95의 공통 구간은 예약 후 첫 120초 안에 시작한 요청으로 집계했다. 실시간 부하 발생기는 응답을 받은 뒤 200ms 후에 다음 요청을 보냈으므로 회차별 전체 소요 시간과 응답 지연에 따라 표본 수가 달라진다.
+
+### 예약 후 수락과 실시간 API
+
+| 순서 | HTTP 상한 | 첫 수락 | 95,000번째 수락 | 마지막 수락 | 평균 수락/초 | 전체 API p95 (표본) | 첫 120초 API p95 (표본) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 정순 1 | 4개 | 0.214초 | 150.045초 | 159.826초 | 625.68건 | 21.31ms (754건) | 22.56ms (564건) |
+| 정순 2 | 6개 | 0.330초 | 329.838초 | 353.175초 | 283.15건 | 169.83ms (1,477건) | 101.91ms (518건) |
+| 역순 1 | 6개 | 0.812초 | 271.453초 | 288.551초 | 346.56건 | 61.72ms (1,275건) | 37.33ms (554건) |
+| 역순 2 | 4개 | 0.175초 | 215.696초 | 231.415초 | 432.12건 | 30.26ms (1,038건) | 15.58ms (569건) |
+
+4개 조건은 정순에서 193.348초, 역순에서 57.136초 더 빨랐다. 전체 실시간 API p95는 각각 148.52ms, 31.45ms 낮았고, 처음 120초로 비교해도 두 순서 모두 더 낮았다. 4개 조건에서 전체 p95 50ms를 두 번 충족했고, 6개 조건은 두 번 모두 넘겼다. 마지막 수락 120초와 두 목표 동시 충족은 각각 0/4회다. 가장 빠른 159.826초도 목표보다 39.826초 길다. 10만 건 120초와 100만 건 20분에 필요한 평균은 모두 833.33건/초이며, 네 회차 최고는 625.68건/초였다.
+
+### 워커와 저장소 관측
+
+| 순서·상한 | 워커 선점 평균 | 워커 HTTP 평균 | 워커 결과 저장 평균 | MySQL / Mock I/O 대기 비율 |
+| --- | ---: | ---: | ---: | ---: |
+| 정순·4개 | 5.42ms | 5.91ms | 5.18ms | 10.87% / 6.43% |
+| 정순·6개 | 9.07ms | 19.47ms | 12.36ms | 18.88% / 10.67% |
+| 역순·6개 | 7.35ms | 16.10ms | 8.78ms | 16.51% / 10.55% |
+| 역순·4개 | 6.03ms | 8.91ms | 7.01ms | 16.34% / 10.63% |
+
+두 순서에서 각 워커 JVM의 HTTP 호출 최대는 설정한 2개와 3개에 도달했고 DB 쓰기 최대는 1개였다. 역순에서 평균 HTTP 동시성 추정치는 6개 조건 5.58개, 4개 조건 3.85개였다. 캠페인 서블릿에서 겹쳐 처리한 최대는 11개와 8개였고 Mock 엔드포인트의 별도 활성 카운터 최대는 5개와 4개였다. 서블릿 수에는 클라이언트 타임아웃 뒤 서버에 남은 처리도 포함될 수 있다. Mock의 요청 제한(429)과 `MOCK_BUSY`는 두 회차 모두 0건이었다.
+
+역순에서는 MySQL·Mock의 I/O 대기 비율 차이가 작았지만, 6개 조건의 평균 HTTP 호출이 7.19ms 길었다. 이 비율은 각 컨테이너에서 하나 이상의 작업이 I/O 때문에 멈춘 시간 비중(PSI `some`)이다. 같은 4개 상한에서도 정순 159.826초, 역순 231.415초로 71.589초 차이가 났고 두 저장소의 I/O 대기 비율이 함께 상승했다. 관측은 조건당 두 번이므로 4개를 실험 기준으로 유지하고, 회차별 지연에 어떤 쓰기 구간이 영향을 주는지 계속 대조한다. [Linux PSI 문서](https://docs.kernel.org/accounting/psi.html)
+
+### 정합성과 테스트
+
+| 역순 HTTP 상한 | 캠페인 고유 수락 | 예열·실시간 포함 DB·H2 영수증 일치 | 타임아웃 재시도 캠페인 / 실시간 | 기존 영수증 반환 | 누락 / 추가 수락 | Kafka 최종 지연 / DLQ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 6개 | 100,000 | 103,725 | 38 / 1 | 39 | 0 / 0 | 0 / 0 |
+| 4개 | 100,000 | 103,488 | 14 / 1 | 15 | 0 / 0 | 0 / 0 |
+
+역순 두 회차에서 MySQL 발송 기록과 H2 영수증 207,213쌍, Outbox와 Kafka 이벤트 4,515건, 회차별 19개 파티션의 최종 오프셋을 대조했다. 재시도 54건은 기존 영수증을 반환했다. 부하 JUnit 2개, Java 정합성 검증 5개, Python 테스트 118개가 새로 통과했다. 정순 데이터를 원본에서 다시 집계해 이전 JSON과 바이트 단위로 일치하는 것을 확인했다. `./gradlew --offline --console=plain test`는 기존 57개 클래스 473건의 결과를 재사용했다. 실험용 Docker 컨테이너·네트워크·볼륨 잔여는 각각 0개였다.
+
+### 재현
+
+정순에서 사용한 런타임과 합성 캠페인 ID를 재사용하고 새 출력 경로에서 시작한다. 각 회차가 새 Docker 컨테이너와 데이터 저장소를 사용한다. 비교기는 이미지 ID, CPU·메모리, MySQL 내구성·계측 설정, 워커 실행 인자를 기존 원본과 대조한다.
+
+```bash
+forward=build/reports/s9-local-campaign-http-concurrency-100k-20261208
+base=build/reports/s9-local-campaign-trace-overhead-100k-20261208
+out=build/reports/s9-local-campaign-http-concurrency-reverse-rerun
+campaign_id=build/reports/s9-local-campaign-receipt-reverse-100k-20261207/synthetic-id.txt
+ref=docs/experiments/s9-local-campaign-trace-overhead-100k-2026-12-08.json
+forward_report=docs/experiments/s9-local-campaign-http-concurrency-100k-2026-12-08.json
+
+run_http() {
+  python3 -B scripts/run_shared_cpu_comparison.py "$forward/runtime" "$out/$1" "$campaign_id" \
+    --compare unforced-retry --request-partitions 4 --guarded-result-update false --http-cpu-window \
+    --isolated-roles --isolated-mock-memory-mib 384 --mock-memory-boundaries-only \
+    --campaign-precheck-batch true --precheck-100k --campaign-write-limit 1 \
+    --schedule-lead-seconds 240 --extended-timeouts --campaign-http-limit "$2"
+}
+run_http 01-http-6 3 && run_http 02-http-4 2 &&
+  python3 -B -m scripts.experiments.compare_campaign_http_concurrency "$out" "$forward/runtime" \
+    "$base/01-tracing-off" "$base/runtime" "$ref" "$out/verified.json" --reverse-of "$forward_report"
 ```
 
 ## AWS가 필요한가
