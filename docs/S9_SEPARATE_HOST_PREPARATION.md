@@ -3034,6 +3034,52 @@ EC2가 출력한 집계 결과를 SSH로 확인한 뒤 원시 묶음도 EC2에�
 
 CloudTrail의 시작은 03:31:33 KST이고 예정된 게스트 종료는 05:26:32 KST였다. CloudWatch 1분 상태 지표가 06:24 KST까지 남아 시작부터 마지막 표본까지 2시간 52분 27초였다. 승인한 2시간을 초과했다. 정확한 중지 시각, 자동 종료 지연 원인, 실제 청구액은 미확인이다.
 
+## 로컬 최신 캠페인 구성의 공유 CPU 2개와 4개 비교
+
+2026-12-09 KST에 Mac Docker Desktop의 같은 ARM64 Linux VM에서 공유 CPU를 2개→4개→4개→2개로 바꿨다. `--cpuset-cpus`를 `0-1` 또는 `0-3`으로 적용하고 컨테이너와 JVM의 실효 CPU를 대조했다. Docker VM에는 논리 CPU 10개가 있었다. MySQL CPU 상한 2코어, Kafka·Redis 각각 1코어, JVM이 인식하는 논리 CPU 4개를 고정했다. [Docker CPU 제약](https://docs.docker.com/engine/containers/resource_constraints/)
+
+서울 EBS 비교와 SHA-256이 같은 Java 21 런타임을 사용했다. `campaign-flexible`, Kafka 요청 4파티션·순번 균등 배정, 두 워커 JVM에 각각 컨슈머 2개, 캠페인 허가 1,000건/초, JVM당 HTTP 호출 상한 2개와 DB 쓰기 상한 1개를 적용했다. 허가 전 DB 확인과 성공 결과 저장은 최대 5건 묶음으로 실행했고 MySQL 상세 추적은 껐다. HTTP Mock은 384MiB에서 1ms 정상 응답 지연과 파일 기반 H2 영수증을 사용했다. 회차마다 같은 Docker VM의 ext4에 새 MySQL 볼륨과 H2 볼륨을 만들었고 두 저장 경로의 Linux 장치 번호가 일치했다.
+
+같은 합성 대상 10,000건을 예약 전에 준비하고 별도 2,400건(컨슈머당 600건)으로 예열했다. 실시간 기준 요청 50건을 마친 후 캠페인 예약 시각부터 첫 수락, 9,500번째 수락, 마지막 고유 Mock 수락을 측정했다. 실시간 API 요청은 직전 응답 후 200ms 쉬고 다음 요청을 보냈다. p95에는 발송 중 요청을 포함했다. CPU 대기는 역할별 cgroup에 실행 가능한 태스크가 하나 이상 CPU를 기다린 시간의 비율이다. MySQL JDBC 커밋 시간은 선점 및 결과 저장 작업 전체와 별도로 집계했다. [Linux PSI 지표](https://docs.kernel.org/accounting/psi.html)
+
+회차별 실행은 `scripts/run_shared_cpu_comparison.py`의 `--compare unforced-retry`를 사용했다. 동일한 `runtime`과 합성 캠페인 UUID 파일을 준비하고 CPU 목록 및 출력 디렉터리만 바꿨다.
+
+```sh
+python3 -B scripts/run_shared_cpu_comparison.py "$runtime" "$run_dir" "$synthetic_id_file" \
+  --compare unforced-retry --request-partitions 4 --guarded-result-update false \
+  --http-cpu-window --isolated-roles --isolated-mock-memory-mib 384 --mock-memory-boundaries-only \
+  --campaign-precheck-batch true --campaign-write-limit 1 --campaign-http-limit 2 \
+  --schedule-lead-seconds 130 --extended-timeouts --receipt-storage volume --campaign-cpus "$cpu_list"
+```
+
+각 회차의 원시 보고서·워커 트레이스·정합성 체크포인트는 로컬 `build/reports/s9-local-campaign-shared-cpu-10k-20261209` 아래에 보관했다.
+
+### 캠페인 수락과 실시간 API
+
+| 순서 | 공유 CPU | 첫 수락 | 95% 수락 | 마지막 수락 | 평균 수락/초 | 실시간 API p95 | 두 기준 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 1 | 2 | 0.335초 | 32.785초 | 33.714초 | 296.61건 | 163.94ms (132건) | 미달 |
+| 2 | 4 | 0.292초 | 27.587초 | 28.272초 | 353.71건 | 68.32ms (121건) | 미달 |
+| 3 | 4 | 0.522초 | 35.655초 | 37.593초 | 266.01건 | 84.58ms (159건) | 미달 |
+| 4 | 2 | 0.730초 | 45.837초 | 49.538초 | 201.86건 | 111.26ms (202건) | 미달 |
+
+4 CPU의 마지막 수락은 정순에서 5.442초 빨랐다. 역순에서는 11.946초 빨랐다. 두 회차씩 발송 시간을 합산한 평균 수락 속도는 240.23→303.65건/초였다. 조건별 실시간 표본을 합친 p95는 158.89→68.32ms였다. 마지막 수락 12초는 0/4회, 실시간 API p95 50ms는 0/4회, 두 기준은 0/4회 충족했다.
+
+### 역할별 CPU 대기와 Worker 단계별 시간
+
+| 공유 CPU | 앱 CPU 대기 | 워커 A / B CPU 대기 | MySQL CPU 대기 | Mock CPU 대기 | HTTP 왕복 | MySQL 선점 | MySQL 결과 저장 | JDBC 선점 / 결과 커밋 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 16.43% | 18.38% / 18.74% | 25.91% | 26.70% | 13.87ms | 13.94ms | 16.23ms | 5.95ms / 6.40ms |
+| 4 | 5.31% | 5.93% / 6.28% | 13.03% | 7.98% | 11.22ms | 12.89ms | 13.32ms | 5.49ms / 5.13ms |
+
+CPU 대기는 두 회차의 표본 구간 길이로 가중했다. Worker 단계와 JDBC 커밋은 각각 호출 수로 가중한 평균이다.
+
+4 CPU 두 회차의 마지막 수락 차이는 9.320초였다. 앱 CPU 대기는 5.47→5.19%였고 Worker HTTP 왕복은 9.14→13.30ms, Mock H2 영수증 잠금 대기는 3.89→7.07ms, MySQL JDBC 결과 커밋은 4.09→6.18ms였다. 같은 CPU 배정에서도 Mock 잠금과 DB 저장 지연이 함께 달라졌다.
+
+### 정합성과 실험 종료
+
+캠페인 40,000건의 고유 수락과 DB 완료를 대조했다. 예열·실시간을 포함한 MySQL 발송 기록과 H2 영수증 50,414쌍, Outbox와 Kafka 이벤트 1,311건이 일치했다. 유실·중복 수락과 최종 Kafka 지연·DLQ는 0건이었다. 마지막 2 CPU 회차에서 캠페인 HTTP 타임아웃 후 추가 호출 1회가 기존 영수증을 반환했다. 멱등 재응답은 1회, Kafka 반복 이벤트는 0건이었다. 각 회차의 Kafka 19개 파티션을 대조했다. 부하 JUnit 4개와 정합성 검사 4회, Python 테스트 126개를 새로 완료했다. Gradle 기본 테스트는 UP-TO-DATE였고 실험 자원은 정리됐다. [측정 자료](experiments/s9-local-campaign-shared-cpu-10k-2026-12-09.json)
+
 ## AWS가 필요한가
 
 별도 PC/서버가 있으면 AWS 없이도 부하 발생기와 앱을 다른 머신에 배치할 수 있다.
