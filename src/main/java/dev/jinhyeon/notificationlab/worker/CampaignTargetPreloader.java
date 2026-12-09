@@ -26,7 +26,7 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "app.worker.campaign-preload-enabled", havingValue = "true")
 class CampaignTargetPreloader {
     private static final int MAX_CAMPAIGNS = 2;
-    private static final int MAX_TARGETS_PER_CAMPAIGN = 200 * CampaignChunk.SIZE;
+    private static final int MAX_CHUNKS_PER_CAMPAIGN = 200;
     private static final int LOOKAHEAD_SECONDS = 180;
     private static final int RETAIN_SECONDS = 120;
 
@@ -85,23 +85,35 @@ class CampaignTargetPreloader {
     }
 
     private Map<CampaignChunk, List<WorkerStore.ChunkTarget>> loadChunks(UpcomingCampaign campaign) {
-        int limit = Math.min(campaign.targetCount(), MAX_TARGETS_PER_CAMPAIGN);
+        int chunkLimit = Math.min(MAX_CHUNKS_PER_CAMPAIGN, Math.ceilDiv(campaign.targetCount(), CampaignChunk.SIZE));
         reads.increment();
+        // Prepared campaigns release their events as PENDING. Use the relay's claim order before the due time.
         var rows = jdbc.query("""
-                SELECT target_ordinal, notification_id, task_id, event_id
-                FROM campaign_target WHERE campaign_id = ? AND target_ordinal <= ?
-                ORDER BY target_ordinal
+                SELECT target.target_ordinal, target.notification_id, target.task_id, target.event_id
+                FROM (
+                    SELECT event_id
+                    FROM outbox_event
+                    WHERE scheduled_campaign_id = ? AND traffic_class = 'CAMPAIGN'
+                      AND status = 'PENDING' AND event_type = ?
+                    ORDER BY available_at, event_id LIMIT ?
+                ) upcoming
+                JOIN campaign_target target ON target.event_id = upcoming.event_id
+                WHERE target.campaign_id = ?
+                ORDER BY target.target_ordinal
                 """, (row, index) -> new PreparedTarget(row.getLong(1), UUID.fromString(row.getString(2)),
-                UUID.fromString(row.getString(3)), UUID.fromString(row.getString(4))), campaign.id().toString(), limit);
-        if (rows.size() != limit) throw new IllegalStateException("Incomplete prepared campaign");
+                UUID.fromString(row.getString(3)), UUID.fromString(row.getString(4))),
+                campaign.id().toString(), CampaignChunk.EVENT_TYPE, chunkLimit, campaign.id().toString());
         Map<CampaignChunk, List<WorkerStore.ChunkTarget>> chunks = new ConcurrentHashMap<>();
-        for (int offset = 0; offset < limit; offset += CampaignChunk.SIZE) {
-            int count = Math.min(CampaignChunk.SIZE, limit - offset);
-            var chunk = new CampaignChunk(campaign.id(), offset + 1L, count);
+        for (int offset = 0; offset < rows.size();) {
+            long firstOrdinal = rows.get(offset).ordinal();
+            int count = (int) Math.min(CampaignChunk.SIZE, campaign.targetCount() - firstOrdinal + 1);
+            var chunk = new CampaignChunk(campaign.id(), firstOrdinal, count);
+            int end = offset + count;
+            if (end > rows.size()) throw new IllegalStateException("Incomplete prepared campaign chunk");
             UUID eventId = chunk.eventId();
             List<WorkerStore.ChunkTarget> targets = new ArrayList<>(count);
             long ordinal = chunk.firstOrdinal();
-            for (var row : rows.subList(offset, offset + count)) {
+            for (var row : rows.subList(offset, end)) {
                 if (row.ordinal() != ordinal++ || !eventId.equals(row.eventId())) {
                     throw new IllegalStateException("Invalid prepared campaign chunk");
                 }
@@ -109,7 +121,9 @@ class CampaignTargetPreloader {
                 targets.add(new WorkerStore.ChunkTarget(row.ordinal(), row.notificationId(), row.taskId(), true));
             }
             chunks.put(chunk, List.copyOf(targets));
+            offset = end;
         }
+        if (chunks.size() != chunkLimit) throw new IllegalStateException("Incomplete prepared campaign");
         return chunks;
     }
 

@@ -362,6 +362,52 @@ def compare_preload_100k(directory, runtime, reference, campaign_id_file):
     }
 
 
+def compare_outbox_order_100k(directory, runtime, reference):
+    published = read(reference)
+    expected = published["conditions"]
+    previous = published["run"]
+    settings, run, docker = campaign_100k_trial(directory, runtime, True)
+    assert settings == {**expected, "runtime": settings["runtime"]}
+    assert datetime.fromisoformat(previous["finishedUtc"]) <= datetime.fromisoformat(run["startedUtc"])
+
+    comparison = read(directory.parent / "runtime-comparison.json")
+    assert comparison["previous"] == expected["runtime"] and comparison["measured"] == settings["runtime"]
+    assert comparison["previous"]["lib"] == comparison["measured"]["lib"]
+    prefix = "dev/jinhyeon/notificationlab/worker/CampaignTargetPreloader"
+    permitted_classes = {prefix + name + ".class" for name in ("", "$PreparedCampaign", "$PreparedTarget", "$UpcomingCampaign")}
+    changes = comparison["changedClasses"]
+    assert prefix + ".class" in changes and changes.keys() <= permitted_classes
+    for path, hashes in changes.items():
+        observed = hashlib.sha256((runtime / "classes" / path).read_bytes()).hexdigest()
+        assert hashes["old"] != observed == hashes["new"]
+    delta = discovery_difference(run, previous)
+    delta["cacheHits"] = run["measuredCounters"]["hits"] - previous["measuredCounters"]["hits"]
+    delta["combinedDbReads"] = delta["total"] + delta["dispatchChunkQueries"]
+
+    (case,) = directory.glob("01-*")
+    (raw,) = (case / "reports").rglob("result.json")
+    report = read(raw)
+    before, after = report["workerBefore"], report["retryEvidence"]["workers"]
+    resolved = run["measuredCounters"]["hits"] + run["measuredCounters"]["lookups"]
+    unique = report["verifiedMeasuredChunkRoutes"]
+    quota_limited = sum(row["quota"]["limited"] - before[role]["quota"]["limited"] for role, row in after.items())
+    return {
+        "conditions": settings,
+        "reference": {"report": reference.name, "sha256": hashlib.sha256(reference.read_bytes()).hexdigest()},
+        "runtimeComparison": comparison,
+        "runs": [{"selection": "target-ordinal", **previous}, {"selection": "outbox-order", **run}],
+        "outboxOrderMinusTargetOrdinal": delta,
+        "outboxOrderChunkResolution": {
+            "verifiedUniqueChunks": unique,
+            "resolutions": resolved,
+            "resolutionsAboveUniqueCount": resolved - unique,
+            "workerQuotaLimited": quota_limited,
+        },
+        "goals": {"targetOrdinal": campaign_goals(previous), "outboxOrder": campaign_goals(run)},
+        "docker": docker,
+    }
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("root", "runtime", "output"):
@@ -372,9 +418,12 @@ if __name__ == "__main__":
     mode.add_argument("--discovery-reverse-of", type=Path, help="Published discovery forward comparison to verify against")
     mode.add_argument("--preload-100k-against", type=Path, help="Published 10k report pinning the single 100k run's setup")
     mode.add_argument("--without-preload-against", type=Path, help="Published 100k preload run for an off/on comparison")
+    mode.add_argument("--outbox-order-against", type=Path, help="Published target-ordinal preload run for an Outbox-order comparison")
     parser.add_argument("--synthetic-campaign-id-file", type=Path, help="The benchmark's synthetic ID for reconstructing event order")
     args = parser.parse_args()
-    if args.without_preload_against is not None:
+    if args.outbox_order_against is not None:
+        result = compare_outbox_order_100k(args.root, args.runtime, args.outbox_order_against)
+    elif args.without_preload_against is not None:
         if args.synthetic_campaign_id_file is None:
             parser.error("--without-preload-against requires --synthetic-campaign-id-file")
         result = compare_preload_100k(args.root, args.runtime, args.without_preload_against, args.synthetic_campaign_id_file)
