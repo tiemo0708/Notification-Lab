@@ -15,6 +15,8 @@ from .verify_unforced_campaign import summarize
 
 PRELOAD_FLAG = "-Dapp.worker.campaign-preload-enabled=true"
 METRICS = {"lookups", "hits", "reads", "loadedChunks", "failures"}
+DISCOVERY_FORWARD = (("01-discovery-2s", 2000), ("02-discovery-10s", 10000))
+DISCOVERY_REVERSE = (("03-discovery-10s", 10000), ("04-discovery-2s", 2000))
 
 
 def preload_reads(report, warm, active):
@@ -177,17 +179,31 @@ def compare(root, runtime, *, reverse_of=None):
     return result
 
 
-def compare_discovery(root, runtime, reference):
-    order = (("01-discovery-2s", 2000), ("02-discovery-10s", 10000))
-    docker = read(root / "benchmark-01-discovery-2s-status.json")
+def discovery_trials(root, runtime, order):
+    first_label, _ = order[0]
+    docker = read(root / f"benchmark-{first_label}-status.json")
     assert docker["results"] == [{"label": label, "exitCode": 0} for label, _ in order]
     assert docker["dockerBefore"] == docker["dockerAfter"]
-    (settings, previous_delay), (other_settings, changed_delay) = (
+    (settings, first), (other_settings, second) = (
         trial(root / label, runtime, True, explain_reads=True, discovery_delay_ms=delay)
         for label, delay in order
     )
     assert settings == other_settings
-    assert datetime.fromisoformat(previous_delay["finishedUtc"]) <= datetime.fromisoformat(changed_delay["startedUtc"])
+    assert datetime.fromisoformat(first["finishedUtc"]) <= datetime.fromisoformat(second["startedUtc"])
+    return settings, [first, second], docker["dockerAfter"]
+
+
+def discovery_difference(run, reference):
+    reads, reference_reads = (row["preloaderReads"] for row in (run, reference))
+    return {
+        **difference(run, reference),
+        **{key: reads[key] - reference_reads[key] for key in ("total", "discoveryQueries", "targetLoadQueries")},
+    }
+
+
+def compare_discovery(root, runtime, reference):
+    settings, runs, docker = discovery_trials(root, runtime, DISCOVERY_FORWARD)
+    previous_delay, changed_delay = runs
     reference_settings = read(reference)["conditions"]
     runtime_comparison = read(root / "runtime-comparison.json")
     assert runtime_comparison["previous"] == reference_settings["runtime"]
@@ -200,15 +216,38 @@ def compare_discovery(root, runtime, reference):
     assert updated_class == "dev/jinhyeon/notificationlab/worker/CampaignTargetPreloader.class"
     digests = runtime_comparison["changedClasses"][updated_class]
     assert digests["old"] != digests["new"] == hashlib.sha256((runtime / "classes" / updated_class).read_bytes()).hexdigest()
-    previous_reads, changed_reads = (run["preloaderReads"] for run in (previous_delay, changed_delay))
     return {
-        "conditions": settings, "runs": [previous_delay, changed_delay], "docker": docker["dockerAfter"],
+        "conditions": settings, "runs": runs, "docker": docker,
         "reference": {"report": reference.name, "sha256": hashlib.sha256(reference.read_bytes()).hexdigest(),
                       "runtime": runtime_comparison},
         "counterWindow": "Combined campaign worker counters from startup through final reconciliation",
-        "changedMinusPrevious": {
-            **difference(changed_delay, previous_delay),
-            **{key: changed_reads[key] - previous_reads[key] for key in ("total", "discoveryQueries", "targetLoadQueries")},
+        "changedMinusPrevious": discovery_difference(changed_delay, previous_delay),
+    }
+
+
+def compare_discovery_reverse(root, runtime, forward_reference):
+    published = read(forward_reference)
+    forward_settings, forward_runs, forward_docker = discovery_trials(root, runtime, DISCOVERY_FORWARD)
+    assert forward_runs == published["runs"] and forward_docker == published["docker"]
+    forward_2s, forward_10s = forward_runs
+    settings, runs, docker = discovery_trials(root, runtime, DISCOVERY_REVERSE)
+    assert settings == forward_settings == published["conditions"]
+    reverse_10s, reverse_2s = runs
+    assert datetime.fromisoformat(forward_10s["finishedUtc"]) <= datetime.fromisoformat(reverse_10s["startedUtc"])
+    forward_delta = discovery_difference(forward_10s, forward_2s)
+    assert forward_delta == published["changedMinusPrevious"]
+    return {
+        "conditions": settings, "runs": runs, "docker": docker,
+        "counterWindow": published["counterWindow"],
+        "changedMinusPrevious": discovery_difference(reverse_10s, reverse_2s),
+        "forwardComparison": {
+            "reference": forward_reference.name,
+            "referenceSha256": hashlib.sha256(forward_reference.read_bytes()).hexdigest(),
+            "changedMinusPrevious": forward_delta,
+            "reverseMinusForward": {
+                "2s": discovery_difference(reverse_2s, forward_2s),
+                "10s": discovery_difference(reverse_10s, forward_10s),
+            },
         },
     }
 
@@ -220,8 +259,11 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--reverse-of", type=Path, help="Published forward evidence to compare with the reverse pair")
     mode.add_argument("--discovery-against", type=Path, help="Published evidence pinning the discovery comparison setup")
+    mode.add_argument("--discovery-reverse-of", type=Path, help="Published discovery forward comparison to verify against")
     args = parser.parse_args()
-    if args.discovery_against is not None:
+    if args.discovery_reverse_of is not None:
+        result = compare_discovery_reverse(args.root, args.runtime, args.discovery_reverse_of)
+    elif args.discovery_against is not None:
         result = compare_discovery(args.root, args.runtime, args.discovery_against)
     else:
         result = compare(args.root, args.runtime, reverse_of=args.reverse_of)
