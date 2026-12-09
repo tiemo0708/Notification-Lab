@@ -10,7 +10,9 @@ from uuid import UUID
 from scripts.run_shared_cpu_comparison import CAMPAIGN_PRELOAD_DISCOVERY_DELAY
 
 from .compare_campaign_http_concurrency import measured_http_worker
-from .summarize_campaign_processes import read
+from .compare_campaign_mock_memory import ORDER as MOCK_MEMORY_ORDER
+from .compare_campaign_mock_memory import paired_differences, trial as mock_memory_trial
+from .summarize_campaign_processes import binary_manifest, read
 from .verify_unforced_campaign import summarize
 
 
@@ -446,6 +448,57 @@ def compare_outbox_order_reverse(root, runtime, target_ordinal_runtime, forward_
     }
 
 
+def compare_outbox_mock_memory(root, runtime, reference):
+    if not __debug__:
+        raise RuntimeError("Evidence verification requires Python assertions")
+    published = read(reference)
+    expected = published["conditions"]
+    assert binary_manifest(runtime) == expected["runtime"] == published["runtimeComparison"]["measured"]
+    preload_flags = {PRELOAD_FLAG, CAMPAIGN_PRELOAD_DISCOVERY_DELAY + "10000"}
+    previous = published["runs"][-1]["finishedUtc"]
+    common, runs, docker = None, [], {}
+    for index, ram_mib in enumerate(MOCK_MEMORY_ORDER, 1):
+        directory = root / f"{index:02}-mock-{ram_mib}"
+        settings, memory_run = mock_memory_trial(directory, runtime, ram_mib)
+        if common is None:
+            common = settings
+        assert settings == common
+        assert settings["environment"] == expected["environment"]
+        for flags, reference_flags in (("flags", "flags"), ("peerFlags", "peerExperimentFlags")):
+            assert all(settings[flags].count(option) == 1 for option in preload_flags)
+            assert [option for option in settings[flags] if option not in preload_flags] == expected[reference_flags]
+        assert datetime.fromisoformat(previous) <= datetime.fromisoformat(memory_run["startedUtc"])
+        previous = memory_run["finishedUtc"]
+
+        status = read(root / f"benchmark-{directory.name}-status.json")
+        assert status["dockerBefore"] == status["dockerAfter"]
+        (trial_status,) = status["results"]
+        completed = memory_run["status"] == "completed"
+        assert trial_status["label"] == directory.name and (trial_status["exitCode"] == 0) == completed
+        docker[directory.name] = status["dockerAfter"]
+        if completed:
+            preload_settings, preload = trial(
+                directory, runtime, True, explain_reads=True, discovery_delay_ms=10000, expected_targets=100_000,
+            )
+            assert preload_settings == expected and preload["acceptanceMs"] == memory_run["acceptanceMs"]
+            memory_run["cacheHits"] = preload["measuredCounters"]["hits"]
+            memory_run["dispatchChunkQueries"] = preload["measuredCounters"]["lookups"]
+            memory_run["preloaderReads"] = preload["preloaderReads"]
+        runs.append(memory_run)
+
+    assert len({run["mockMemory"]["heapMaxBytes"] for run in runs if run["status"] == "completed"}) <= 1
+    return {
+        "conditions": expected,
+        "reference": {"report": reference.name, "sha256": hashlib.sha256(reference.read_bytes()).hexdigest()},
+        "selection": "outbox-order",
+        "targetsPerRun": 100_000,
+        "thresholds": {"lastAcceptanceMs": 120_000, "mixedRealtimeP95Ms": 50},
+        "trials": runs,
+        "pairedDifferences": paired_differences(runs),
+        "docker": docker,
+    }
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("root", "runtime", "output"):
@@ -460,12 +513,17 @@ if __name__ == "__main__":
     mode.add_argument(
         "--outbox-order-reverse-of", type=Path, help="Published Outbox-order forward comparison to verify against",
     )
+    mode.add_argument(
+        "--outbox-mock-memory-against", type=Path, help="Published Outbox-order run pinning a four-trial memory comparison",
+    )
     parser.add_argument(
         "--target-ordinal-runtime", type=Path, help="Historical target-ordinal binary for the Outbox-order reverse comparison",
     )
     parser.add_argument("--synthetic-campaign-id-file", type=Path, help="The benchmark's synthetic ID for reconstructing event order")
     args = parser.parse_args()
-    if args.outbox_order_reverse_of is not None:
+    if args.outbox_mock_memory_against is not None:
+        result = compare_outbox_mock_memory(args.root, args.runtime, args.outbox_mock_memory_against)
+    elif args.outbox_order_reverse_of is not None:
         if args.target_ordinal_runtime is None:
             parser.error("--outbox-order-reverse-of requires --target-ordinal-runtime")
         result = compare_outbox_order_reverse(

@@ -3345,6 +3345,49 @@ Outbox 순서는 마지막 수락을 정순 131.765초·역순 225.899초 줄였
 
 새 부하 JUnit 2개와 이벤트 대조 2회, Python 테스트 126개가 통과했다. 원본에서 다시 만든 역순 비교 JSON이 바이트 단위로 일치했고 기존 기준 회차와 정순 비교도 재검증했다. 기존 대상 순번 자리에 Outbox 런타임을 지정하자 검증기가 결과 파일을 만들기 전에 실행을 중단했다. Docker 실험 컨테이너·네트워크·볼륨은 모두 정리됐다. 이번에는 Java 런타임을 재사용해 비교 검증기와 문서를 갱신했으며 기본 Gradle 전체 테스트는 실행하지 않았다. [정순 측정 자료](experiments/s9-local-campaign-outbox-preload-100k-2026-12-09.json) · [역순 측정 자료](experiments/s9-local-campaign-outbox-preload-reverse-100k-2026-12-09.json)
 
+## Outbox 사전 로딩을 고정한 Mock 메모리 10만 건 교차 비교
+
+예약 캠페인에서 Outbox 발행 순서의 사전 로딩을 고정한 채 Mock의 메모리 한도를 384→768→768→384MiB로 바꿔 합성 대상 100,000건씩 보냈다. 직전 10만 건 비교의 바이너리와 이미지, 합성 캠페인 ID를 재사용했다. Kafka 4파티션·4컨슈머, 워커 JVM 2개, HTTP 동시 요청 합계 4개와 JVM당 DB 쓰기 상한 1개를 유지했다. CPU 4개 공유, 준비 리드 타임 130초, 예열 2,400건, 사전 로딩 탐색 10초, MySQL·H2 공통 VM 디스크를 적용했다. [직전 Outbox 실험](#outbox-사전-로딩-10만-건-역순-비교)
+
+회차마다 새 저장소와 토픽에서 실행했다. cgroup에서 Mock의 실제 RAM 한도와 두 조건의 스왑 한도 384MiB를 읽었다. Mock JVM의 `-Xmx128m` 옵션과 전체 실험 조정 프로세스 RAM 상한 768MiB는 같았다. 메모리 계측은 발송의 시작·종료 경계에서만 했다.
+
+```bash
+python3 -B scripts/run_shared_cpu_comparison.py "$runtime" "$destination" "$synthetic_id_file" \
+  --compare unforced-retry --request-partitions 4 --guarded-result-update false \
+  --http-cpu-window --isolated-roles --isolated-mock-memory-mib "$mock_mib" --mock-memory-boundaries-only \
+  --campaign-precheck-batch true --campaign-write-limit 1 --schedule-lead-seconds 130 --extended-timeouts \
+  --campaign-http-limit 2 --campaign-cpus 0-3 --receipt-storage volume \
+  --campaign-preload --campaign-preload-discovery-delay-ms 10000 --precheck-100k
+```
+
+### 마지막 수락과 실시간 API
+
+| 회차 | Mock RAM | 마지막 Mock 수락 | 평균 수락/초 | 실시간 API p95 (표본) | 120초 / 50ms |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 정순 1 | 384MiB | 166.478초 | 600.68건 | 22.38ms (783건) | 미달 / 충족 |
+| 정순 2 | 768MiB | 380.344초 | 262.92건 | 200.93ms (1,557건) | 미달 / 미달 |
+| 역순 1 | 768MiB | 400.088초 | 249.95건 | 236.94ms (1,620건) | 미달 / 미달 |
+| 역순 2 | 384MiB | 498.222초 | 200.71건 | 264.97ms (1,917건) | 미달 / 미달 |
+
+마지막 수락은 예약 시각부터 마지막 고유 Mock 수락까지다. API p95는 캠페인과 겹친 실시간 접수 요청으로 계산했다. 768MiB의 마지막 수락은 인접 대조 회차보다 정순에서 213.866초 길었고 역순에서 98.135초 짧았다. API p95 비교도 정순 +178.55ms·역순 −28.02ms로 방향이 갈렸다. 같은 384MiB 두 회차의 마지막 수락 차이는 331.744초였다. 두 목표 동시 충족은 0/4회였고, 120초에 가장 가까운 회차도 46.478초 초과했다.
+
+### 메모리와 발송 경로의 대기
+
+| 회차 | 상한 도달 이벤트 | 페이지 스캔 | 워커 HTTP 평균 | DB 선점 평균 | 결과 저장 평균 | Mock / MySQL I/O 대기 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 정순 1 · 384MiB | 19,251회 | 973,867개 | 6.05ms | 5.76ms | 5.41ms | 6.82% / 10.44% |
+| 정순 2 · 768MiB | 6,058회 | 387,856개 | 14.37ms | 10.17ms | 14.19ms | 10.13% / 19.69% |
+| 역순 1 · 768MiB | 3,752회 | 241,694개 | 15.26ms | 9.89ms | 15.23ms | 8.88% / 21.12% |
+| 역순 2 · 384MiB | 18,458회 | 920,852개 | 18.90ms | 12.12ms | 20.13ms | 12.40% / 20.06% |
+
+768MiB에서 상한 도달과 스캔이 두 비교 모두 줄었다. 캐시 적중은 네 회차 모두 200회였다. 정순의 768MiB에서는 페이지 스캔 감소와 HTTP·DB 처리 지연 증가가 함께 관측됐다. 역순에서는 768MiB에서 같은 단계가 빨랐고 MySQL I/O 대기는 384MiB보다 높았다. I/O 대기는 발송 중 각 컨테이너에서 하나 이상의 작업이 I/O 때문에 대기한 시간의 비중(PSI `some`)이다. 단계 평균과 실행별 대기만으로 회차 편차의 원인을 특정하기는 어렵다. [Linux cgroup 지표](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory) · [Linux PSI 지표](https://docs.kernel.org/accounting/psi.html)
+
+### 유실·중복과 검증
+
+캠페인 400,000건에서 유실·중복 수락은 0건이다. 예열·실시간을 포함한 MySQL 발송 기록과 H2 영수증 415,677쌍, Outbox와 Kafka 이벤트 10,465건이 일치했다. 응답 타임아웃 뒤 캠페인 267건·실시간 25건을 재시도했고 292건 모두 기존 영수증을 받았다. Kafka의 중복 이벤트, 회차별 19개 파티션의 최종 지연, DLQ는 0건이었다.
+
+부하 JUnit 4개와 이벤트 대조 4회, Python 테스트 126개가 통과했다. 역순 Outbox 기준과 새 메모리 비교 자료를 재생성해 바이트 단위로 대조했다. 기존 대상 순번 바이너리를 비교에 넘기는 입력은 검증기가 거부했다. 실험용 Docker 컨테이너·네트워크·볼륨은 모두 정리됐다. Java 런타임을 재사용했으며 기본 Gradle 전체 테스트는 실행하지 않았다. [측정 자료](experiments/s9-local-campaign-outbox-mock-memory-100k-2026-12-09.json)
+
 ## AWS가 필요한가
 
 별도 PC/서버가 있으면 AWS 없이도 부하 발생기와 앱을 다른 머신에 배치할 수 있다.
