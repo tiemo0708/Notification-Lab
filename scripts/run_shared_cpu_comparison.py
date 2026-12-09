@@ -54,6 +54,7 @@ MEMORY_PROFILE_FLAG = "-Dcampaign.delivery.mockMemoryProfile=true"
 JUNIT_LIMIT = "-Djunit.jupiter.execution.timeout.test.method.default="
 MOCK_CHECKPOINT_LIMIT = "-Dcampaign.delivery.mockCheckpointMinutes=15"
 CAMPAIGN_HTTP_LIMIT = "-Dcampaign.delivery.workerHttpLimit="
+CAMPAIGN_PRELOAD_DISCOVERY_DELAY = "-Dapp.worker.campaign-preload-discovery-delay-ms="
 COORDINATOR_MIB_BY_MOCK_MIB = {256: 896, 384: 768, 768: 768}
 FLAGS = [
     "-Xms128m", "-Xmx768m", "-XX:ActiveProcessorCount=4",
@@ -257,7 +258,7 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
              receipt_group_timing=False, slow_receipts=False, receipt_storage=None, commit_file_overlap=False,
              commit_session_waits=False, campaign_write_limit=None, schedule_lead_seconds=None,
              extended_timeouts=False, campaign_http_limit=None, receipt_directory=None, checkpoint_minutes=15,
-             campaign_preload=False):
+             campaign_preload=False, campaign_preload_discovery_delay_ms=None):
     measure_mock_memory = mock_memory_profile or mock_memory_boundaries_only
     if measure_mock_memory and (not isolated_roles or (mock_memory_profile and mock_memory_boundaries_only)):
         raise ValueError("Select one Mock memory mode with isolated roles")
@@ -282,6 +283,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         flags.append(CAMPAIGN_HTTP_LIMIT + str(campaign_http_limit))
     if campaign_preload:
         flags.append("-Dapp.worker.campaign-preload-enabled=true")
+    if campaign_preload_discovery_delay_ms is not None:
+        flags.append(CAMPAIGN_PRELOAD_DISCOVERY_DELAY + str(campaign_preload_discovery_delay_ms))
     if commit_file_overlap:
         flags.append("-Dcampaign.delivery.commitFileOverlap=true")
     use_long_timeouts = commit_file_overlap or extended_timeouts
@@ -613,6 +616,8 @@ def main():
                         help="Allow this many seconds for preloading, warmup and baseline before scheduled delivery")
     parser.add_argument("--campaign-preload", action="store_true",
                         help="Load prepared scheduled campaign membership before dispatch")
+    parser.add_argument("--campaign-preload-discovery-delay-ms", type=int,
+                        help="Delay between scheduled discovery runs for the campaign preload comparison")
     parser.add_argument("--extended-timeouts", action="store_true",
                         help="Use the same JUnit, Docker and Mock timeouts with detailed tracing on or off")
     parser.add_argument("--mock-checkpoint-minutes", type=int, choices=(15, 30), default=15,
@@ -634,6 +639,9 @@ def main():
         parser.error("--campaign-cpus requires an unforced run and a list of two or four CPUs")
     if args.campaign_preload and not (args.isolated_roles and args.compare == "unforced-retry"):
         parser.error("--campaign-preload requires the isolated unforced campaign workers")
+    if args.campaign_preload_discovery_delay_ms is not None and (
+            not args.campaign_preload or args.campaign_preload_discovery_delay_ms <= 0):
+        parser.error("--campaign-preload-discovery-delay-ms requires --campaign-preload and a positive delay")
     if args.mock_checkpoint_minutes != 15 and not args.extended_timeouts:
         parser.error("--mock-checkpoint-minutes requires --extended-timeouts")
     if args.slow_receipts and not args.receipt_group_timing:
@@ -777,7 +785,8 @@ def main():
                  commit_session_waits=args.commit_session_waits, campaign_write_limit=args.campaign_write_limit,
                  schedule_lead_seconds=args.schedule_lead_seconds, extended_timeouts=args.extended_timeouts,
                  campaign_http_limit=args.campaign_http_limit, receipt_directory=args.receipt_directory,
-                 checkpoint_minutes=args.mock_checkpoint_minutes, campaign_preload=args.campaign_preload)
+                 checkpoint_minutes=args.mock_checkpoint_minutes, campaign_preload=args.campaign_preload,
+                 campaign_preload_discovery_delay_ms=args.campaign_preload_discovery_delay_ms)
         return
     if args.compare == "warm-partitions":
         failures = []

@@ -52,7 +52,7 @@ class CampaignTargetPreloader {
         return prepared.chunks().remove(chunk);
     }
 
-    @Scheduled(fixedDelay = 2000)
+    @Scheduled(fixedDelayString = "${app.worker.campaign-preload-discovery-delay-ms:10000}")
     synchronized void preloadUpcoming() {
         Instant now = clock.instant();
         cache.values().removeIf(entry -> !now.isBefore(entry.expiresAt()));

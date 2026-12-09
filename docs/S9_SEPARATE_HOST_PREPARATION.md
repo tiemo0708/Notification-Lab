@@ -3149,6 +3149,40 @@ python3 -B scripts/run_shared_cpu_comparison.py "$runtime" "$output" "$synthetic
 
 부하 JUnit 2개와 이벤트 대조 2회, Python 테스트 126개를 새로 실행해 통과했다. 정순 자료를 다시 생성해 기존 기록과 일치함을 확인했다. 실험용 Docker 컨테이너·네트워크·볼륨의 잔여는 각각 0개였다. 기본 Gradle 전체 검증은 이번 회차 미실행으로 기록했다. [정순 측정 자료](experiments/s9-local-campaign-target-preload-10k-2026-12-09.json) · [역순 측정 자료](experiments/s9-local-campaign-target-preload-reverse-10k-2026-12-09.json)
 
+## 예약 캠페인 사전 로딩 탐색 간격 비교
+
+사전 로딩을 켠 캠페인 워커에서 `app.worker.campaign-preload-discovery-delay-ms`로 예약 탐색 간격을 설정한다. 기본값 10,000ms는 이전 탐색 종료 후 다음 탐색까지의 간격이다. 2,000ms를 지정하면 이전의 탐색 간격을 사용한다. 예약 직전에 준비가 끝나 캐시가 비어 있으면 발송 워커는 기존 DB 경로로 대상을 조회한다.
+
+### 비교 조건과 실행
+
+이전 역순 실험과 같은 로컬 Docker ARM64, CPU 4개, Kafka 4파티션·4컨슈머, HTTP 동시 요청 4개, 워커 JVM당 DB 쓰기 상한 1개, Mock 384MiB, MySQL·H2 공통 VM 디스크를 사용했다. 동일한 합성 대상과 예열 2,400건, 예약 리드 타임 130초를 유지했다. 이전 실험의 런타임에서 `CampaignTargetPreloader.class` 하나만 새 클래스 파일로 바꿨다. 두 회차는 같은 런타임에서 2,000→10,000ms 순으로 각 1만 건을 실행했다.
+
+```sh
+python3 -B scripts/run_shared_cpu_comparison.py "$runtime" "$case_output" "$synthetic_id_file" \
+  --compare unforced-retry --request-partitions 4 --guarded-result-update false \
+  --http-cpu-window --isolated-roles --isolated-mock-memory-mib 384 --mock-memory-boundaries-only \
+  --campaign-precheck-batch true --campaign-write-limit 1 --campaign-http-limit 2 \
+  --schedule-lead-seconds 130 --extended-timeouts --receipt-storage volume --campaign-cpus 0-3 \
+  --campaign-preload --campaign-preload-discovery-delay-ms "$delay_ms"
+```
+
+### DB 조회와 지연
+
+| 탐색 간격 | 예약 탐색 | 대상 적재 | 사전 로딩 조회 합계 | 발송 중 청크 대상 조회 | 캐시 적중 | 첫 수락 | 95% 수락 | 마지막 수락 | 실시간 API p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 기존 2초 | 166회 | 2회 | 168회 | 0회 | 100회 | 0.446초 | 56.119초 | 57.642초 | 124.55ms (213건) |
+| 변경 10초 | 32회 | 2회 | 34회 | 0회 | 100회 | 1.008초 | 44.100초 | 47.506초 | 131.41ms (189건) |
+
+예약 탐색은 80.7%, 사전 로딩 조회 합계는 79.8% 줄었다. 두 워커의 시작부터 최종 정합성 대조까지 계수했다. 각 워커가 대상 목록을 한 번씩 읽어 100청크씩 적재했으므로 합계에서 적재 2회를 뺀 값이 예약 탐색 횟수다. 예열 직후부터 기준 API 요청, 예약 대기, 발송과 대조를 거치는 구간의 사전 로딩 조회는 140→26회였다. 조회 수의 범위는 사전 로딩과 청크 대상이며 선점·결과 저장 트랜잭션은 포함하지 않는다.
+
+10초 회차의 마지막 Mock 수락은 10.136초 빨랐고 실시간 API p95는 6.86ms 높았다. 평균은 초당 173.49→210.50건이었다. 두 회차 모두 마지막 수락 12초·실시간 API p95 50ms를 넘겼다. 조건당 1회 결과이므로 시간 차이에는 회차별 편차가 포함될 수 있다.
+
+### 유실·중복과 회귀 검증
+
+회차마다 캠페인 10,000건이 고유 수락됐다. 예열과 실시간을 포함해 MySQL 발송 기록과 H2 영수증 25,302쌍이 일치했다. 유실·중복 수락, 추가 시도, 기존 영수증 재응답, Kafka 최종 지연과 DLQ는 두 회차 모두 0건이었다. 회차별 Kafka 19개 파티션을 대조했고 실험용 Docker 자원 잔여는 0개였다.
+
+부하 JUnit 2개, 이벤트 대조 2회, Python 테스트 126개가 새로 통과했다. 분리한 소스에서 `./gradlew --offline --no-daemon --console=plain test`를 새로 실행해 444개가 통과했고 1개가 실패했다. 건너뛴 테스트는 0개였다. 실패한 `CampaignBatchTest.killingWorkerBeforeFiveSuccessesCommitRecoversEveryOriginalMockReceipt`에서는 교체 워커의 Flyway 초기화가 MySQL 통신 오류로 종료됐다. 같은 테스트의 변경 전·후 단독 재실행은 모두 통과했다. 10초 설정에서 사전 로딩 워커 강제 종료 후 새 워커가 DB로 대상을 조회해 5건을 중복 수락 없이 완료하는 테스트도 통과했다. [측정 자료](experiments/s9-local-campaign-preload-discovery-delay-10k-2026-12-09.json)
+
 ## AWS가 필요한가
 
 별도 PC/서버가 있으면 AWS 없이도 부하 발생기와 앱을 다른 머신에 배치할 수 있다.

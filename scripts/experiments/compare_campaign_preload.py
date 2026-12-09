@@ -1,10 +1,12 @@
-"""Verify a paired scheduled campaign using the database and preloaded target paths."""
+"""Verify scheduled campaign comparisons of target discovery and resolution."""
 
 import argparse
 from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
+
+from scripts.run_shared_cpu_comparison import CAMPAIGN_PRELOAD_DISCOVERY_DELAY
 
 from .compare_campaign_http_concurrency import measured_http_worker
 from .summarize_campaign_processes import read
@@ -20,12 +22,16 @@ def preload_reads(report, warm, active):
     chunks = report["verifiedMeasuredChunkRoutes"]
     for role, before in warm.items():
         since_snapshot = active[role]
-        assert before["loadedChunks"] == chunks and since_snapshot["loadedChunks"] == 0 and before["reads"] >= 1
-        # Only the measured campaign is scheduled. Each worker loaded all its chunks before the snapshot.
+        assert before["loadedChunks"] in (0, chunks) and before["loadedChunks"] + since_snapshot["loadedChunks"] == chunks
+        # Only the measured campaign is scheduled. Each worker loaded all its chunks once.
+        loads_before = int(before["loadedChunks"] == chunks)
+        discovery_before = before["reads"] - loads_before
+        discovery_after = since_snapshot["reads"] - (1 - loads_before)
+        assert min(discovery_before, discovery_after) >= 0
         workers[role] = {
             "targetLoads": 1,
-            "discoveryBeforeSnapshot": before["reads"] - 1,
-            "discoveryAfterSnapshot": since_snapshot["reads"],
+            "discoveryBeforeSnapshot": discovery_before,
+            "discoveryAfterSnapshot": discovery_after,
         }
     discovery = sum(row["discoveryBeforeSnapshot"] + row["discoveryAfterSnapshot"] for row in workers.values())
     target_loads = sum(row["targetLoads"] for row in workers.values())
@@ -41,7 +47,7 @@ def preload_reads(report, warm, active):
     }
 
 
-def trial(directory, runtime, enabled, *, explain_reads=False):
+def trial(directory, runtime, enabled, *, explain_reads=False, discovery_delay_ms=None):
     (case,) = directory.glob("01-*")
     (raw,) = (case / "reports").rglob("result.json")
     report, launch, storage = (read(path) for path in (raw, case / "launch.json", case / "storage.json"))
@@ -52,10 +58,12 @@ def trial(directory, runtime, enabled, *, explain_reads=False):
     assert storage["layout"] == storage["h2"]["dockerMount"] == storage["mysql"]["dockerMount"] == "volume"
     assert storage["h2"]["device"] == storage["mysql"]["device"]
     flags = {}
+    expected_delay = [] if discovery_delay_ms is None else [CAMPAIGN_PRELOAD_DISCOVERY_DELAY + str(discovery_delay_ms)]
     for field in ("flags", "peerExperimentFlags"):
         original = launch[field]
         assert original.count(PRELOAD_FLAG) == int(enabled)
-        flags[field] = [option for option in original if option != PRELOAD_FLAG]
+        assert [option for option in original if option.startswith(CAMPAIGN_PRELOAD_DISCOVERY_DELAY)] == expected_delay
+        flags[field] = [option for option in original if option != PRELOAD_FLAG and option not in expected_delay]
 
     before, after = report["workerBefore"], report["retryEvidence"]["workers"]
     warm, active = {}, {}
@@ -70,7 +78,7 @@ def trial(directory, runtime, enabled, *, explain_reads=False):
     measured = {metric: sum(worker[metric] for worker in active.values()) for metric in sorted(METRICS)}
     assert start["failures"] == measured["failures"] == 0
     if enabled:
-        assert start["loadedChunks"] >= proof["measured"] // 100 and measured["hits"] > 0
+        assert start["loadedChunks"] + measured["loadedChunks"] >= proof["measured"] // 100 and measured["hits"] > 0
     else:
         assert measured["lookups"] >= proof["measured"] // 100
         assert all(start[k] == measured[k] == 0 for k in METRICS - {"lookups"})
@@ -110,6 +118,8 @@ def trial(directory, runtime, enabled, *, explain_reads=False):
     if explain_reads:
         assert enabled
         run["preloaderReads"] = preload_reads(report, warm, active)
+    if discovery_delay_ms is not None:
+        run["discoveryDelayMs"] = discovery_delay_ms
     return conditions, run
 
 
@@ -167,11 +177,52 @@ def compare(root, runtime, *, reverse_of=None):
     return result
 
 
+def compare_discovery(root, runtime, reference):
+    order = (("01-discovery-2s", 2000), ("02-discovery-10s", 10000))
+    docker = read(root / "benchmark-01-discovery-2s-status.json")
+    assert docker["results"] == [{"label": label, "exitCode": 0} for label, _ in order]
+    assert docker["dockerBefore"] == docker["dockerAfter"]
+    (settings, previous_delay), (other_settings, changed_delay) = (
+        trial(root / label, runtime, True, explain_reads=True, discovery_delay_ms=delay)
+        for label, delay in order
+    )
+    assert settings == other_settings
+    assert datetime.fromisoformat(previous_delay["finishedUtc"]) <= datetime.fromisoformat(changed_delay["startedUtc"])
+    reference_settings = read(reference)["conditions"]
+    runtime_comparison = read(root / "runtime-comparison.json")
+    assert runtime_comparison["previous"] == reference_settings["runtime"]
+    assert runtime_comparison["measured"] == settings["runtime"]
+    assert {k: v for k, v in reference_settings.items() if k != "runtime"} == {
+        k: v for k, v in settings.items() if k != "runtime"
+    }
+    assert reference_settings["runtime"]["lib"] == settings["runtime"]["lib"]
+    (updated_class,) = runtime_comparison["changedClasses"]
+    assert updated_class == "dev/jinhyeon/notificationlab/worker/CampaignTargetPreloader.class"
+    digests = runtime_comparison["changedClasses"][updated_class]
+    assert digests["old"] != digests["new"] == hashlib.sha256((runtime / "classes" / updated_class).read_bytes()).hexdigest()
+    previous_reads, changed_reads = (run["preloaderReads"] for run in (previous_delay, changed_delay))
+    return {
+        "conditions": settings, "runs": [previous_delay, changed_delay], "docker": docker["dockerAfter"],
+        "reference": {"report": reference.name, "sha256": hashlib.sha256(reference.read_bytes()).hexdigest(),
+                      "runtime": runtime_comparison},
+        "counterWindow": "Combined campaign worker counters from startup through final reconciliation",
+        "changedMinusPrevious": {
+            **difference(changed_delay, previous_delay),
+            **{key: changed_reads[key] - previous_reads[key] for key in ("total", "discoveryQueries", "targetLoadQueries")},
+        },
+    }
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("root", "runtime", "output"):
         parser.add_argument(arg, type=Path)
-    parser.add_argument("--reverse-of", type=Path, help="Published forward evidence to compare with the reverse pair")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--reverse-of", type=Path, help="Published forward evidence to compare with the reverse pair")
+    mode.add_argument("--discovery-against", type=Path, help="Published evidence pinning the discovery comparison setup")
     args = parser.parse_args()
-    result = compare(args.root, args.runtime, reverse_of=args.reverse_of)
+    if args.discovery_against is not None:
+        result = compare_discovery(args.root, args.runtime, args.discovery_against)
+    else:
+        result = compare(args.root, args.runtime, reverse_of=args.reverse_of)
     args.output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
