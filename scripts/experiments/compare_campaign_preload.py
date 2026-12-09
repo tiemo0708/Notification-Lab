@@ -2,6 +2,7 @@
 
 import argparse
 from datetime import datetime
+import hashlib
 import json
 from pathlib import Path
 
@@ -14,7 +15,33 @@ PRELOAD_FLAG = "-Dapp.worker.campaign-preload-enabled=true"
 METRICS = {"lookups", "hits", "reads", "loadedChunks", "failures"}
 
 
-def trial(directory, runtime, enabled):
+def preload_reads(report, warm, active):
+    workers = {}
+    chunks = report["verifiedMeasuredChunkRoutes"]
+    for role, before in warm.items():
+        since_snapshot = active[role]
+        assert before["loadedChunks"] == chunks and since_snapshot["loadedChunks"] == 0 and before["reads"] >= 1
+        # Only the measured campaign is scheduled. Each worker loaded all its chunks before the snapshot.
+        workers[role] = {
+            "targetLoads": 1,
+            "discoveryBeforeSnapshot": before["reads"] - 1,
+            "discoveryAfterSnapshot": since_snapshot["reads"],
+        }
+    discovery = sum(row["discoveryBeforeSnapshot"] + row["discoveryAfterSnapshot"] for row in workers.values())
+    target_loads = sum(row["targetLoads"] for row in workers.values())
+    return {
+        "method": "Subtract one proven target load per worker from the shared discovery and target read counter",
+        "total": discovery + target_loads,
+        "discoveryQueries": discovery,
+        "targetLoadQueries": target_loads,
+        "workers": workers,
+        "scheduledUtc": report["scheduledAtUtc"],
+        "warmCompletedUtc": report["warmCompletedUtc"],
+        "baselineCompletedUtc": report["baselineCompletedUtc"],
+    }
+
+
+def trial(directory, runtime, enabled, *, explain_reads=False):
     (case,) = directory.glob("01-*")
     (raw,) = (case / "reports").rglob("result.json")
     report, launch, storage = (read(path) for path in (raw, case / "launch.json", case / "storage.json"))
@@ -37,7 +64,7 @@ def trial(directory, runtime, enabled):
         warm[role] = before[role]["chunkPreload"]
         last = worker["chunkPreload"]
         assert set(warm[role]) == set(last) == METRICS
-        active[role] = {metric: last[metric] - warm[role][metric] for metric in METRICS}
+        active[role] = {metric: last[metric] - warm[role][metric] for metric in sorted(METRICS)}
         assert min(active[role].values()) >= 0
     start = {metric: sum(worker[metric] for worker in warm.values()) for metric in sorted(METRICS)}
     measured = {metric: sum(worker[metric] for worker in active.values()) for metric in sorted(METRICS)}
@@ -62,7 +89,7 @@ def trial(directory, runtime, enabled):
         "quota": report["redisQuotaPolicy"],
         "storage": {role: storage[role]["filesystem"] for role in ("h2", "mysql")},
     }
-    return conditions, {
+    run = {
         "mode": "preload" if enabled else "database",
         "startedUtc": proof["startedUtc"], "finishedUtc": proof["finishedUtc"],
         "acceptanceMs": proof["acceptanceMs"], "acceptedPerSecond": proof["acceptedPerSecond"],
@@ -80,18 +107,36 @@ def trial(directory, runtime, enabled):
         },
         "rawReportSha256": proof["rawReportSha256"], "checkpointSha256": proof["checkpointSha256"],
     }
+    if explain_reads:
+        assert enabled
+        run["preloaderReads"] = preload_reads(report, warm, active)
+    return conditions, run
 
 
-def compare(root, runtime):
-    docker = read(root / "benchmark-01-database-status.json")
-    assert docker["results"] == [{"label": label, "exitCode": 0} for label in ("01-database", "02-preload")]
-    assert docker["dockerBefore"] == docker["dockerAfter"]
-    database_settings, database = trial(root / "01-database", runtime, False)
-    preload_settings, preload = trial(root / "02-preload", runtime, True)
-    assert database_settings == preload_settings
-    assert datetime.fromisoformat(database["finishedUtc"]) <= datetime.fromisoformat(preload["startedUtc"])
+def difference(run, reference):
     return {
-        "conditions": database_settings, "runs": [database, preload], "docker": docker["dockerAfter"],
+        "dispatchChunkQueries": run["measuredCounters"]["lookups"] - reference["measuredCounters"]["lookups"],
+        "lastAcceptanceMs": run["acceptanceMs"]["last"] - reference["acceptanceMs"]["last"],
+        "realtimeP95Ms": run["realtimeApi"]["p95"] - reference["realtimeApi"]["p95"],
+    }
+
+
+def compare(root, runtime, *, reverse_of=None):
+    order = [("01-database", False), ("02-preload", True)]
+    if reverse_of is not None:
+        order = [("03-preload", True), ("04-database", False)]
+    docker = read(root / f"benchmark-{order[0][0]}-status.json")
+    assert docker["results"] == [{"label": label, "exitCode": 0} for label, _ in order]
+    assert docker["dockerBefore"] == docker["dockerAfter"]
+    (settings, first), (other_settings, second) = (
+        trial(root / label, runtime, enabled, explain_reads=reverse_of is not None and enabled)
+        for label, enabled in order
+    )
+    assert settings == other_settings
+    assert datetime.fromisoformat(first["finishedUtc"]) <= datetime.fromisoformat(second["startedUtc"])
+    by_mode = {run["mode"]: run for run in (first, second)}
+    result = {
+        "conditions": settings, "runs": [first, second], "docker": docker["dockerAfter"],
         "counterWindows": {
             "preparationCounters": "Cumulative worker counters through the post-warmup, pre-dispatch snapshot",
             "measuredCounters": "Worker counter differences from that snapshot through final reconciliation, "
@@ -99,17 +144,34 @@ def compare(root, runtime):
             "lookupsAndHits": "Chunk resolution only, excluding live claims and writes",
             "reads": "Preloader discovery and membership queries only",
         },
-        "preloadMinusDatabase": {
-            "dispatchChunkQueries": preload["measuredCounters"]["lookups"] - database["measuredCounters"]["lookups"],
-            "lastAcceptanceMs": preload["acceptanceMs"]["last"] - database["acceptanceMs"]["last"],
-            "realtimeP95Ms": preload["realtimeApi"]["p95"] - database["realtimeApi"]["p95"],
-        },
+        "preloadMinusDatabase": difference(by_mode["preload"], by_mode["database"]),
     }
+    if reverse_of is not None:
+        previous = read(reverse_of)
+        assert settings == previous["conditions"]
+        assert [run["mode"] for run in previous["runs"]] == ["database", "preload"]
+        previous_database, previous_preload = previous["runs"]
+        original_settings, original_preload = trial(root / "02-preload", runtime, True, explain_reads=True)
+        reads = original_preload.pop("preloaderReads")
+        assert settings == original_settings and original_preload == previous_preload
+        assert datetime.fromisoformat(previous_preload["finishedUtc"]) <= datetime.fromisoformat(first["startedUtc"])
+        result["forwardComparison"] = {
+            "reference": reverse_of.name,
+            "referenceSha256": hashlib.sha256(reverse_of.read_bytes()).hexdigest(),
+            "forwardPreloaderReads": reads,
+            "reverseMinusForward": {
+                "database": difference(by_mode["database"], previous_database),
+                "preload": difference(by_mode["preload"], previous_preload),
+            },
+        }
+    return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("root", "runtime", "output"):
         parser.add_argument(arg, type=Path)
+    parser.add_argument("--reverse-of", type=Path, help="Published forward evidence to compare with the reverse pair")
     args = parser.parse_args()
-    args.output.write_text(json.dumps(compare(args.root, args.runtime), indent=2, allow_nan=False) + "\n")
+    result = compare(args.root, args.runtime, reverse_of=args.reverse_of)
+    args.output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
