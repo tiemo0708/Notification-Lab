@@ -5,6 +5,7 @@ from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
+from uuid import UUID
 
 from scripts.run_shared_cpu_comparison import CAMPAIGN_PRELOAD_DISCOVERY_DELAY
 
@@ -254,13 +255,31 @@ def compare_discovery_reverse(root, runtime, forward_reference):
     }
 
 
-def verify_preload_100k(directory, runtime, reference):
+def campaign_100k_trial(directory, runtime, enabled):
     docker = read(directory.parent / f"benchmark-{directory.name}-status.json")
     assert docker["results"] == [{"label": directory.name, "exitCode": 0}]
     assert docker["dockerBefore"] == docker["dockerAfter"]
     settings, run = trial(
-        directory, runtime, True, explain_reads=True, discovery_delay_ms=10000, expected_targets=100_000,
+        directory, runtime, enabled, explain_reads=enabled,
+        discovery_delay_ms=10000 if enabled else None, expected_targets=100_000,
     )
+    return settings, run, docker["dockerAfter"]
+
+
+def campaign_goals(run):
+    last_met = run["acceptanceMs"]["last"] <= 120_000
+    p95_met = run["realtimeApi"]["p95"] <= 50
+    return {
+        "lastAcceptanceLimitMs": 120_000,
+        "realtimeP95LimitMs": 50,
+        "lastAcceptanceMet": last_met,
+        "realtimeP95Met": p95_met,
+        "bothMet": last_met and p95_met,
+    }
+
+
+def verify_preload_100k(directory, runtime, reference):
+    settings, run, docker = campaign_100k_trial(directory, runtime, True)
     expected = read(reference)["conditions"]
     assert settings.keys() == expected.keys()
     workload_flags = (
@@ -276,21 +295,70 @@ def verify_preload_100k(directory, runtime, reference):
     assert {k: v for k, v in settings.items() if k not in ("flags", "peerExperimentFlags")} == {
         k: v for k, v in expected.items() if k not in ("flags", "peerExperimentFlags")
     }
-    last_met = run["acceptanceMs"]["last"] <= 120_000
-    p95_met = run["realtimeApi"]["p95"] <= 50
     return {
         "conditions": settings,
         "reference": {"report": reference.name, "sha256": hashlib.sha256(reference.read_bytes()).hexdigest()},
         "run": run,
-        "docker": docker["dockerAfter"],
+        "docker": docker,
         "targets": {"measured": 100_000, "preloadPerWorkerCap": PRELOAD_CHUNK_LIMIT * 100},
-        "goals": {
-            "lastAcceptanceLimitMs": 120_000,
-            "realtimeP95LimitMs": 50,
-            "lastAcceptanceMet": last_met,
-            "realtimeP95Met": p95_met,
-            "bothMet": last_met and p95_met,
+        "goals": campaign_goals(run),
+    }
+
+
+def explain_cache_hits(directory, run, campaign_id_file):
+    (case,) = directory.glob("01-*")
+    (raw,) = (case / "reports").rglob("result.json")
+    report = read(raw)
+    assert report["campaignPartitionKeys"] == "same synthetic ID as the shared comparison"
+    assert report["campaignRelayInstances"] == report["publishBatchSize"] == 1
+    assert report["retryEvidence"]["events"]["repeatedEvents"] == 0
+    chunks = report["verifiedMeasuredChunkRoutes"]
+    counters = run["measuredCounters"]
+    assert counters["hits"] + counters["lookups"] == chunks
+
+    # The published campaign uses Java's name-based UUID and shares one available_at value.
+    campaign_id = UUID(campaign_id_file.read_text().strip())
+    events = []
+    for index in range(chunks):
+        key = f"notification-lab:campaign:chunk:v1:{campaign_id}:{100 * index + 1}".encode()
+        event_id = UUID(bytes=hashlib.md5(key, usedforsecurity=False).digest(), version=3)
+        events.append((event_id, index))
+    cached_ranks = [rank for rank, (_, index) in enumerate(sorted(events), 1) if index < PRELOAD_CHUNK_LIMIT]
+    samples = report["samples"]
+    expiry_seconds = 120  # CampaignTargetPreloader measures retention from the scheduled time.
+    before = max((row for row in samples if row["seconds"] < expiry_seconds), key=lambda row: row["seconds"])
+    after = min((row for row in samples if row["seconds"] >= expiry_seconds), key=lambda row: row["seconds"])
+    return {
+        "scheduledCacheExpirySeconds": expiry_seconds,
+        "eligibleChunks": PRELOAD_CHUNK_LIMIT,
+        "outsideCachedRange": chunks - PRELOAD_CHUNK_LIMIT,
+        "eligibleMisses": PRELOAD_CHUNK_LIMIT - counters["hits"],
+        "publishOrderReplay": {
+            "method": "Event-ID sort compared with completed whole-chunk equivalents around expiry; consumer order is parallel",
+            "samples": [{"seconds": sample["seconds"], "completedTargets": sample["campaignCompleted"],
+                         "cachedChunksInEquivalentPrefix": sum(rank <= sample["campaignCompleted"] // 100 for rank in cached_ranks)}
+                        for sample in (before, after)],
         },
+    }
+
+
+def compare_preload_100k(directory, runtime, reference, campaign_id_file):
+    enabled_directory = directory.parent / "01-discovery-10s"
+    expected = read(reference)
+    previous_settings, previous, previous_docker = campaign_100k_trial(enabled_directory, runtime, True)
+    assert (previous_settings, previous, previous_docker) == (expected["conditions"], expected["run"], expected["docker"])
+    settings, disabled, docker = campaign_100k_trial(directory, runtime, False)
+    assert settings == previous_settings
+    assert datetime.fromisoformat(previous["finishedUtc"]) <= datetime.fromisoformat(disabled["startedUtc"])
+    disabled["preloaderReads"] = {"total": 0, "discoveryQueries": 0, "targetLoadQueries": 0}
+    return {
+        "conditions": settings,
+        "reference": {"report": reference.name, "sha256": hashlib.sha256(reference.read_bytes()).hexdigest()},
+        "runs": [previous, disabled],
+        "withoutPreloadMinus10s": discovery_difference(disabled, previous),
+        "goals": {"preload10s": campaign_goals(previous), "withoutPreload": campaign_goals(disabled)},
+        "cacheHitsDiagnosis": explain_cache_hits(enabled_directory, previous, campaign_id_file),
+        "docker": docker,
     }
 
 
@@ -303,8 +371,14 @@ if __name__ == "__main__":
     mode.add_argument("--discovery-against", type=Path, help="Published evidence pinning the discovery comparison setup")
     mode.add_argument("--discovery-reverse-of", type=Path, help="Published discovery forward comparison to verify against")
     mode.add_argument("--preload-100k-against", type=Path, help="Published 10k report pinning the single 100k run's setup")
+    mode.add_argument("--without-preload-against", type=Path, help="Published 100k preload run for an off/on comparison")
+    parser.add_argument("--synthetic-campaign-id-file", type=Path, help="The benchmark's synthetic ID for reconstructing event order")
     args = parser.parse_args()
-    if args.preload_100k_against is not None:
+    if args.without_preload_against is not None:
+        if args.synthetic_campaign_id_file is None:
+            parser.error("--without-preload-against requires --synthetic-campaign-id-file")
+        result = compare_preload_100k(args.root, args.runtime, args.without_preload_against, args.synthetic_campaign_id_file)
+    elif args.preload_100k_against is not None:
         result = verify_preload_100k(args.root, args.runtime, args.preload_100k_against)
     elif args.discovery_reverse_of is not None:
         result = compare_discovery_reverse(args.root, args.runtime, args.discovery_reverse_of)
