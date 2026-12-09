@@ -1,0 +1,221 @@
+{
+  "dateKst": "2026-12-09",
+  "location": {
+    "region": "ap-northeast-2",
+    "instanceType": "m7i-flex.large",
+    "vcpus": 2,
+    "cpuSet": "0-1"
+  },
+  "provenance": {
+    "summary": "Aggregate results printed from the two completed EC2 runs by scripts/experiments/run_campaign_ebs.py, read via SSH and transcribed locally.",
+    "archiveSha256OnEc2": "59eac3a51e0f4bb3377fb8d5a76abd8c15abd907328d48db56df0ab602fb4994",
+    "archiveCopiedToLocal": false,
+    "localRawReplayPerformed": false,
+    "runtimeBundleSha256": "44707a3623c71370d5dde40a3a80024809c9d0c90de6373ef9e65f9d2096118d",
+    "cleanupSources": [
+      "EC2 describe-instances",
+      "EC2 describe-security-group-rules",
+      "EC2 describe-volumes"
+    ],
+    "commandTemplate": [
+      "python3",
+      "-B",
+      "-m",
+      "scripts.experiments.run_campaign_ebs",
+      "<runtime>",
+      "<output>",
+      "<synthetic-campaign-id-file>",
+      "<shared-receipts>",
+      "<dedicated-receipts>",
+      "--cpus",
+      "0-1"
+    ],
+    "localChecks": {
+      "freshPythonTestsPassed": 126,
+      "gradleTask": "./gradlew --offline --console=plain test",
+      "gradleState": "UP-TO-DATE"
+    }
+  },
+  "conditions": {
+    "targetsPerRun": 100000,
+    "profile": "campaign-flexible",
+    "partitionRouting": "ordinal-round-robin",
+    "requestPartitions": 4,
+    "consumerProcesses": 2,
+    "campaignConsumers": 4,
+    "campaignConsumersPerProcess": 2,
+    "campaignHttpLimit": 4,
+    "campaignHttpLimitPerProcess": 2,
+    "databaseWriteLimitPerProcess": 1,
+    "campaignPermitsPerSecond": 1000,
+    "mockMemoryMiB": 384,
+    "detailedMysqlTracing": false,
+    "preparationLeadSeconds": 240,
+    "warmupCampaignTargets": 2400,
+    "preflightRealtimeRequests": 50,
+    "environment": {
+      "javaMajor": 21,
+      "mysql": "8.4.8",
+      "redis": "7.4.11",
+      "kafka": "4.0.2"
+    },
+    "ebs": {
+      "type": "gp3",
+      "sharedGiB": 20,
+      "dedicatedGiB": 10,
+      "iopsPerVolume": 3000,
+      "throughputMiBsPerVolume": 125,
+      "h2Filesystem": "ext4",
+      "h2DockerMount": "bind",
+      "dedicatedEncrypted": true,
+      "rootEncrypted": false
+    }
+  },
+  "order": [
+    "shared",
+    "separate"
+  ],
+  "thresholds": {
+    "lastAcceptanceSeconds": 120,
+    "realtimeP95Ms": 50
+  },
+  "runs": [
+    {
+      "mode": "shared",
+      "scheduledAtUtc": "2026-12-08T18:40:24Z",
+      "acceptanceMs": {
+        "first": 139.717233,
+        "p95": 397887.35114,
+        "last": 418096.199368
+      },
+      "acceptedPerSecond": 239.1794045,
+      "realtimeApi": {
+        "samples": 1937,
+        "p50Ms": 12.329634,
+        "p95Ms": 27.039722,
+        "p99Ms": 41.246367,
+        "maxMs": 139.432965
+      },
+      "thresholds": {
+        "lastAcceptancePassed": false,
+        "realtimeP95Passed": true,
+        "bothPassed": false
+      },
+      "reconciliation": {
+        "campaignAccepted": 100000,
+        "missingCampaign": 0,
+        "duplicateAcceptances": 0,
+        "extraAttempts": 0,
+        "idempotencyReplays": 0,
+        "kafkaPartitionsChecked": 19,
+        "kafkaLag": 0,
+        "dlq": 0,
+        "remoteReconciliationPassed": true,
+        "matchedReceipts": 104387
+      },
+      "diskWindow": {
+        "samples": 420,
+        "seconds": 419.176878088,
+        "leadMs": 828.672,
+        "tailMs": 252.009,
+        "disks": {
+          "root": {
+            "roles": [
+              "MySQL",
+              "Kafka",
+              "H2",
+              "OS"
+            ],
+            "writes": 920137,
+            "writeIops": 2195.1043774,
+            "writeAwaitMs": 0.990279708,
+            "busyPercent": 76.933,
+            "averageQueueDepth": 2.269698
+          }
+        }
+      }
+    },
+    {
+      "mode": "separate",
+      "scheduledAtUtc": "2026-12-08T18:52:02Z",
+      "acceptanceMs": {
+        "first": 136.740064,
+        "p95": 393099.213005,
+        "last": 414441.297028
+      },
+      "acceptedPerSecond": 241.2886957,
+      "realtimeApi": {
+        "samples": 1923,
+        "p50Ms": 11.984329,
+        "p95Ms": 26.912758,
+        "p99Ms": 44.129236,
+        "maxMs": 106.251443
+      },
+      "thresholds": {
+        "lastAcceptancePassed": false,
+        "realtimeP95Passed": true,
+        "bothPassed": false
+      },
+      "reconciliation": {
+        "campaignAccepted": 100000,
+        "missingCampaign": 0,
+        "duplicateAcceptances": 0,
+        "extraAttempts": 0,
+        "idempotencyReplays": 0,
+        "kafkaPartitionsChecked": 19,
+        "kafkaLag": 0,
+        "dlq": 0,
+        "remoteReconciliationPassed": true,
+        "matchedReceipts": 104373
+      },
+      "diskWindow": {
+        "samples": 416,
+        "seconds": 415.201877516,
+        "leadMs": 113.643825,
+        "tailMs": 646.950582,
+        "disks": {
+          "root": {
+            "roles": [
+              "MySQL",
+              "Kafka",
+              "OS"
+            ],
+            "writes": 615800,
+            "writeIops": 1483.1339484,
+            "writeAwaitMs": 0.993603443,
+            "busyPercent": 65.2577,
+            "averageQueueDepth": 1.473647
+          },
+          "dedicated": {
+            "roles": [
+              "H2"
+            ],
+            "writes": 349987,
+            "writeIops": 842.932123,
+            "writeAwaitMs": 0.961307134,
+            "busyPercent": 80.0676,
+            "averageQueueDepth": 0.900875
+          }
+        }
+      }
+    }
+  ],
+  "teardown": {
+    "approvedRunningMinutes": 120,
+    "approvedCostUsd": 1,
+    "startEventUtc": "2026-12-08T18:31:33Z",
+    "scheduledGuestStopUtc": "2026-12-08T20:26:32Z",
+    "lastOneMinuteStatusCheckUtc": "2026-12-08T21:24:00Z",
+    "elapsedFromStartToLastStatusCheckSeconds": 10347,
+    "approvedRuntimeExceeded": true,
+    "exactStopTimeVerified": false,
+    "actualAwsBillVerified": false,
+    "finalInstanceState": "stopped",
+    "finalStateReason": "Client.InstanceInitiatedShutdown",
+    "temporarySshRuleCountRemoved": 2,
+    "originalIngressRuleCountVerified": 2,
+    "temporaryScratchVolumeDeleted": true,
+    "remainingInstanceVolumeCount": 1,
+    "hostTemporaryRootDirectoryRemoved": false
+  }
+}

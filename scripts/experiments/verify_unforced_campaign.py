@@ -74,7 +74,7 @@ def reconcile(evidence, measured, warm, realtime, *, request_partitions=6):
     return campaign, live
 
 
-def summarize(case, runtime):
+def summarize(case, runtime, *, expected_cpu_count=4):
     if not __debug__:
         raise RuntimeError("Evidence verification requires Python assertions")
     raw, = case.rglob("result.json")
@@ -101,7 +101,8 @@ def summarize(case, runtime):
     assert f"-Dcampaign.delivery.targets={expected}" in launch["flags"]
     assert report["verifiedWarmChunkRoutes"] == 24 and report["verifiedMeasuredChunkRoutes"] == expected // 100
     cpu = report["sharedCpuConfiguration"]
-    assert len(cpu["threadSiblings"]) == 4 and cpu["mysql"]["cpuMax"] == "200000 100000"
+    assert expected_cpu_count in (2, 4) and len(cpu["threadSiblings"]) == expected_cpu_count
+    assert cpu["mysql"]["cpuMax"] == "200000 100000"
     assert all(cpu[role]["effectiveCpuList"] == cpu["processAffinity"] for role in ("app", "mysql", "kafka", "redis"))
     measured, warm, realtime = report["verifiedTargetMappings"], report["warmVerifiedMappings"], report["verifiedRealtimeMappings"]
     assert measured == report["targets"] == expected and warm == 2400 and realtime == report["mixedProbes"] + 50

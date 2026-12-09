@@ -184,7 +184,7 @@ def backing_mount(mountinfo, filename):
     return max(candidates, key=lambda candidate: candidate[0])[1]
 
 
-def storage_evidence(container, filename, destination, *, expected_volume=None):
+def storage_evidence(container, filename, destination, *, expected_volume=None, expected_directory=None):
     wait_ready(container, "test", "-s", filename)
     mount = backing_mount(output("exec", container, "cat", "/proc/self/mountinfo"), filename)
     mounts = json.loads(output("inspect", "--format", "{{json .Mounts}}", container))
@@ -196,20 +196,24 @@ def storage_evidence(container, filename, destination, *, expected_volume=None):
             raise RuntimeError(f"Expected the container writable layer for {filename}")
         return dict(file=filename, dockerMount="writable-layer", **mount)
     entry = next((m for m in covering if m["Destination"] == destination), {})
+    if expected_directory is not None:
+        if entry.get("Type") != "bind" or entry.get("Source") != str(expected_directory) or not entry.get("RW"):
+            raise RuntimeError(f"Expected a writable bind mount at {destination}")
+        return dict(file=filename, dockerMount="bind", **mount)
     if (entry.get("Type") != "volume" or entry.get("Driver") != "local" or not entry.get("RW")
             or (expected_volume is not None and entry.get("Name") != expected_volume)):
         raise RuntimeError(f"Expected a writable local volume at {destination}")
     return dict(file=filename, dockerMount="volume", volumeDriver=entry["Driver"], **mount)
 
 
-def scheduled_receipt_storage(names, layout, receipt_volume):
+def scheduled_receipt_storage(names, layout, receipt_volume, receipt_directory=None):
     # The isolated Mock chooses a new H2 basename each run. Read its actual file before the coordinator starts.
     mock = names["mock"]
     wait_ready(mock, "test", "-s", "/lab/shared/mock-ready")
     filename = output("exec", mock, "sh", "-ec",
                       'set -- /lab/.mock-data/*.mv.db; test "$#" -eq 1; test -s "$1"; echo "$1"')
-    h2 = storage_evidence(mock, filename, "/lab/.mock-data" if layout == "volume" else "/",
-                          expected_volume=receipt_volume)
+    h2 = storage_evidence(mock, filename, "/lab/.mock-data" if layout in ("volume", "bind") else "/",
+                          expected_volume=receipt_volume, expected_directory=receipt_directory)
     mysql = storage_evidence(names["mysql"], "/var/lib/mysql/ibdata1", "/var/lib/mysql")
     return dict(layout=layout, engineDriver=output("info", "--format", "{{.Driver}}"), h2=h2, mysql=mysql)
 
@@ -252,7 +256,7 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
              reproduce_realtime_timeout=None, segment_timing=False, file_io=False, receipt_sync_batch_size=None,
              receipt_group_timing=False, slow_receipts=False, receipt_storage=None, commit_file_overlap=False,
              commit_session_waits=False, campaign_write_limit=None, schedule_lead_seconds=None,
-             extended_timeouts=False, campaign_http_limit=None):
+             extended_timeouts=False, campaign_http_limit=None, receipt_directory=None, checkpoint_minutes=15):
     measure_mock_memory = mock_memory_profile or mock_memory_boundaries_only
     if measure_mock_memory and (not isolated_roles or (mock_memory_profile and mock_memory_boundaries_only)):
         raise ValueError("Select one Mock memory mode with isolated roles")
@@ -278,11 +282,12 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
     if commit_file_overlap:
         flags.append("-Dcampaign.delivery.commitFileOverlap=true")
     use_long_timeouts = commit_file_overlap or extended_timeouts
+    junit_minutes = checkpoint_minutes + 10 if checkpoint_minutes > 15 else 20
     if use_long_timeouts:
         # Preparation, delivery and final reconciliation all count against the JUnit wall clock.
-        flags[flags.index(JUNIT_LIMIT + "10m")] = JUNIT_LIMIT + "20m"
+        flags[flags.index(JUNIT_LIMIT + "10m")] = f"{JUNIT_LIMIT}{junit_minutes}m"
     if extended_timeouts:
-        flags.append(MOCK_CHECKPOINT_LIMIT)
+        flags.append(f"-Dcampaign.delivery.mockCheckpointMinutes={checkpoint_minutes}")
     if reproduce_realtime_timeout:
         flags.append(f"-Dcampaign.delivery.reproduceRealtimeTimeout={reproduce_realtime_timeout}")
     if precheck_100k:
@@ -407,6 +412,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
                     options = [f"--memory={isolated_mock_memory_mib}m", "-e", "CAMPAIGN_EXPERIMENT_FIXED_ID", *db_cgroups]
                     if receipt_volume:
                         options.extend(["--mount", f"type=volume,source={receipt_volume},target=/lab/.mock-data,volume-nocopy"])
+                    if receipt_directory is not None:
+                        options.extend(["--mount", f"type=bind,source={receipt_directory},target=/lab/.mock-data"])
                     if isolated_mock_memory_mib == 768:
                         options.append("--memory-swap=1152m")  # Same 384 MiB swap allowance as the 384 MiB control.
                     command = ["java", "-Xms64m", "-Xmx128m", "-XX:ActiveProcessorCount=4", *forwarded, *shared,
@@ -433,6 +440,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
                     write_json(case / "mock-memory-limits.json", {"memory.max": memory_max, "memory.swap.max": swap_max})
             if receipt_storage:
                 write_json(case / "storage.json", scheduled_receipt_storage(names, receipt_storage, receipt_volume))
+            if receipt_directory is not None:
+                write_json(case / "storage.json", scheduled_receipt_storage(names, "bind", None, receipt_directory))
         if mock_memory_boundaries_only:
             # The Mock reads both boundaries. The coordinator owns the optional sampling thread.
             flags.remove(MEMORY_PROFILE_FLAG)
@@ -442,7 +451,7 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         docker("cp", str(runtime), app + ":/runtime")
         launch = dict(startedUtc=started, cpuSet=mask, campaignRate=campaign_rate, flags=flags,
                       images=images, network="internal bridge, no published ports")
-        attach_timeout = 1320 if use_long_timeouts else 780
+        attach_timeout = (junit_minutes + 2) * 60 if use_long_timeouts else 780
         if extended_timeouts:
             launch.update(mysqlOptions=mysql_options, testAttachTimeoutSeconds=attach_timeout)
         if measure_mock_memory:
@@ -524,9 +533,11 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         if delayed_response or observe_unforced:
             if delayed_response:
                 from experiments.verify_campaign_response_retry import summarize
+                proof = summarize(case, runtime)
             else:
                 from experiments.verify_unforced_campaign import summarize
-            write_json(root / "summary.json", summarize(case, runtime))
+                proof = summarize(case, runtime, expected_cpu_count=len(cpu_ids(mask)))
+            write_json(root / "summary.json", proof)
             print("END", case.name, "event reconciliation passed", flush=True)
             if slow_receipts and not (case / "slow-receipts.json").is_file():
                 raise RuntimeError("Reconciliation saved; the slow receipt evidence is missing")
@@ -549,6 +560,7 @@ def main():
     parser.add_argument("synthetic_campaign_id_file", type=Path)
     parser.add_argument("--two-cpus", default="0-1")
     parser.add_argument("--four-cpus", default="0-3")
+    parser.add_argument("--campaign-cpus", help="Explicit CPU list for one unforced campaign run (two or four CPUs)")
     parser.add_argument("--compare", choices=["shared-cpus", "campaign-rate", "campaign-processes", "warm-http", "warm-routing", "warm-partitions", "response-retry", "unforced-retry"], default="shared-cpus",
                         help="compare CPUs, permits, consumers, routing or partitions, time warm HTTP, or reconcile deliveries with or without a delayed response")
     parser.add_argument("--request-partitions", type=int, choices=(4, 6),
@@ -579,8 +591,11 @@ def main():
                         help="Record group collection, durable writes and the two workers' JDBC commits")
     parser.add_argument("--slow-receipts", action="store_true",
                         help="Keep the ten slowest campaign requests at the Mock and their receipt-group waits")
-    parser.add_argument("--receipt-storage", choices=("layer", "volume"),
-                        help="Select and verify the isolated Mock's H2 storage before the scheduled run")
+    storage = parser.add_mutually_exclusive_group()
+    storage.add_argument("--receipt-storage", choices=("layer", "volume"),
+                         help="Select and verify the isolated Mock's H2 storage before the scheduled run")
+    storage.add_argument("--receipt-directory", type=Path,
+                         help="Bind the isolated Mock's H2 storage to an existing empty directory")
     parser.add_argument("--segment-timing", action="store_true",
                         help="Capture Mock receipt writes and actual worker commits for each 10,000 acceptances")
     parser.add_argument("--commit-file-overlap", action="store_true",
@@ -595,6 +610,8 @@ def main():
                         help="Allow this many seconds for preloading, warmup and baseline before scheduled delivery")
     parser.add_argument("--extended-timeouts", action="store_true",
                         help="Use the same JUnit, Docker and Mock timeouts with detailed tracing on or off")
+    parser.add_argument("--mock-checkpoint-minutes", type=int, choices=(15, 30), default=15,
+                        help="Mock checkpoint wait with --extended-timeouts (default: 15)")
     parser.add_argument("--file-io", action="store_true",
                         help="Observe Linux I/O pressure, H2 file forces and MySQL file sync waits")
     parser.add_argument("--reproduce-realtime-timeout", choices=("baseline", "mixed"),
@@ -602,6 +619,16 @@ def main():
     args = parser.parse_args()
     if args.receipt_storage and not args.isolated_roles:
         parser.error("--receipt-storage requires the isolated Mock")
+    if args.receipt_directory is not None:
+        args.receipt_directory = args.receipt_directory.resolve()
+        if (not args.isolated_roles or not args.receipt_directory.is_dir()
+                or any(args.receipt_directory.iterdir()) or "," in str(args.receipt_directory)):
+            parser.error("--receipt-directory requires the isolated Mock and an empty directory without commas")
+    if args.campaign_cpus is not None and (args.compare != "unforced-retry"
+                                           or len(cpu_ids(args.campaign_cpus)) not in (2, 4)):
+        parser.error("--campaign-cpus requires an unforced run and a list of two or four CPUs")
+    if args.mock_checkpoint_minutes != 15 and not args.extended_timeouts:
+        parser.error("--mock-checkpoint-minutes requires --extended-timeouts")
     if args.slow_receipts and not args.receipt_group_timing:
         parser.error("--slow-receipts requires --receipt-group-timing")
     if args.receipt_group_timing and args.receipt_sync_batch_size is None:
@@ -726,7 +753,7 @@ def main():
     write_json(args.output / "environment.json", dict(images=IMAGES, imageIds=images,
                docker=json.loads(output("info", "--format", '{"vcpus":{{.NCPU}},"memoryBytes":{{.MemTotal}},"cgroup":"{{.CgroupVersion}}","architecture":"{{.Architecture}}"}'))))
     if args.compare in ("response-retry", "unforced-retry"):
-        run_case(args.output, runtime, campaign_id, 1, args.four_cpus, images, campaign_rate=1000,
+        run_case(args.output, runtime, campaign_id, 1, args.campaign_cpus or args.four_cpus, images, campaign_rate=1000,
                  consumers_per_process=2, warm_http=True, routing="ordinal-round-robin",
                  request_partitions=args.request_partitions or 6,
                  delayed_response=args.compare == "response-retry", observe_unforced=args.compare == "unforced-retry",
@@ -740,7 +767,8 @@ def main():
                  receipt_storage=args.receipt_storage, commit_file_overlap=args.commit_file_overlap,
                  commit_session_waits=args.commit_session_waits, campaign_write_limit=args.campaign_write_limit,
                  schedule_lead_seconds=args.schedule_lead_seconds, extended_timeouts=args.extended_timeouts,
-                 campaign_http_limit=args.campaign_http_limit)
+                 campaign_http_limit=args.campaign_http_limit, receipt_directory=args.receipt_directory,
+                 checkpoint_minutes=args.mock_checkpoint_minutes)
         return
     if args.compare == "warm-partitions":
         failures = []
