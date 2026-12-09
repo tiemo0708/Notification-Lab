@@ -15,17 +15,18 @@ from .verify_unforced_campaign import summarize
 
 PRELOAD_FLAG = "-Dapp.worker.campaign-preload-enabled=true"
 METRICS = {"lookups", "hits", "reads", "loadedChunks", "failures"}
+PRELOAD_CHUNK_LIMIT = 200  # CampaignTargetPreloader caps each worker's copy at 20,000 targets.
 DISCOVERY_FORWARD = (("01-discovery-2s", 2000), ("02-discovery-10s", 10000))
 DISCOVERY_REVERSE = (("03-discovery-10s", 10000), ("04-discovery-2s", 2000))
 
 
 def preload_reads(report, warm, active):
     workers = {}
-    chunks = report["verifiedMeasuredChunkRoutes"]
+    chunks = min(report["verifiedMeasuredChunkRoutes"], PRELOAD_CHUNK_LIMIT)
     for role, before in warm.items():
         since_snapshot = active[role]
         assert before["loadedChunks"] in (0, chunks) and before["loadedChunks"] + since_snapshot["loadedChunks"] == chunks
-        # Only the measured campaign is scheduled. Each worker loaded all its chunks once.
+        # Only the measured campaign is scheduled. Each worker loaded its capped copy once.
         loads_before = int(before["loadedChunks"] == chunks)
         discovery_before = before["reads"] - loads_before
         discovery_after = since_snapshot["reads"] - (1 - loads_before)
@@ -49,13 +50,13 @@ def preload_reads(report, warm, active):
     }
 
 
-def trial(directory, runtime, enabled, *, explain_reads=False, discovery_delay_ms=None):
+def trial(directory, runtime, enabled, *, explain_reads=False, discovery_delay_ms=None, expected_targets=10_000):
     (case,) = directory.glob("01-*")
     (raw,) = (case / "reports").rglob("result.json")
     report, launch, storage = (read(path) for path in (raw, case / "launch.json", case / "storage.json"))
     proof = summarize(case, runtime)
     assert proof == read(directory / "summary.json")
-    assert proof["measured"] == 10_000 and proof["campaignRequestPartitions"] == proof["consumers"] == 4
+    assert proof["measured"] == expected_targets and proof["campaignRequestPartitions"] == proof["consumers"] == 4
     assert proof["cpuSet"] == "0-3" and proof["lag"] == 0 and len(proof["partitionOffsets"]) == 19
     assert storage["layout"] == storage["h2"]["dockerMount"] == storage["mysql"]["dockerMount"] == "volume"
     assert storage["h2"]["device"] == storage["mysql"]["device"]
@@ -79,12 +80,13 @@ def trial(directory, runtime, enabled, *, explain_reads=False, discovery_delay_m
     start = {metric: sum(worker[metric] for worker in warm.values()) for metric in sorted(METRICS)}
     measured = {metric: sum(worker[metric] for worker in active.values()) for metric in sorted(METRICS)}
     assert start["failures"] == measured["failures"] == 0
+    chunks = report["verifiedMeasuredChunkRoutes"]
     if enabled:
-        assert start["loadedChunks"] + measured["loadedChunks"] >= proof["measured"] // 100 and measured["hits"] > 0
+        assert start["loadedChunks"] + measured["loadedChunks"] >= min(chunks, PRELOAD_CHUNK_LIMIT) and measured["hits"] > 0
     else:
-        assert measured["lookups"] >= proof["measured"] // 100
+        assert measured["lookups"] >= chunks
         assert all(start[k] == measured[k] == 0 for k in METRICS - {"lookups"})
-    assert measured["lookups"] + measured["hits"] >= proof["measured"] // 100
+    assert measured["lookups"] + measured["hits"] >= chunks
 
     deliveries, mock = proof["deliveries"], proof["mockStats"]
     conditions = {
@@ -252,6 +254,46 @@ def compare_discovery_reverse(root, runtime, forward_reference):
     }
 
 
+def verify_preload_100k(directory, runtime, reference):
+    docker = read(directory.parent / f"benchmark-{directory.name}-status.json")
+    assert docker["results"] == [{"label": directory.name, "exitCode": 0}]
+    assert docker["dockerBefore"] == docker["dockerAfter"]
+    settings, run = trial(
+        directory, runtime, True, explain_reads=True, discovery_delay_ms=10000, expected_targets=100_000,
+    )
+    expected = read(reference)["conditions"]
+    assert settings.keys() == expected.keys()
+    workload_flags = (
+        "-Dcampaign.delivery.load=true", "-Dcampaign.delivery.targets=100000", "-Dcampaign.delivery.precheck100k=true",
+    )
+    reference_workload = ("-Dcampaign.delivery.load=false", "-Dcampaign.delivery.targets=10000")
+    for key in ("flags", "peerExperimentFlags"):
+        assert all(settings[key].count(flag) == 1 for flag in workload_flags)
+        assert all(expected[key].count(flag) == 1 for flag in reference_workload)
+        assert [flag for flag in settings[key] if flag not in workload_flags] == [
+            flag for flag in expected[key] if flag not in reference_workload
+        ]
+    assert {k: v for k, v in settings.items() if k not in ("flags", "peerExperimentFlags")} == {
+        k: v for k, v in expected.items() if k not in ("flags", "peerExperimentFlags")
+    }
+    last_met = run["acceptanceMs"]["last"] <= 120_000
+    p95_met = run["realtimeApi"]["p95"] <= 50
+    return {
+        "conditions": settings,
+        "reference": {"report": reference.name, "sha256": hashlib.sha256(reference.read_bytes()).hexdigest()},
+        "run": run,
+        "docker": docker["dockerAfter"],
+        "targets": {"measured": 100_000, "preloadPerWorkerCap": PRELOAD_CHUNK_LIMIT * 100},
+        "goals": {
+            "lastAcceptanceLimitMs": 120_000,
+            "realtimeP95LimitMs": 50,
+            "lastAcceptanceMet": last_met,
+            "realtimeP95Met": p95_met,
+            "bothMet": last_met and p95_met,
+        },
+    }
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("root", "runtime", "output"):
@@ -260,8 +302,11 @@ if __name__ == "__main__":
     mode.add_argument("--reverse-of", type=Path, help="Published forward evidence to compare with the reverse pair")
     mode.add_argument("--discovery-against", type=Path, help="Published evidence pinning the discovery comparison setup")
     mode.add_argument("--discovery-reverse-of", type=Path, help="Published discovery forward comparison to verify against")
+    mode.add_argument("--preload-100k-against", type=Path, help="Published 10k report pinning the single 100k run's setup")
     args = parser.parse_args()
-    if args.discovery_reverse_of is not None:
+    if args.preload_100k_against is not None:
+        result = verify_preload_100k(args.root, args.runtime, args.preload_100k_against)
+    elif args.discovery_reverse_of is not None:
         result = compare_discovery_reverse(args.root, args.runtime, args.discovery_reverse_of)
     elif args.discovery_against is not None:
         result = compare_discovery(args.root, args.runtime, args.discovery_against)
