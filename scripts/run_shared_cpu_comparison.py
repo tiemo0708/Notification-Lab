@@ -256,7 +256,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
              reproduce_realtime_timeout=None, segment_timing=False, file_io=False, receipt_sync_batch_size=None,
              receipt_group_timing=False, slow_receipts=False, receipt_storage=None, commit_file_overlap=False,
              commit_session_waits=False, campaign_write_limit=None, schedule_lead_seconds=None,
-             extended_timeouts=False, campaign_http_limit=None, receipt_directory=None, checkpoint_minutes=15):
+             extended_timeouts=False, campaign_http_limit=None, receipt_directory=None, checkpoint_minutes=15,
+             campaign_preload=False):
     measure_mock_memory = mock_memory_profile or mock_memory_boundaries_only
     if measure_mock_memory and (not isolated_roles or (mock_memory_profile and mock_memory_boundaries_only)):
         raise ValueError("Select one Mock memory mode with isolated roles")
@@ -279,6 +280,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         flags.append(f"-Dcampaign.delivery.workerWriteLimit={campaign_write_limit}")
     if campaign_http_limit is not None:
         flags.append(CAMPAIGN_HTTP_LIMIT + str(campaign_http_limit))
+    if campaign_preload:
+        flags.append("-Dapp.worker.campaign-preload-enabled=true")
     if commit_file_overlap:
         flags.append("-Dcampaign.delivery.commitFileOverlap=true")
     use_long_timeouts = commit_file_overlap or extended_timeouts
@@ -608,6 +611,8 @@ def main():
                         help="Limit simultaneous provider HTTP calls in each isolated campaign worker JVM")
     parser.add_argument("--schedule-lead-seconds", type=int,
                         help="Allow this many seconds for preloading, warmup and baseline before scheduled delivery")
+    parser.add_argument("--campaign-preload", action="store_true",
+                        help="Load prepared scheduled campaign membership before dispatch")
     parser.add_argument("--extended-timeouts", action="store_true",
                         help="Use the same JUnit, Docker and Mock timeouts with detailed tracing on or off")
     parser.add_argument("--mock-checkpoint-minutes", type=int, choices=(15, 30), default=15,
@@ -627,6 +632,8 @@ def main():
     if args.campaign_cpus is not None and (args.compare != "unforced-retry"
                                            or len(cpu_ids(args.campaign_cpus)) not in (2, 4)):
         parser.error("--campaign-cpus requires an unforced run and a list of two or four CPUs")
+    if args.campaign_preload and not (args.isolated_roles and args.compare == "unforced-retry"):
+        parser.error("--campaign-preload requires the isolated unforced campaign workers")
     if args.mock_checkpoint_minutes != 15 and not args.extended_timeouts:
         parser.error("--mock-checkpoint-minutes requires --extended-timeouts")
     if args.slow_receipts and not args.receipt_group_timing:
@@ -705,6 +712,8 @@ def main():
                 or b"setCampaignHttpCalls" not in listener_class.read_bytes()
                 or not (pilot / "CampaignDeliveryPilotTest$CampaignHttpConfiguration.class").is_file()):
             parser.error("Compile the campaign HTTP concurrency worker and pilot with their helpers")
+    if args.campaign_preload and not (runtime / "classes/dev/jinhyeon/notificationlab/worker/CampaignTargetPreloader.class").is_file():
+        parser.error("Compile CampaignTargetPreloader before enabling the experiment")
     if args.extended_timeouts:
         mock = runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/IsolatedCampaignMock.class"
         if not mock.is_file() or b"campaign.delivery.mockCheckpointMinutes" not in mock.read_bytes():
@@ -768,7 +777,7 @@ def main():
                  commit_session_waits=args.commit_session_waits, campaign_write_limit=args.campaign_write_limit,
                  schedule_lead_seconds=args.schedule_lead_seconds, extended_timeouts=args.extended_timeouts,
                  campaign_http_limit=args.campaign_http_limit, receipt_directory=args.receipt_directory,
-                 checkpoint_minutes=args.mock_checkpoint_minutes)
+                 checkpoint_minutes=args.mock_checkpoint_minutes, campaign_preload=args.campaign_preload)
         return
     if args.compare == "warm-partitions":
         failures = []

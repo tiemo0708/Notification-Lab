@@ -7,6 +7,7 @@ import dev.jinhyeon.notificationlab.campaign.CampaignChunk;
 import dev.jinhyeon.notificationlab.notification.NotificationService;
 import dev.jinhyeon.notificationlab.notification.NotificationStatus;
 import dev.jinhyeon.notificationlab.provider.ProviderCircuitBreaker;
+import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.util.List;
@@ -39,15 +40,22 @@ public class NotificationWorker {
     private final Timer completionTime;
     private final long chunkBudgetNanos;
     private final CampaignPermitPrecheck permitPrecheck;
+    private final CampaignTargetPreloader targetPreloader;
+    private final Counter campaignDbLookups;
+    private final Counter campaignPreloadHits;
     private final CampaignCompletionBatch.Factory completionBatches;
 
     public NotificationWorker(WorkerStore store, NotificationService service,
                               ObjectMapper mapper, MeterRegistry registry, WorkerAdmission admission,
                               WorkerQuota quota, ProviderCircuitBreaker circuit,
                               Optional<CampaignPermitPrecheck> permitPrecheck,
+                              Optional<CampaignTargetPreloader> targetPreloader,
                               Optional<CampaignCompletionBatch.Factory> completionBatches,
                               @Value("${spring.kafka.consumer.properties.max.poll.interval.ms:60000}") long pollIntervalMs) {
         this.permitPrecheck = permitPrecheck.orElse(null);
+        this.targetPreloader = targetPreloader.orElse(null);
+        this.campaignDbLookups = registry.counter("notification.worker.campaign.chunk.db.lookups");
+        this.campaignPreloadHits = registry.counter("notification.worker.campaign.chunk.preload.hits");
         this.completionBatches = completionBatches.orElse(null);
         this.circuit = circuit;
         this.admission = admission;
@@ -108,13 +116,7 @@ public class NotificationWorker {
     private void processChunk(UUID eventId, CampaignChunk chunk) {
         if (!eventId.equals(chunk.eventId())) throw new IllegalArgumentException("Invalid campaign chunk identity");
         long start = System.nanoTime();
-        List<WorkerStore.ChunkTarget> targets;
-        try {
-            targets = store.campaignTargets(chunk);
-        } catch (DataAccessException | CannotCreateTransactionException failure) {
-            if (WorkerDatabaseUnavailable.isConnectionFailure(failure)) throw new WorkerDatabaseUnavailable();
-            throw failure;
-        }
+        List<WorkerStore.ChunkTarget> targets = campaignTargets(chunk);
         IntPredicate needsPermit = permitPrecheck != null && quota.enabled()
                 ? permitPrecheck.forChunk(eventId, targets, initialClaimTime) : index -> false;
         var batch = completionBatches == null ? null : completionBatches.open();
@@ -133,6 +135,21 @@ public class NotificationWorker {
         } finally {
             // Even a retryable pause must surface a failed result commit before offset handling.
             if (batch != null) batch.close();
+        }
+    }
+
+    private List<WorkerStore.ChunkTarget> campaignTargets(CampaignChunk chunk) {
+        var candidates = targetPreloader == null ? null : targetPreloader.take(chunk);
+        if (candidates != null) {
+            campaignPreloadHits.increment();
+            return candidates;
+        }
+        try {
+            campaignDbLookups.increment();
+            return store.campaignTargets(chunk);
+        } catch (DataAccessException | CannotCreateTransactionException failure) {
+            if (WorkerDatabaseUnavailable.isConnectionFailure(failure)) throw new WorkerDatabaseUnavailable();
+            throw failure;
         }
     }
 

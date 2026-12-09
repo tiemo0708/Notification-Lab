@@ -3080,6 +3080,45 @@ CPU 대기는 두 회차의 표본 구간 길이로 가중했다. Worker 단계�
 
 캠페인 40,000건의 고유 수락과 DB 완료를 대조했다. 예열·실시간을 포함한 MySQL 발송 기록과 H2 영수증 50,414쌍, Outbox와 Kafka 이벤트 1,311건이 일치했다. 유실·중복 수락과 최종 Kafka 지연·DLQ는 0건이었다. 마지막 2 CPU 회차에서 캠페인 HTTP 타임아웃 후 추가 호출 1회가 기존 영수증을 반환했다. 멱등 재응답은 1회, Kafka 반복 이벤트는 0건이었다. 각 회차의 Kafka 19개 파티션을 대조했다. 부하 JUnit 4개와 정합성 검사 4회, Python 테스트 126개를 새로 완료했다. Gradle 기본 테스트는 UP-TO-DATE였고 실험 자원은 정리됐다. [측정 자료](experiments/s9-local-campaign-shared-cpu-10k-2026-12-09.json)
 
+## 예약 캠페인의 대상 사전 로딩 비교
+
+듀오링고의 공개 사례는 대상 목록을 미리 준비하고 발송 워커가 시작 신호 전에 데이터를 읽는 방식이었다. Notification-Lab에서는 Spring Batch가 이미 저장하는 청크 소속과 대상·발송 작업 ID를 사전 로딩한다. 수신 내용과 토큰, 발송 상태는 캐시에 보관하지 않는다. [듀오링고 엔지니어 공개 발표](https://www.infoq.com/presentations/duolingo-high-scale-notification/)
+
+`app.worker.campaign-preload-enabled=true`인 캠페인 워커는 2초마다 3분 이내에 시작할 준비 완료 캠페인을 찾는다. 워커당 캠페인 2개, 캠페인당 앞 2만 대상까지 보관한다. 캐시에서 찾으면 이 워커 JVM은 해당 청크를 한 번 사용한다. 새로 온 워커, 캐시 만료, 준비 지연과 캐시 범위 밖 청크는 기존 DB 조회를 사용한다. 처리 가능 상태와 세대 및 소유권을 기존 선점 트랜잭션에서 확인하고 기존 성공 기록·재시도·Kafka 커밋 흐름으로 완료한다.
+
+### 검증 조건
+
+로컬 Docker Desktop의 같은 ARM64 Linux VM에서 4 CPU, Kafka 캠페인 4파티션·4컨슈머, HTTP 동시 요청 합계 4, 워커 JVM당 DB 쓰기 상한 1, 캠페인 허가 1,000건/초, Mock 384MiB와 MySQL·H2 공통 VM 디스크로 고정했다. 같은 합성 대상 1만 건을 예약 전 준비하고, 동일 런타임과 컨테이너 이미지에서 사전 로딩 옵션만 바꿨다. H2 영수증을 기록한 고유 Mock 수락 시각과 발송 중 실시간 API p95를 비교했다. 예약 전 준비와 발송 중의 청크 조회 횟수는 워커 지표의 전후 차이로 집계했다.
+
+비교에는 이전 CPU 실험 런타임을 사용했다. 직전 HTTP 동시성 실험에 사용한 Worker·부하 테스트 소스를 다시 컴파일해 기존 아카이브의 8개 클래스와 바이트 단위로 일치함을 확인한 뒤, 사전 로딩 코드·마이그레이션·실험 계측을 두 회차 모두에 적용했다. 계측에는 [워커 지표 추가 패치](experiments/s9-scheduled-campaign-target-preload-observation.patch)를 사용했다.
+
+두 회차는 같은 인자로 실행했고 사전 로딩 회차만 `--campaign-preload`를 추가했다.
+
+```sh
+python3 -B scripts/run_shared_cpu_comparison.py "$runtime" "$output" "$synthetic_id_file" \
+  --compare unforced-retry --request-partitions 4 --guarded-result-update false \
+  --http-cpu-window --isolated-roles --isolated-mock-memory-mib 384 --mock-memory-boundaries-only \
+  --campaign-precheck-batch true --campaign-write-limit 1 --campaign-http-limit 2 \
+  --schedule-lead-seconds 130 --extended-timeouts --receipt-storage volume --campaign-cpus 0-3
+```
+
+### 조회 수와 수락 시각
+
+| 대상 경로 | 발송 중 DB 조회 | 캐시 적중 | 95% 수락 | 마지막 수락 | 평균 수락/초 | 실시간 API p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 기존 DB 조회 | 100회 | 0회 | 19.469초 | 20.260초 | 493.58건 | 25.36ms (93건) |
+| 사전 로딩 | 0회 | 100회 | 23.394초 | 24.101초 | 414.93건 | 41.26ms (105건) |
+
+사전 로딩 자체는 예열 직후 스냅샷까지 14회, 이후 예약 대기와 발송·대조를 포함해 132회의 DB 조회를 발생시켰다. 같은 100청크를 두 워커가 모두 적재해 합계 200청크였다. 발송 경로의 청크 대상 조회는 100→0회였다. 마지막 수락은 사전 로딩 회차가 3.841초 길었다. 실시간 API p95는 두 회차 모두 50ms를 충족했고 1만 건 12초 충족은 0/2회였다. 각 조건을 한 번씩 실행해 관측 차이에 회차별 편차가 포함될 수 있다.
+
+### 유실·중복과 워커 교체
+
+두 회차에서 캠페인 20,000건이 고유 수락됐다. 예열·실시간을 포함한 MySQL 발송 기록과 H2 영수증은 25,098쌍이 일치했다. 유실·중복 수락과 최종 Kafka 미처리·DLQ는 0건이었고 기존 영수증 재응답은 0회였다. 회차별 Kafka 19개 파티션을 대조했고 실험용 컨테이너·네트워크·볼륨을 정리했다.
+
+워커의 첫 완료를 DB에 커밋한 직후, Kafka 오프셋 확정 전에 프로세스를 강제 종료했다. 재시작한 워커는 기존 DB 조회 경로로 같은 레코드를 이어받았다. 최초 발송 기록은 보존됐고 남은 4건이 수락됐다. 총 Mock 요청과 고유 수락은 5건씩, 누락·중복 요청은 0건, 최종 커밋 오프셋은 1이었다. 장애 실험은 MySQL·Kafka·Redis와 별도 H2 파일을 사용하는 HTTP Mock에서 실행했다.
+
+부하 JUnit 2개와 이벤트 대조 2회, 정합성 회귀와 Python 테스트 126개를 새로 실행했다. [측정 자료](experiments/s9-local-campaign-target-preload-10k-2026-12-09.json)
+
 ## AWS가 필요한가
 
 별도 PC/서버가 있으면 AWS 없이도 부하 발생기와 앱을 다른 머신에 배치할 수 있다.

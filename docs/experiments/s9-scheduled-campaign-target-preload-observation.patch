@@ -1,0 +1,18 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -611,6 +611,15 @@
+                     stages.put(stage, Map.of("count", timer.count(), "totalMs", timer.totalTime(TimeUnit.MILLISECONDS)));
+                 }
+                 state.put("stages", stages);
++                var chunkPreload = new LinkedHashMap<String, Long>();
++                for (var metric : Map.of(
++                        "lookups", "chunk.db.lookups", "hits", "chunk.preload.hits",
++                        "reads", "preload.db.reads", "loadedChunks", "preload.loaded.chunks",
++                        "failures", "preload.failures").entrySet()) {
++                    var count = registry.find("notification.worker.campaign." + metric.getValue()).counter();
++                    chunkPreload.put(metric.getKey(), count == null ? 0L : (long) count.count());
++                }
++                state.put("chunkPreload", chunkPreload);
+                 if (Boolean.getBoolean("campaign.delivery.precheck100k")) {
+                     state.put("initialCommits", timings.get("CAMPAIGN").initialCommits());
+                     state.put("precheckBatchEnabled", app.getEnvironment().getRequiredProperty("app.worker.campaign-precheck-batch-enabled", Boolean.class));

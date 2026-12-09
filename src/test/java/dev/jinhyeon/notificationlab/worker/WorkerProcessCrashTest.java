@@ -1,24 +1,33 @@
 package dev.jinhyeon.notificationlab.worker;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.dockerjava.api.model.PortBinding;
 import com.github.dockerjava.api.model.Ports;
 import dev.jinhyeon.notificationlab.NotificationLabApplication;
+import dev.jinhyeon.notificationlab.campaign.CampaignRequest;
+import dev.jinhyeon.notificationlab.campaign.CampaignService;
+import dev.jinhyeon.notificationlab.campaign.batch.CampaignBatchService;
+import dev.jinhyeon.notificationlab.config.TrafficRouting;
 import dev.jinhyeon.notificationlab.outbox.PipelineMetrics;
 import dev.jinhyeon.notificationlabtest.WorkerProcess;
 import dev.jinhyeon.notificationlabtest.OffsetWorkerProcess;
+import dev.jinhyeon.notificationmock.MockServerApplication;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.admin.Admin;
@@ -30,13 +39,17 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.batch.core.BatchStatus;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
+import redis.clients.jedis.Jedis;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -64,6 +77,8 @@ class WorkerProcessCrashTest {
     private final String topic = "worker-crash-" + UUID.randomUUID();
     private final String group = "worker-crash-worker-" + UUID.randomUUID();
     private ServletWebServerApplicationContext app;
+    private ServletWebServerApplicationContext mock;
+    private GenericContainer<?> campaignRedis;
     private HttpClient http;
     private Admin admin;
 
@@ -133,6 +148,115 @@ class WorkerProcessCrashTest {
         assertThat(gauge("outbox.unpublished")).isZero();
         assertThat(gauge("notification.consumer.lag")).isZero();
         System.out.println("WORKER_PROCESS_CRASH kafkaRecords=1 deliveryAttempts=1 originalProviderAttempts=1 replacementProviderAttempts=0 replays=1 committed=1 lag=0");
+    }
+
+    @Test
+    @Timeout(150)
+    void scheduledCampaignPreloadSurvivesWorkerLossWithDurableLookupAndNoDuplicateSend() throws Exception {
+        var originalZone = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+            verifyScheduledCampaignPreloadRecovery();
+        } finally {
+            TimeZone.setDefault(originalZone);
+        }
+    }
+
+    private void verifyScheduledCampaignPreloadRecovery() throws Exception {
+        campaignRedis = new GenericContainer<>("redis:7.4.11").withExposedPorts(6379)
+                .withCreateContainerCmdModifier(cmd -> cmd.getHostConfig().withPortBindings(
+                        new PortBinding(Ports.Binding.bindIpAndPort("127.0.0.1", 0), cmd.getExposedPorts()[0])));
+        campaignRedis.start();
+        String quotaKey = "test:campaign-preload:" + UUID.randomUUID();
+        try (var redis = new Jedis("127.0.0.1", campaignRedis.getFirstMappedPort())) {
+            var initializer = new ClassPathResource("redis/initialize-split-quota.lua")
+                    .getContentAsString(StandardCharsets.UTF_8);
+            redis.eval(initializer, List.of(quotaKey), List.of("100", "100", "60", "20"));
+        }
+        mock = MockServerApplication.start("--server.port=0", "--mock.http.response-delay-ms=1",
+                "--mock.http.idempotency-file=" + directory.resolve("campaign-receipts"));
+        var lane = List.of("--app.traffic.lane=CAMPAIGN", "--app.traffic.split-enabled=true",
+                "--app.rate-limit.client-enabled=true", "--app.rate-limit.port=" + campaignRedis.getFirstMappedPort(),
+                "--app.rate-limit.key=" + quotaKey, "--app.rate-limit.rate-per-second=100",
+                "--app.rate-limit.burst=100",
+                "--app.traffic.campaign-rate=60", "--app.traffic.campaign-burst=20");
+        var api = new ArrayList<>(lane);
+        api.add("--app.campaign.batch.enabled=true");
+        startApiAndRelay(true, api.toArray(String[]::new));
+        var worker = new ArrayList<>(lane);
+        worker.addAll(List.of("--app.worker.campaign-preload-enabled=true", "--app.provider.mode=HTTP",
+                "--app.provider.http.base-url=http://127.0.0.1:" + mock.getWebServer().getPort(),
+                "--spring.kafka.consumer.properties.session.timeout.ms=6000",
+                "--spring.kafka.consumer.properties.heartbeat.interval.ms=1000"));
+        String[] workerOptions = worker.toArray(String[]::new);
+        Path marker = directory.resolve("campaign-first-committed");
+        Process original = startWorker("preload-original", marker, workerOptions);
+        await().atMost(Duration.ofSeconds(25)).untilAsserted(() -> {
+            assertThat(original.isAlive()).withFailMessage(() -> childOutput("preload-original")).isTrue();
+            assertThat(directory.resolve("preload-original.port")).exists();
+        });
+
+        var campaigns = app.getBean(CampaignService.class);
+        var campaign = campaigns.create(new CampaignRequest("scheduled-recovery", "Synthetic", "Synthetic", 5,
+                Instant.now().plusSeconds(20)), "preload-recovery").campaign();
+        campaigns.start(campaign.campaignId());
+        assertThat(app.getBean(CampaignBatchService.class).execute(campaign.campaignId()).getStatus())
+                .isEqualTo(BatchStatus.COMPLETED);
+        await().atMost(Duration.ofSeconds(12)).untilAsserted(() ->
+                assertThat(childCounter("preload-original", "notification_worker_campaign_preload_loaded_chunks_total"))
+                        .isEqualTo(1));
+        var routing = app.getBean(TrafficRouting.class);
+        assertThat(topicSize(routing.topic())).isZero();
+        assertThat(jdbc().queryForObject("SELECT SUM(attempt_count) FROM delivery_task", Integer.class)).isZero();
+        assertThat(campaignMockStats().path("storedAcceptances").asInt()).isZero();
+
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
+                assertThat(topicSize(routing.topic())).isEqualTo(1));
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
+                assertThat(marker).withFailMessage("First campaign completion did not reach its barrier.%n%s",
+                        childOutput("preload-original")).exists());
+        assertThat(childCounter("preload-original", "notification_worker_campaign_chunk_preload_hits_total")).isEqualTo(1);
+        assertThat(childCounter("preload-original", "notification_worker_campaign_chunk_db_lookups_total")).isZero();
+        assertThat(committed()).isZero();
+        assertThat(campaignMockStats().path("storedAcceptances").asInt()).isEqualTo(1);
+        assertThat(jdbc().queryForObject("SELECT COUNT(*) FROM notification WHERE status='PROVIDER_ACCEPTED'", Integer.class))
+                .isEqualTo(1);
+        String firstCompleted = completedFingerprint(List.of(Files.readString(marker).strip()));
+        original.destroyForcibly();
+        assertThat(original.waitFor(10, TimeUnit.SECONDS)).isTrue();
+
+        Process replacement = startWorker("preload-replacement", null, workerOptions);
+        assertThat(replacement.pid()).isNotEqualTo(original.pid());
+        await().atMost(Duration.ofSeconds(45)).untilAsserted(() -> {
+            assertThat(replacement.isAlive()).withFailMessage(() -> childOutput("preload-replacement")).isTrue();
+            assertThat(directory.resolve("preload-replacement.port")).exists();
+            assertThat(committed()).isEqualTo(1);
+        });
+        assertThat(childCounter("preload-replacement", "notification_worker_campaign_chunk_db_lookups_total")).isEqualTo(1);
+        assertThat(childCounter("preload-replacement", "notification_worker_campaign_chunk_preload_hits_total")).isZero();
+        assertThat(completedFingerprint(List.of(Files.readString(marker).strip()))).isEqualTo(firstCompleted);
+        assertThat(jdbc().queryForObject("SELECT COUNT(*) FROM notification WHERE status='PROVIDER_ACCEPTED'", Integer.class))
+                .isEqualTo(5);
+        assertThat(jdbc().queryForObject("SELECT COUNT(DISTINCT provider_message_id) FROM notification", Integer.class))
+                .isEqualTo(5);
+        assertThat(jdbc().queryForObject("SELECT COUNT(*) FROM delivery_attempt", Integer.class)).isEqualTo(5);
+        var stats = campaignMockStats();
+        assertThat(stats.path("requests").asInt()).isEqualTo(5);
+        assertThat(stats.path("storedAcceptances").asInt()).isEqualTo(5);
+        assertThat(stats.path("idempotencyReplays").asInt()).isZero();
+        assertThat(topicSize(routing.topic())).isEqualTo(1);
+        assertThat(topicSize(routing.retryTopic())).isZero();
+        assertThat(topicSize(routing.deadLetterTopic())).isZero();
+        System.out.println("CAMPAIGN_PRELOAD_RECOVERY targets=5 cacheHitsBeforeKill=1 "
+                + "committedBeforeKill=0 committedAfterRestart=1 dbLookupsAfterRestart=1 storedAcceptances=5 duplicateRequests=0");
+    }
+
+    private JsonNode campaignMockStats() throws Exception {
+        var response = http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"
+                        + mock.getWebServer().getPort() + "/mock/stats"))
+                .timeout(Duration.ofSeconds(5)).GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        return app.getBean(ObjectMapper.class).readTree(response.body());
     }
 
     @Test
@@ -267,10 +391,11 @@ class WorkerProcessCrashTest {
 
     private void startApiAndRelay() { startApiAndRelay(true); }
 
-    private void startApiAndRelay(boolean relay) {
+    private void startApiAndRelay(boolean relay, String... overrides) {
         var args = arguments();
         args.add("--app.async.worker-enabled=false");
         args.add("--app.async.relay-enabled=" + relay);
+        args.addAll(List.of(overrides));
         args.add("--spring.datasource.password=" + MYSQL.getPassword());
         app = (ServletWebServerApplicationContext) new SpringApplicationBuilder(NotificationLabApplication.class)
                 .run(args.toArray(String[]::new));
@@ -279,13 +404,14 @@ class WorkerProcessCrashTest {
                 "default.api.timeout.ms", 5000, "request.timeout.ms", 3000));
     }
 
-    private Process startWorker(String name, Path marker) throws Exception {
+    private Process startWorker(String name, Path marker, String... overrides) throws Exception {
         String classpath = System.getProperty("notificationLab.testClasspath");
         assertThat(classpath).as("Run through the Gradle test task to supply the child JVM classpath").isNotBlank();
         var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-Xmx256m", "-cp", classpath, WorkerProcess.class.getName()));
         command.addAll(arguments());
         command.add("--app.async.relay-enabled=false");
+        command.addAll(List.of(overrides));
         var builder = new ProcessBuilder(command).redirectErrorStream(true)
                 .redirectOutput(directory.resolve(name + ".log").toFile());
         builder.environment().put("MYSQL_PASSWORD", MYSQL.getPassword());
@@ -309,8 +435,9 @@ class WorkerProcessCrashTest {
     }
 
     private long committed() throws Exception {
-        var offsets = admin.listConsumerGroupOffsets(group).partitionsToOffsetAndMetadata().get(5, TimeUnit.SECONDS);
-        return offsets.entrySet().stream().filter(e -> e.getKey().topic().equals(topic))
+        var routing = app.getBean(TrafficRouting.class);
+        var offsets = admin.listConsumerGroupOffsets(routing.group()).partitionsToOffsetAndMetadata().get(5, TimeUnit.SECONDS);
+        return offsets.entrySet().stream().filter(e -> e.getKey().topic().equals(routing.topic()))
                 .mapToLong(e -> e.getValue().offset()).sum();
     }
 
@@ -353,5 +480,7 @@ class WorkerProcessCrashTest {
         if (http != null) http.close();
         if (app != null) app.close();
         if (admin != null) admin.close(Duration.ofSeconds(3));
+        if (mock != null) mock.close();
+        if (campaignRedis != null) campaignRedis.close();
     }
 }
