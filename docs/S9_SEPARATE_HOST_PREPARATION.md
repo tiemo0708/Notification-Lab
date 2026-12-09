@@ -3302,6 +3302,49 @@ python3 -B scripts/run_shared_cpu_comparison.py "$runtime" "$case_output" "$synt
 
 변경 전 MySQL 테스트에서 먼저 발행될 마지막 부분 청크가 캐시에 없음을 재현했다. 변경 후 Outbox 상위 200개와 부분 청크를 검증하는 테스트, 워커 강제 종료 후 기존 DB 경로로 5건을 중복 수락 없이 처리하는 테스트가 통과했다. 부하 JUnit 1개와 이벤트 대조 1회, Python 테스트 126개도 새로 통과했다. 기본 Gradle 전체 검증은 이번 회차 미실행이다. [측정 자료](experiments/s9-local-campaign-outbox-preload-100k-2026-12-09.json)
 
+## Outbox 사전 로딩 10만 건 역순 비교
+
+로컬 Docker ARM64에서 Outbox 발행 순서를 먼저 실행하고, 이어 기존 대상 순번으로 각각 합성 캠페인 100,000건을 보냈다. 직전 정순과 같은 이미지와 런타임을 재사용했다. 4 CPU, Kafka 4파티션·4컨슈머, HTTP 동시 요청 4개, 워커 JVM당 DB 쓰기 상한 1개, Mock 384MiB, MySQL·H2 공통 VM 디스크, 예열 2,400건과 예약 리드 타임 130초를 유지했다. 두 방식 모두 청크 사전 로딩 상한 200개, 탐색 간격 10초, 예약 후 캐시 보존 시간 120초를 사용했다. 런타임 해시와 시작 순서를 대조했다. [정순 조건과 실행 근거](#outbox-발행-순서로-사전-로딩한-예약-캠페인-10만-건)
+
+각 회차에서 해당 런타임과 새 결과 디렉터리, 같은 합성 캠페인 ID 파일을 다음 명령에 지정했다.
+
+```bash
+python3 -B scripts/run_shared_cpu_comparison.py "$runtime" "$destination" "$synthetic_id_file" \
+  --compare unforced-retry --request-partitions 4 --guarded-result-update false \
+  --http-cpu-window --isolated-roles --isolated-mock-memory-mib 384 --mock-memory-boundaries-only \
+  --campaign-precheck-batch true --campaign-write-limit 1 --schedule-lead-seconds 130 --extended-timeouts \
+  --campaign-http-limit 2 --campaign-cpus 0-3 --receipt-storage volume \
+  --campaign-preload --campaign-preload-discovery-delay-ms 10000 --precheck-100k
+```
+
+### 캐시 적중과 DB 조회
+
+| 실행 순서 | 사전 로딩 방식 | 캐시 적중 | 발송 중 청크 조회 | 사전 로딩 조회 (탐색·적재) | 합계 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 정순 1 | 기존 대상 순번 | 65 | 935 | 96 (94·2) | 1,031 |
+| 정순 2 | Outbox 발행 순서 | 200 | 831 | 68 (66·2) | 899 |
+| 역순 1 | Outbox 발행 순서 | 200 | 800 | 57 (55·2) | 857 |
+| 역순 2 | 기존 대상 순번 | 72 | 928 | 102 (100·2) | 1,030 |
+
+Outbox 순서는 캐시 적중이 정순 135회·역순 128회 늘었고, 발송 중 청크 대상 조회는 각각 104회·128회 줄었다. 사전 로딩 쿼리까지 합치면 132회·173회 감소했다. 사전 로딩의 주기 탐색 횟수는 워커가 시작해서 최종 대조에 이르기까지의 길이에 영향을 받는다. 역순에서는 두 회차 모두 고유 청크 1,000개가 캐시 또는 DB에서 총 1,000회 해석됐다. 정순 Outbox에서는 청크 해석 1,031회와 Redis 허가 제한 31회가 함께 관측됐다.
+
+### 마지막 Mock 수락과 실시간 API
+
+| 실행 순서 | 사전 로딩 방식 | 마지막 Mock 수락 (120초 이내) | 실시간 API p95 (50ms 이하) |
+| --- | --- | ---: | ---: |
+| 정순 1 | 기존 대상 순번 | 372.981초 · 미달 | 215.04ms (1,559건) · 미달 |
+| 정순 2 | Outbox 발행 순서 | 241.216초 · 미달 | 35.27ms (1,070건) · 충족 |
+| 역순 1 | Outbox 발행 순서 | 178.468초 · 미달 | 26.04ms (828건) · 충족 |
+| 역순 2 | 기존 대상 순번 | 404.367초 · 미달 | 173.91ms (1,672건) · 미달 |
+
+Outbox 순서는 마지막 수락을 정순 131.765초·역순 225.899초 줄였고, API p95를 각각 179.77ms·147.87ms 줄였다. 시간 지표의 개선 방향은 두 순서에서 같았고 폭은 회차마다 달랐다. 역순 Outbox의 평균은 초당 560.33건이고 마지막 수락은 목표보다 58.468초 늦었다. 마지막 수락은 예약 시각부터 집계했으며, API p95는 발송과 겹친 실시간 요청에서 계산했다. 두 목표 동시 충족은 네 회차 중 0회였다.
+
+### 유실·중복과 검증
+
+역순 두 회차 모두 캠페인 고유 Mock 수락은 100,000건이고 유실·중복 수락은 0건이었다. 예열·실시간을 포함해 MySQL 발송 기록과 H2 영수증 207,400쌍, Outbox와 Kafka 이벤트 4,704건을 대조했다. 각 회차에서 Kafka 19개 파티션의 최종 소비 지연과 DLQ는 0건이었다. Outbox 회차의 HTTP 타임아웃 재시도는 0건이었다. 기존 순번 회차의 타임아웃 후 재시도는 캠페인 52건·실시간 4건이었고 56건 모두 기존 영수증을 반환했다.
+
+새 부하 JUnit 2개와 이벤트 대조 2회, Python 테스트 126개가 통과했다. 원본에서 다시 만든 역순 비교 JSON이 바이트 단위로 일치했고 기존 기준 회차와 정순 비교도 재검증했다. 기존 대상 순번 자리에 Outbox 런타임을 지정하자 검증기가 결과 파일을 만들기 전에 실행을 중단했다. Docker 실험 컨테이너·네트워크·볼륨은 모두 정리됐다. 이번에는 Java 런타임을 재사용해 비교 검증기와 문서를 갱신했으며 기본 Gradle 전체 테스트는 실행하지 않았다. [정순 측정 자료](experiments/s9-local-campaign-outbox-preload-100k-2026-12-09.json) · [역순 측정 자료](experiments/s9-local-campaign-outbox-preload-reverse-100k-2026-12-09.json)
+
 ## AWS가 필요한가
 
 별도 PC/서버가 있으면 AWS 없이도 부하 발생기와 앱을 다른 머신에 배치할 수 있다.

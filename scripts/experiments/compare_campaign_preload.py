@@ -362,6 +362,13 @@ def compare_preload_100k(directory, runtime, reference, campaign_id_file):
     }
 
 
+def outbox_order_difference(run, reference):
+    delta = discovery_difference(run, reference)
+    delta["cacheHits"] = run["measuredCounters"]["hits"] - reference["measuredCounters"]["hits"]
+    delta["combinedDbReads"] = delta["total"] + delta["dispatchChunkQueries"]
+    return delta
+
+
 def compare_outbox_order_100k(directory, runtime, reference):
     published = read(reference)
     expected = published["conditions"]
@@ -380,10 +387,6 @@ def compare_outbox_order_100k(directory, runtime, reference):
     for path, hashes in changes.items():
         observed = hashlib.sha256((runtime / "classes" / path).read_bytes()).hexdigest()
         assert hashes["old"] != observed == hashes["new"]
-    delta = discovery_difference(run, previous)
-    delta["cacheHits"] = run["measuredCounters"]["hits"] - previous["measuredCounters"]["hits"]
-    delta["combinedDbReads"] = delta["total"] + delta["dispatchChunkQueries"]
-
     (case,) = directory.glob("01-*")
     (raw,) = (case / "reports").rglob("result.json")
     report = read(raw)
@@ -396,7 +399,7 @@ def compare_outbox_order_100k(directory, runtime, reference):
         "reference": {"report": reference.name, "sha256": hashlib.sha256(reference.read_bytes()).hexdigest()},
         "runtimeComparison": comparison,
         "runs": [{"selection": "target-ordinal", **previous}, {"selection": "outbox-order", **run}],
-        "outboxOrderMinusTargetOrdinal": delta,
+        "outboxOrderMinusTargetOrdinal": outbox_order_difference(run, previous),
         "outboxOrderChunkResolution": {
             "verifiedUniqueChunks": unique,
             "resolutions": resolved,
@@ -405,6 +408,41 @@ def compare_outbox_order_100k(directory, runtime, reference):
         },
         "goals": {"targetOrdinal": campaign_goals(previous), "outboxOrder": campaign_goals(run)},
         "docker": docker,
+    }
+
+
+def compare_outbox_order_reverse(root, runtime, target_ordinal_runtime, forward_reference):
+    published = read(forward_reference)
+    original_reference = forward_reference.with_name(published["reference"]["report"])
+    forward = compare_outbox_order_100k(root / "01-outbox-order-10s", runtime, original_reference)
+    assert forward == published
+    forward_target, forward_outbox = forward["runs"]
+
+    settings, outbox, outbox_docker = campaign_100k_trial(root / "02-outbox-order-reverse", runtime, True)
+    target_settings, target, target_docker = campaign_100k_trial(
+        root / "03-target-ordinal-reverse", target_ordinal_runtime, True,
+    )
+    assert settings == forward["conditions"]
+    assert target_settings == {**settings, "runtime": forward["runtimeComparison"]["previous"]}
+    for earlier, later in ((forward_outbox, outbox), (outbox, target)):
+        assert datetime.fromisoformat(earlier["finishedUtc"]) <= datetime.fromisoformat(later["startedUtc"])
+
+    return {
+        "conditions": settings,
+        "runtimeComparison": forward["runtimeComparison"],
+        "runs": [{"selection": "outbox-order", **outbox}, {"selection": "target-ordinal", **target}],
+        "outboxOrderMinusTargetOrdinal": outbox_order_difference(outbox, target),
+        "goals": {"outboxOrder": campaign_goals(outbox), "targetOrdinal": campaign_goals(target)},
+        "forwardComparison": {
+            "reference": forward_reference.name,
+            "referenceSha256": hashlib.sha256(forward_reference.read_bytes()).hexdigest(),
+            "outboxOrderMinusTargetOrdinal": forward["outboxOrderMinusTargetOrdinal"],
+            "reverseMinusForward": {
+                "outboxOrder": outbox_order_difference(outbox, forward_outbox),
+                "targetOrdinal": outbox_order_difference(target, forward_target),
+            },
+        },
+        "docker": {"outboxOrder": outbox_docker, "targetOrdinal": target_docker},
     }
 
 
@@ -419,9 +457,21 @@ if __name__ == "__main__":
     mode.add_argument("--preload-100k-against", type=Path, help="Published 10k report pinning the single 100k run's setup")
     mode.add_argument("--without-preload-against", type=Path, help="Published 100k preload run for an off/on comparison")
     mode.add_argument("--outbox-order-against", type=Path, help="Published target-ordinal preload run for an Outbox-order comparison")
+    mode.add_argument(
+        "--outbox-order-reverse-of", type=Path, help="Published Outbox-order forward comparison to verify against",
+    )
+    parser.add_argument(
+        "--target-ordinal-runtime", type=Path, help="Historical target-ordinal binary for the Outbox-order reverse comparison",
+    )
     parser.add_argument("--synthetic-campaign-id-file", type=Path, help="The benchmark's synthetic ID for reconstructing event order")
     args = parser.parse_args()
-    if args.outbox_order_against is not None:
+    if args.outbox_order_reverse_of is not None:
+        if args.target_ordinal_runtime is None:
+            parser.error("--outbox-order-reverse-of requires --target-ordinal-runtime")
+        result = compare_outbox_order_reverse(
+            args.root, args.runtime, args.target_ordinal_runtime, args.outbox_order_reverse_of,
+        )
+    elif args.outbox_order_against is not None:
         result = compare_outbox_order_100k(args.root, args.runtime, args.outbox_order_against)
     elif args.without_preload_against is not None:
         if args.synthetic_campaign_id_file is None:
