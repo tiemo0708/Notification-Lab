@@ -94,7 +94,11 @@ def summarize(case, runtime, *, expected_cpu_count=4):
     assert preparation["allInitialEndOffsetsZero"] and preparation["totalTopicPartitions"] == request_partitions + 5 * 3
     assert report["campaignRoundRobinEnabled"] and report["campaignPartitionRouting"] == "ordinal-round-robin"
     assert report["campaignProfile"] == "campaign-flexible" and launch["campaignRate"] == report["redisQuotaPolicy"]["campaignRate"] == 1000
-    assert report["requestedMaxCampaignSuccessesPerCommit"] == 5 and report["workerProcesses"] == report["consumersPerWorkerProcess"] == 2
+    completion_prefix = "-Dcampaign.delivery.resultCommitSize="
+    completion_size = report["requestedMaxCampaignSuccessesPerCommit"]
+    assert completion_size in (5, 10)
+    assert [flag for flag in launch["flags"] if flag.startswith(completion_prefix)] == [f"{completion_prefix}{completion_size}"]
+    assert report["workerProcesses"] == report["consumersPerWorkerProcess"] == 2
     assert report["workerProcessesExitedCleanly"] and report["ownershipBefore"] == report["ownershipAfter"]
     assert sorted(report["warmTargetsByAssignedConsumer"].values()) == [600] * 4
     expected = 100_000 if "-Dcampaign.delivery.precheck100k=true" in launch["flags"] else 10_000

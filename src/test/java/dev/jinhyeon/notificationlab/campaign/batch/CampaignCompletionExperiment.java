@@ -39,7 +39,7 @@ public final class CampaignCompletionExperiment {
         var counts = new ArrayList<Long>();
         long rows = 0;
         long commits = 0;
-        for (int size = 1; size <= CampaignCompletionBatches.MAX_SIZE; size++) {
+        for (int size = 1; size <= limit; size++) {
             long count = (long) registry.get("notification.worker.campaign.completion.commits")
                     .tag("size", String.valueOf(size)).counter().count();
             counts.add(count);
@@ -56,23 +56,25 @@ public final class CampaignCompletionExperiment {
         @Bean
         @Primary
         CampaignCompletionBatches crashBatches(WorkerProperties workers, WorkerStore store,
-                NotificationService service, PlatformTransactionManager manager, MeterRegistry registry) {
-            // Give the cold child time to collect exactly five successes before the forced kill.
-            return new CampaignCompletionBatches(workers.maxActive(), 2000, store, service, manager, registry);
+                NotificationService service, PlatformTransactionManager manager, MeterRegistry registry,
+                @Value("${app.worker.campaign-completion-batch-size}") int batchSize) {
+            // Give the cold child time to collect the full group before the forced kill.
+            return new CampaignCompletionBatches(workers.maxActive(), 2000, batchSize, store, service, manager, registry);
         }
 
         @Bean
-        SmartInitializingSingleton holdFifthWrite(WorkerStore store,
-                @Value("${experiment.hold-five-before-commit}") Path marker) {
+        SmartInitializingSingleton holdResultGroup(WorkerStore store,
+                @Value("${experiment.hold-results-before-commit}") Path marker,
+                @Value("${app.worker.campaign-completion-batch-size}") int batchSize) {
             return () -> {
                 var writes = new AtomicInteger();
                 ((Advised) store).addAdvice((MethodInterceptor) call -> {
                     Object result = call.proceed();
-                    if (call.getMethod().getName().equals("complete") && writes.incrementAndGet() == 5) {
+                    if (call.getMethod().getName().equals("complete") && writes.incrementAndGet() == batchSize) {
                         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
                             throw new IllegalStateException("Expected an uncommitted result transaction");
                         }
-                        Files.writeString(marker, "5", StandardOpenOption.CREATE_NEW);
+                        Files.writeString(marker, Integer.toString(batchSize), StandardOpenOption.CREATE_NEW);
                         new CountDownLatch(1).await(45, TimeUnit.SECONDS);
                         throw new IllegalStateException("Test worker was not killed before commit");
                     }

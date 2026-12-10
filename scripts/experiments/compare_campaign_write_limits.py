@@ -33,7 +33,7 @@ COUNTERS = (
 )
 
 
-def measured_gate(before, after, limit):
+def measured_gate(before, after, limit, *, result_batch_size=5):
     start, end = before["campaignWrites"], after["campaignWrites"]
     for snapshot in (start, end):
         assert snapshot["limit"] == limit and snapshot["active"] == snapshot["waiting"] == 0
@@ -50,11 +50,13 @@ def measured_gate(before, after, limit):
     assert counts["contended"] <= writes and (counts["contended"] == 0) == (counts["waitNanos"] == 0)
 
     # Cross-check listener counts against application timers and successful batch counters, not permit counts.
-    for key, field in (
-        ("claimCommitsBySize", "groupedClaims"),
-        ("groupedResultCommitsBySize", "groupedResults"),
+    for key, field, cap in (
+        ("claimCommitsBySize", "groupedClaims", 5),
+        ("groupedResultCommitsBySize", "groupedResults", result_batch_size),
     ):
-        bins = [after[key][str(size)] - before[key][str(size)] for size in range(1, 6)]
+        sizes = {str(size) for size in range(1, cap + 1)}
+        assert before[key].keys() == after[key].keys() == sizes
+        bins = [after[key][size] - before[key][size] for size in sizes]
         assert min(bins) >= 0 and sum(bins) == counts[field] > 0
 
     def stage_calls(stage):

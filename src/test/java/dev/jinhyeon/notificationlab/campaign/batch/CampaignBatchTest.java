@@ -466,29 +466,30 @@ class CampaignBatchTest {
         }
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(ints = {5, 10})
     @Timeout(160)
-    void killingWorkerBeforeFiveSuccessesCommitRecoversEveryOriginalMockReceipt(@TempDir Path directory) throws Exception {
+    void killingWorkerBeforeGroupedSuccessesCommitRecoversOriginalMockReceipts(int batchSize, @TempDir Path directory) throws Exception {
         app.close();
         app = application(false, "--app.campaign.batch.grouped-outbox=true");
-        assertThat(run(requested(5)).getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        assertThat(run(requested(batchSize)).getStatus()).isEqualTo(BatchStatus.COMPLETED);
         relay(template()).relay();
         assertThat(endOffset()).isOne();
         var ledger = directory.resolve("mock-acceptances");
-        var marker = directory.resolve("five-before-commit");
+        var marker = directory.resolve("results-before-commit");
         try (var mock = startHttpMock(ledger.toString())) {
             String endpoint = "http://127.0.0.1:" + mock.getWebServer().getPort();
             var provider = mock.getBean(MockPushEndpoint.class);
             Path originalLog = directory.resolve("original.log");
-            Process first = startCompletionWorker(endpoint, originalLog, marker);
+            Process first = startCompletionWorker(endpoint, originalLog, marker, batchSize);
             try {
                 await().atMost(Duration.ofSeconds(45)).until(() -> Files.exists(marker) || !first.isAlive());
                 assertThat(first.isAlive()).as("original worker: %s", workerExitDetails(originalLog)).isTrue();
-                assertThat(marker).hasContent("5");
-                assertThat(provider.stats().requests()).isEqualTo(5);
-                assertThat(provider.stats().accepted()).isEqualTo(5);
-                assertThat(count("SELECT COUNT(*) FROM notification WHERE status='PROCESSING'")).isEqualTo(5);
-                assertThat(count("SELECT COUNT(*) FROM delivery_attempt WHERE outcome='STARTED'")).isEqualTo(5);
+                assertThat(marker).hasContent(Integer.toString(batchSize));
+                assertThat(provider.stats().requests()).isEqualTo(batchSize);
+                assertThat(provider.stats().accepted()).isEqualTo(batchSize);
+                assertThat(count("SELECT COUNT(*) FROM notification WHERE status='PROCESSING'")).isEqualTo(batchSize);
+                assertThat(count("SELECT COUNT(*) FROM delivery_attempt WHERE outcome='STARTED'")).isEqualTo(batchSize);
                 assertThat(committedOffset(app)).isZero();
             } finally {
                 stopCompletionWorker(first);
@@ -497,22 +498,22 @@ class CampaignBatchTest {
             assertThat(count("SELECT COUNT(*) FROM notification WHERE status='PROVIDER_ACCEPTED'")).isZero();
             assertThat(committedOffset(app)).isZero();
             await().atMost(Duration.ofSeconds(35)).until(() ->
-                    count("SELECT COUNT(*) FROM notification WHERE worker_lease_until <= UTC_TIMESTAMP(6)") == 5);
+                    count("SELECT COUNT(*) FROM notification WHERE worker_lease_until <= UTC_TIMESTAMP(6)") == batchSize);
             Path replacementLog = directory.resolve("replacement.log");
-            Process replacement = startCompletionWorker(endpoint, replacementLog, null);
+            Process replacement = startCompletionWorker(endpoint, replacementLog, null, batchSize);
             try {
                 await().atMost(Duration.ofSeconds(50)).until(() -> !replacement.isAlive() || committedOffset(app) == 1);
                 assertThat(replacement.isAlive()).as("replacement worker: %s", workerExitDetails(replacementLog)).isTrue();
                 assertThat(committedOffset(app)).isOne();
-                assertThat(count("SELECT COUNT(*) FROM notification WHERE status='PROVIDER_ACCEPTED'")).isEqualTo(5);
-                assertThat(count("SELECT COUNT(*) FROM delivery_attempt WHERE attempt_no=1 AND outcome='UNKNOWN'")).isEqualTo(5);
-                assertThat(count("SELECT COUNT(*) FROM delivery_attempt WHERE attempt_no=2 AND outcome='PROVIDER_ACCEPTED'")).isEqualTo(5);
-                assertThat(count("SELECT COUNT(*) FROM delivery_attempt")).isEqualTo(10);
+                assertThat(count("SELECT COUNT(*) FROM notification WHERE status='PROVIDER_ACCEPTED'")).isEqualTo(batchSize);
+                assertThat(count("SELECT COUNT(*) FROM delivery_attempt WHERE attempt_no=1 AND outcome='UNKNOWN'")).isEqualTo(batchSize);
+                assertThat(count("SELECT COUNT(*) FROM delivery_attempt WHERE attempt_no=2 AND outcome='PROVIDER_ACCEPTED'")).isEqualTo(batchSize);
+                assertThat(count("SELECT COUNT(*) FROM delivery_attempt")).isEqualTo(2 * batchSize);
                 assertThat(count("SELECT COUNT(*) FROM outbox_event")).isOne();
                 assertThat(endOffset()).isOne();
-                assertThat(provider.stats().requests()).isEqualTo(10);
-                assertThat(provider.stats().accepted()).isEqualTo(5);
-                assertThat(provider.stats().idempotencyReplays()).isEqualTo(5);
+                assertThat(provider.stats().requests()).isEqualTo(2 * batchSize);
+                assertThat(provider.stats().accepted()).isEqualTo(batchSize);
+                assertThat(provider.stats().idempotencyReplays()).isEqualTo(batchSize);
                 try (var connection = DriverManager.getConnection("jdbc:h2:file:" + ledger + ";WRITE_DELAY=0", "sa", "");
                      var query = connection.createStatement();
                      var rows = query.executeQuery("SELECT notification_id, provider_id FROM mock_acceptance")) {
@@ -522,10 +523,11 @@ class CampaignBatchTest {
                                 String.class, rows.getString(1))).isEqualTo("http-mock-" + rows.getString(2));
                         matched++;
                     }
-                    assertThat(matched).isEqualTo(5);
+                    assertThat(matched).isEqualTo(batchSize);
                 }
-                System.out.println("CAMPAIGN_COMPLETION_CRASH targets=5 beforeCommitVisible=0 finalDb=5 httpRequests=10 "
-                        + "firstAcceptances=5 replayedReceipts=5 matchedReceipts=5 offsetBefore=0 offsetAfter=1");
+                System.out.printf("CAMPAIGN_COMPLETION_CRASH targets=%d beforeCommitVisible=0 finalDb=%d httpRequests=%d "
+                        + "firstAcceptances=%d replayedReceipts=%d matchedReceipts=%d offsetBefore=0 offsetAfter=1%n",
+                        batchSize, batchSize, 2 * batchSize, batchSize, batchSize, batchSize);
             } finally {
                 stopCompletionWorker(replacement);
             }
@@ -641,14 +643,15 @@ class CampaignBatchTest {
         }
     }
 
-    private Process startCompletionWorker(String endpoint, Path log, Path marker) throws Exception {
+    private Process startCompletionWorker(String endpoint, Path log, Path marker, int batchSize) throws Exception {
         var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-Xmx256m", "-cp", System.getProperty("notificationLab.testClasspath"),
                 (marker == null ? NotificationLabApplication.class : CampaignCompletionExperiment.class).getName()));
         command.addAll(arguments(true));
         command.addAll(List.of("--spring.profiles.active=campaign-flexible", "--spring.main.web-application-type=none",
                 "--app.campaign.batch.enabled=false", "--app.provider.mode=HTTP", "--app.provider.http.base-url=" + endpoint));
-        if (marker != null) command.add("--experiment.hold-five-before-commit=" + marker);
+        command.add("--app.worker.campaign-completion-batch-size=" + batchSize);
+        if (marker != null) command.add("--experiment.hold-results-before-commit=" + marker);
         var builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile());
         builder.environment().put("SPRING_DATASOURCE_PASSWORD", MYSQL.getPassword());
         return builder.start();

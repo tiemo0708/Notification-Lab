@@ -3388,6 +3388,54 @@ python3 -B scripts/run_shared_cpu_comparison.py "$runtime" "$destination" "$synt
 
 부하 JUnit 4개와 이벤트 대조 4회, Python 테스트 126개가 통과했다. 역순 Outbox 기준과 새 메모리 비교 자료를 재생성해 바이트 단위로 대조했다. 기존 대상 순번 바이너리를 비교에 넘기는 입력은 검증기가 거부했다. 실험용 Docker 컨테이너·네트워크·볼륨은 모두 정리됐다. Java 런타임을 재사용했으며 기본 Gradle 전체 테스트는 실행하지 않았다. [측정 자료](experiments/s9-local-campaign-outbox-mock-memory-100k-2026-12-09.json)
 
+## Outbox 사전 로딩의 캠페인 결과 커밋 5건과 10건 비교
+
+`campaign-flexible`의 캠페인 HTTP Mock 경로에서 `app.worker.campaign-completion-batch-size`를 설정할 수 있게 했다. 기본 상한은 5건이고 비교 후보는 10건이다. 성공 결과는 같은 Kafka 레코드의 버퍼에 추가되고, 설정한 크기나 첫 성공 이후 100ms 타이머에 도달하면 한 트랜잭션으로 저장한다. 리스너가 끝나거나 처리를 양보할 때도 남은 결과를 저장한다. 결과 저장 또는 재시도 인계를 마친 리스너가 반환한 뒤 Kafka `RECORD` 오프셋을 커밋한다. [묶음 설정과 적용 경로](S7_CAMPAIGN_BATCH.md#http-mock-수락-결과를-최대-5건씩-커밋하기) · [Spring Kafka 3.3.16 오프셋 커밋](https://docs.spring.io/spring-kafka/reference/3.3/kafka/receiving-messages/message-listener-container.html#committing-offsets)
+
+로컬 Docker ARM64에서 최대 5건→10건 순서로 준비된 합성 캠페인 100,000건씩 보냈다. Outbox 발행 순서로 상위 200청크를 사전 로딩하고 탐색 간격은 10초로 유지했다. 공유 CPU 4개, Kafka 4파티션·4컨슈머, HTTP 동시 요청 4개, 선점 최대 5건, JVM당 DB 쓰기 상한 1개와 Mock 384MiB를 고정했다. 각 회차에 새 토픽과 저장소를 쓰고 예열 2,400건, 예약 리드 타임 240초를 적용했다. MySQL·H2는 같은 VM 디스크를 사용했다. [직전 비교 조건](#outbox-사전-로딩을-고정한-mock-메모리-10만-건-교차-비교)
+
+첫 5건 시도는 직전 실험의 130초 준비 시간을 사용했다. 예약 시각 36초 전까지 대상 준비가 걸렸고, 준비 이후 예열 완료 대기에서 타임아웃으로 중단됐다. 해당 원본을 보관하고 두 비교 회차에 공통으로 240초를 적용했다. 발송 시간은 예약 시각부터 집계한다.
+
+직전 Outbox 런타임에서 결과 묶음 클래스·설정·부하 테스트를 컴파일해 교체했다. 변경 전에는 같은 클래스 파일 10개가 이전 실험 바이너리와 바이트 단위로 일치했다. 두 회차 모두 교체 후 같은 런타임을 사용했다. [결과 상한 계측 패치](experiments/s9-scheduled-campaign-result-batch-size.patch) · [워커 트랜잭션 계측 패치](experiments/s9-scheduled-campaign-worker-window.patch)
+
+```bash
+python3 -B scripts/run_shared_cpu_comparison.py "$runtime" "$destination" "$synthetic_id_file" \
+  --compare unforced-retry --request-partitions 4 --guarded-result-update false \
+  --http-cpu-window --isolated-roles --isolated-mock-memory-mib 384 --mock-memory-boundaries-only \
+  --campaign-precheck-batch true --campaign-write-limit 1 --schedule-lead-seconds 240 --extended-timeouts \
+  --campaign-http-limit 2 --campaign-cpus 0-3 --receipt-storage volume \
+  --campaign-preload --campaign-preload-discovery-delay-ms 10000 --precheck-100k \
+  --campaign-completion-batch-size "$result_size"
+```
+
+결과 크기별 카운터와 MySQL 트랜잭션 종료 후 `STATUS_COMMITTED` 카운터를 대조했다. 결과 커밋 집계에는 성공 묶음과 워커의 개별 결과 저장이 포함된다. 선점 커밋은 따로 집계했다. MySQL 내구성 설정은 기존 `innodb_flush_log_at_trx_commit=1`, `sync_binlog=1`을 사용했다. [MySQL 8.4 트랜잭션 문서](https://dev.mysql.com/doc/refman/8.4/en/optimizing-innodb-transaction-management.html)
+
+### 실제 커밋 수와 성능 목표
+
+| 지표 | 최대 5건 | 최대 10건 |
+| --- | ---: | ---: |
+| 선점 커밋 | 20,012회 | 20,126회 |
+| 결과 커밋 | 20,068회 | 13,608회 |
+| 결과 중 개별 커밋 | 0회 | 126회 |
+| 전체 쓰기 커밋 | 40,080회 | 33,734회 |
+| 결과 묶음 평균 크기 | 4.98건 | 7.41건 |
+| 설정한 상한까지 찬 커밋 | 19,925회 | 6,020회 |
+| 마지막 Mock 수락 (120초 이내) | 176.119초 · 미달 | 432.077초 · 미달 |
+| 발송 중 실시간 API p95 (50ms 이하) | 30.35ms (823건) · 충족 | 146.24ms (1,761건) · 미달 |
+| 평균 고유 Mock 수락/초 | 567.80건 | 231.44건 |
+
+최대 10건에서 결과 커밋은 6,460회(32.19%), 선점을 포함한 쓰기 커밋은 6,346회(15.83%) 줄었다. 6~10건 묶음은 8,865회였다. 10건 회차의 마지막 수락은 255.958초 길었고 API p95는 115.88ms 높았다. 두 목표 동시 충족은 0/2회였다.
+
+단계 평균은 허가 후 선점 6.00→12.22ms, 공급자 HTTP 호출 6.42→15.83ms, 결과 저장 5.66→25.49ms였다. 결과 저장 평균은 묶음 하나 또는 개별 결과 한 건의 저장 경과 시간이다. 같은 구간에서 MySQL I/O 대기 비율(PSI `some`)은 10.09→16.71%, Mock은 6.73→10.06%였다. 이전 384MiB 반복에서 마지막 수락은 166.478초와 498.222초로 갈렸다. 이번에는 각 조건을 한 번 관측해 묶음 크기가 만든 지연과 회차 편차를 분리하기 어렵다. [이전 반복 결과](#outbox-사전-로딩을-고정한-mock-메모리-10만-건-교차-비교)
+
+### 유실·중복과 강제 종료 복구
+
+완주한 두 회차의 고유 Mock 수락은 각각 100,000건이며 유실·중복 수락은 0건이다. 예열·실시간을 포함해 MySQL 발송 기록과 H2 영수증 207,484쌍, Outbox와 Kafka 이벤트 4,797건이 일치했다. 10건 회차의 타임아웃 재시도는 캠페인 63건·실시간 알림 2건이며, 모두 기존 영수증을 반환했다. Kafka 중복 이벤트, 회차별 19개 파티션의 최종 소비 지연, DLQ는 0건이었다.
+
+별도 MySQL·Kafka 복구 테스트에서 5건·10건 묶음의 마지막 결과를 쓰고 트랜잭션을 커밋하기 직전 원래 워커를 강제 종료했다. 이 테스트의 원래 워커는 묶음을 채우도록 테스트 전용 2초 타이머를 썼다. 종료 경계에서 다른 연결로 본 DB 완료와 Kafka 커밋 오프셋은 두 조건 모두 0이었다. 재시작한 워커에서 첫 수락 ID 전부가 H2와 MySQL에서 일치했고 최종 오프셋은 1이었다. 10건 회차의 HTTP 요청 20회는 고유 수락 10회와 기존 영수증 재응답 10회였다. [복구 테스트](../src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignBatchTest.java)
+
+집중 Gradle 테스트 13개, 부하 JUnit 2개, 이벤트 대조 2회, Python 테스트 126개를 새로 통과했다. 최초 예열 중단 시도는 부하 성공 수에 포함하지 않았다. 이전 메모리 결과와 이번 비교 자료의 재생성 파일이 각각 바이트 단위로 일치했다. 실험용 Docker 자원 잔여는 0개다. 이번 Gradle 실행은 결과 저장·오프셋 복구에 관련된 테스트만 대상으로 했다. [측정 자료](experiments/s9-local-campaign-result-batch-size-100k-2026-12-10.json)
+
 ## AWS가 필요한가
 
 별도 PC/서버가 있으면 AWS 없이도 부하 발생기와 앱을 다른 머신에 배치할 수 있다.

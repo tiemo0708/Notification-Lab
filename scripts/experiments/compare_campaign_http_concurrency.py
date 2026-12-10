@@ -42,7 +42,7 @@ def verify_settings(settings, reference, mocked_http_limit):
             assert value == reference[key], key
 
 
-def measured_http_worker(before, after, limit):
+def measured_http_worker(before, after, limit, *, result_batch_size=5):
     first, last = [worker["campaignHttpCalls"] for worker in (before, after)]
     for snapshot in (first, last):
         assert snapshot["limit"] == limit and snapshot["queueLimit"] == 10
@@ -56,7 +56,7 @@ def measured_http_worker(before, after, limit):
     return dict(
         limit=limit, providerCalls=starts, startsByConcurrency=counts,
         peak=max(active for active, count in enumerate(counts, 1) if count),
-        dbWrites=measured_gate(before, after, 1),
+        dbWrites=measured_gate(before, after, 1, result_batch_size=result_batch_size),
     )
 
 

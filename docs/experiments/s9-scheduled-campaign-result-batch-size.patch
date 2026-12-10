@@ -1,0 +1,65 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -146,7 +146,7 @@
+         assertThat(mysqlCpuLimit).as("fixed MySQL CPU quota").isEqualTo(2);
+         int targets = Integer.getInteger("campaign.delivery.targets", 10_000);
+         completionSize = Integer.getInteger("campaign.delivery.resultCommitSize", 1);
+-        assertThat(completionSize).isIn(1, 5);
++        assertThat(completionSize).isIn(1, 5, 10);
+         assertThat(campaignRate).isIn(200, 400, 1000);
+         ApiFailureObservationPlan observation = failureWindow ? new ApiFailureObservationPlan(
+                 ApiFailureObservationPlan.Profile.valueOf(System.getProperty("campaign.delivery.failureProfile", "PILOT")),
+@@ -345,7 +345,7 @@
+                                 report.put("campaignRoundRobinEnabled", configuredRoundRobin);
+                                 assertThat(campaign.getBeansOfType(
+                                         dev.jinhyeon.notificationlab.worker.CampaignCompletionBatch.Factory.class))
+-                                        .hasSize(completionSize == 5 ? 1 : 0);
++                                        .hasSize(completionSize > 1 ? 1 : 0);
+                                 report.put("campaignProfile", "campaign-flexible");
+                                 if (consumerComparison || partitionComparison || compressionComparison || windowComparison) report.put("campaignConsumerConfiguration", consumerConfiguration(campaign,
+                                         campaignConsumers, partitionComparison ? campaignPartitions + 3 : 6));
+@@ -547,7 +547,8 @@
+         campaignConsumers = consumers;
+         campaignPartitions = Integer.getInteger("campaign.delivery.campaignPartitions", 6);
+         partitionComparison = true;
+-        completionSize = 5;
++        completionSize = Integer.getInteger("campaign.delivery.resultCommitSize", 5);
++        assertThat(completionSize).isIn(5, 10);
+         try (var app = application("CAMPAIGN", true)) {
+             var writeLimit = app.getBeanProvider(CampaignWriteLimit.class).getIfAvailable();
+             var httpCalls = app.getBeanProvider(CampaignHttpCalls.class).getIfAvailable();
+@@ -589,7 +590,7 @@
+                 if (writeLimit != null) {
+                     state.put("campaignWrites", writeLimit.snapshot());
+                     var results = new LinkedHashMap<Integer, Long>();
+-                    for (int size = 1; size <= 5; size++) results.put(size, (long) counter(app,
++                    for (int size = 1; size <= completionSize; size++) results.put(size, (long) counter(app,
+                             "notification.worker.campaign.completion.commits", "size", Integer.toString(size)));
+                     state.put("groupedResultCommitsBySize", results);
+                 }
+@@ -975,7 +976,7 @@
+             bySize.put(1, timerCount);
+         } else {
+             long saved = 0;
+-            for (int size = 1; size <= 5; size++) {
++            for (int size = 1; size <= completionSize; size++) {
+                 var counter = registry.get("notification.worker.campaign.completion.commits")
+                         .tag("size", String.valueOf(size)).counter();
+                 long count = (long) counter.count();
+@@ -1062,7 +1063,7 @@
+                         "--app.worker.queue-capacity=0", "--app.campaign.batch.enabled=" + !live,
+                         "--app.async.relay.publish-batch-size=" + (lane.equals("CAMPAIGN") ? Integer.getInteger("campaign.delivery.publishBatchSize", 1) : 1),
+                         "--app.campaign.batch.grouped-outbox=true",
+-                        "--app.worker.campaign-completion-batch-enabled=" + (lane.equals("CAMPAIGN") && completionSize == 5),
++                        "--app.worker.campaign-completion-batch-enabled=" + (lane.equals("CAMPAIGN") && completionSize > 1),
+                         "--app.campaign.batch.chunk-size=100", "--app.async.relay-enabled=" + enableRelay, "--app.async.worker-enabled=" + enableWorker,
+                         "--app.traffic.split-enabled=true", "--app.traffic.lane=" + lane,
+                         "--app.traffic.campaign-rate=" + campaignRate, "--app.traffic.campaign-burst=20",
+@@ -1078,6 +1079,7 @@
+                                 ? System.getProperty("campaign.delivery.offsetMode", "RECORD") : "RECORD")));
+         if (lane.equals("CAMPAIGN") && live) {
+             arguments.add("--spring.profiles.active=campaign-flexible");
++            if (completionSize > 1) arguments.add("--app.worker.campaign-completion-batch-size=" + completionSize);
+             if (Boolean.getBoolean("campaign.delivery.balancedPartitionRouting")) {
+                 arguments.add("--app.async.relay.campaign-chunk-round-robin=true");
+             }
