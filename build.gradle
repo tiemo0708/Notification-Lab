@@ -113,6 +113,15 @@ tasks.register('mockServerJar', org.springframework.boot.gradle.tasks.bundling.B
 }
 tasks.named('assemble') { dependsOn tasks.named('mockServerJar') }
 
+tasks.register('preparedCampaignRuntime', Sync) {
+    group = 'verification'
+    description = 'Stage the API and HTTP Mock runtime for the prepared campaign experiment'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from([sourceSets.main.output, sourceSets.mockServer.output]) { into 'classes' }
+    from([configurations.runtimeClasspath, configurations.mockServerRuntimeClasspath]) { into 'lib' }
+    into(layout.buildDirectory.dir('preparedCampaignRuntime'))
+}
+
 // Explicit single-campaign expansion; bootRun never launches a campaign job automatically.
 tasks.register('campaignBatch', JavaExec) {
     group = 'application'

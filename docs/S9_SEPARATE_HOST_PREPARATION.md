@@ -3591,6 +3591,30 @@ HTTP Mock의 5건 응답을 타임아웃으로 놓친 뒤 H2에 저장된 영수
 
 부하 JUnit 2개와 이벤트 대조 2회, Python 검증 도구 테스트 126개가 새로 통과했다. 정순·역순 보고서를 원본에서 각각 다시 만들어 바이트 단위로 확인했다. 이 실험이 만든 Docker 컨테이너·네트워크·볼륨은 정리했다. [정순 자료](experiments/s9-local-campaign-http-batch-100k-2026-12-10.json) · [역순 자료](experiments/s9-local-campaign-http-batch-reverse-100k-2026-12-10.json)
 
+## 사전 준비형 캠페인 100만 건 60초 실험
+
+2026-12-10 KST에 같은 Mac의 Docker Desktop에서 합성 캠페인 100만 건을 두 번 발송했다. 트리거 전에 대상 식별자와 메시지, MySQL의 묶음별 준비 레코드를 구성했다. 트리거 후 Kafka 8파티션·8컨슈머가 최대 1,000명을 담은 HTTP 요청을 보내고, 로컬 Mock이 대상별 발송 영수증을 저장하고 동기화한 뒤 202를 응답했다. 마지막 수락 시간은 트리거부터 마지막 검증된 HTTP 202 응답 본문을 받은 시점까지다. 동시에 기존 실시간 접수 API에 응답 뒤 200ms 간격으로 요청을 보냈다.
+
+| 로컬 실행 | 고유 Mock 수락 | 마지막 수락 | MySQL 결과·Kafka 오프셋 완료 | 실시간 API p95 | 유실·중복 수락 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10만 건 예비 확인 | 100,000건 | 2.488초 | 2.784초 | 30.10ms (12건) | 0건·0건 |
+| 100만 건 첫 실행 | 1,000,000건 | 24.997초 | 25.188초 | 10.06ms (122건) | 0건·0건 |
+| 100만 건 현재 소스 재빌드 | 1,000,000건 | 24.999초 | 25.009초 | 15.92ms (121건) | 0건·0건 |
+
+100만 건 두 회차 모두 약 40,000건/초였다. 준비 단계는 발송 타이머 밖에 뒀다. 재빌드 회차에서 대상 바이트와 MySQL 준비 레코드를 만드는 데 0.373초가 걸렸고, 앱 시작 및 실시간 예열은 별도로 수행했다. 마지막 수락과 별도로 모든 준비 묶음의 MySQL 영수증을 Mock 파일과 비교했으며, Kafka 최종 오프셋도 두 회차 각각 1,000건 모두 일치했다.
+
+Mock은 각 묶음에서 계획된 대상 식별자와 요청 해시를 검사한다. 대상별 영수증을 임시 파일에 쓴 뒤 강제 동기화하고 원자적으로 이름을 바꾼 뒤 디렉터리를 동기화한다. Kafka 발행 ACK 이후 MySQL 준비 레코드의 발행 완료를 기록하고, 컨슈머는 결과 영수증 커밋 이후 오프셋을 확정한다. Mock이 기존 묶음을 재수락할 때는 저장된 영수증을 반환한다. 두 번째 회차에서 Mock에 SIGKILL을 보내고 재시작한 뒤 첫 묶음과 마지막 묶음의 영수증을 대조했다. 중복 요청과 충돌 검증을 포함한 관련 Gradle 테스트 21개가 통과했다. [Java 저장 장치 동기화](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/channels/FileChannel.html#force(boolean))
+
+성능 수치의 범위는 위의 사전 준비형 로컬 실험 경로와 Mock의 고유 수락이다. MySQL은 이 경로의 대상별 영수증을 묶음 레코드에 저장한다. 복구 측정 범위는 Mock 프로세스 재시작과 기존 영수증 반환이다.
+
+```bash
+./gradlew --offline --console=plain preparedCampaignRuntime
+python3 -B -m scripts.run_prepared_campaign build/preparedCampaignRuntime \
+  build/reports/prepared-campaign-million-recheck --targets 1000000 --verify-mock-restart
+```
+
+새 출력 디렉터리를 사용한다. 실행기는 내부 Docker 네트워크와 실험용 MySQL·Kafka·H2/파일 Mock을 만들고 확인 후 정리한다. [측정 자료와 원본 해시](experiments/s9-local-prepared-campaign-1m-60s-2026-12-10.json)
+
 ## AWS가 필요한가
 
 별도 PC/서버가 있으면 AWS 없이도 부하 발생기와 앱을 다른 머신에 배치할 수 있다.
