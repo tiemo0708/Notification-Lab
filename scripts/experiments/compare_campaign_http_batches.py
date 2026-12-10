@@ -15,6 +15,10 @@ from .summarize_campaign_processes import binary_manifest, read
 from .summarize_campaign_role_cpu import MIB, ROLES
 
 
+FORWARD = ((1, 1), (2, 5))
+REVERSE = ((3, 5), (4, 1))
+
+
 def wire_calls(report, workers, max_items):
     audit = report["retryEvidence"]["httpAudit"]
     single = audit["measuredSingleHttpRequests"]
@@ -35,19 +39,13 @@ def wire_calls(report, workers, max_items):
             "meanItemsPerRequest": items / calls, "mockObservedPeak": audit["measuredHttpPeak"]}
 
 
-def compare(root, runtime, reference):
-    previous = read(reference)
-    changes = read(root / "runtime-comparison.json")
-    assert changes["previous"] == previous["conditions"]["runtime"]
-    assert changes["measured"] == binary_manifest(runtime) and changes["previous"]["lib"] == changes["measured"]["lib"]
-    common = {**previous["conditions"], "runtime": changes["measured"]}
-    finished = datetime.fromisoformat(previous["runs"][-1]["finishedUtc"])
+def measure_pair(root, runtime, common, order, previous_finish):
     runs, cleanup = [], {}
-    for index, max_items in enumerate((1, 5), 1):
+    for index, max_items in order:
         directory = root / f"{index:02}-http-batch-{max_items}"
         settings, run, docker = campaign_100k_trial(directory, runtime, True)
-        assert finished <= datetime.fromisoformat(run["startedUtc"])
-        finished = datetime.fromisoformat(run["finishedUtc"])
+        assert datetime.fromisoformat(previous_finish) <= datetime.fromisoformat(run["startedUtc"])
+        previous_finish = run["finishedUtc"]
         expected_flags = {CAMPAIGN_CLAIM_BATCH_SIZE + "10", CAMPAIGN_HTTP_BATCH_SIZE + str(max_items)}
         for field in ("flags", "peerExperimentFlags"):
             assert all(settings[field].count(flag) == 1 for flag in expected_flags)
@@ -70,16 +68,37 @@ def compare(root, runtime, reference):
                      "outboxKafka": {key: events[key] for key in ("outbox", "read", "distinctMatched", "repeatedEvents")},
                      "ioSomePercent": {role: groups[role]["ioSomePercent"] for role in ("mysql", "mock")}})
         cleanup[directory.name] = docker
-    single, grouped = runs
+    return runs, cleanup
+
+
+def five_minus_one(runs):
+    single, grouped = sorted(runs, key=lambda run: run["maxItemsPerHttpRequest"])
+    assert (single["maxItemsPerHttpRequest"], grouped["maxItemsPerHttpRequest"]) == (1, 5)
     return {
-        "conditions": common, "fixedClaimBatchSize": 10,
-        "reference": {"report": reference.name, "sha256": sha256(reference)},
-        "runtimeComparison": changes, "runs": runs, "docker": cleanup,
-        "fiveMinusOne": {
-            "mockObservedRequests": grouped["http"]["mockObservedRequests"] - single["http"]["mockObservedRequests"],
-            "lastAcceptanceMs": grouped["acceptanceMs"]["last"] - single["acceptanceMs"]["last"],
-            "realtimeP95Ms": grouped["realtimeApi"]["p95"] - single["realtimeApi"]["p95"],
-        },
+        "mockObservedRequests": grouped["http"]["mockObservedRequests"] - single["http"]["mockObservedRequests"],
+        "lastAcceptanceMs": grouped["acceptanceMs"]["last"] - single["acceptanceMs"]["last"],
+        "realtimeP95Ms": grouped["realtimeApi"]["p95"] - single["realtimeApi"]["p95"],
+    }
+
+
+def compare(root, runtime, reference, *, reverse_of=None):
+    previous = read(reference)
+    changes = read(root / "runtime-comparison.json")
+    assert changes["previous"] == previous["conditions"]["runtime"]
+    assert changes["measured"] == binary_manifest(runtime) and changes["previous"]["lib"] == changes["measured"]["lib"]
+    common = {**previous["conditions"], "runtime": changes["measured"]}
+    shared = {"conditions": common, "fixedClaimBatchSize": 10,
+              "reference": {"report": reference.name, "sha256": sha256(reference)}, "runtimeComparison": changes}
+    runs, cleanup = measure_pair(root, runtime, common, FORWARD, previous["runs"][-1]["finishedUtc"])
+    forward = {**shared, "runs": runs, "docker": cleanup, "fiveMinusOne": five_minus_one(runs)}
+    if reverse_of is None:
+        return forward
+
+    assert forward == read(reverse_of)
+    reverse_runs, reverse_cleanup = measure_pair(root, runtime, common, REVERSE, runs[-1]["finishedUtc"])
+    return {
+        **shared, "runs": reverse_runs, "docker": reverse_cleanup, "fiveMinusOne": five_minus_one(reverse_runs),
+        "forwardComparison": {"report": reverse_of.name, "sha256": sha256(reverse_of), "fiveMinusOne": forward["fiveMinusOne"]},
     }
 
 
@@ -87,8 +106,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for argument in ("root", "runtime", "reference", "output"):
         parser.add_argument(argument, type=Path)
+    parser.add_argument("--reverse-of", type=Path, help="Published evidence for the single-to-grouped pair")
     args = parser.parse_args()
     if not __debug__:
         parser.error("Evidence verification requires Python assertions")
-    result = compare(args.root, args.runtime, args.reference)
+    result = compare(args.root, args.runtime, args.reference, reverse_of=args.reverse_of)
     args.output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
