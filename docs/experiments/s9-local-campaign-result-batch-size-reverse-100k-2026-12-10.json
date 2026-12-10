@@ -1,0 +1,510 @@
+{
+  "conditions": {
+    "flags": [
+      "-Xms128m",
+      "-Xmx768m",
+      "-XX:ActiveProcessorCount=4",
+      "-Djunit.jupiter.execution.timeout.test.method.default=20m",
+      "-Dcampaign.delivery.partitionComparison=true",
+      "-Dcampaign.delivery.consumerComparison=true",
+      "-Dcampaign.delivery.resultCommitSize=5",
+      "-Dcampaign.delivery.apiTiming=true",
+      "-Dcampaign.delivery.campaignWorkerDbTiming=true",
+      "-Dcampaign.delivery.transientQuotaRecovery=true",
+      "-Dapp.worker.campaign-claim-batch-enabled=true",
+      "-Dapp.worker.campaign-attempt-multirow-enabled=true",
+      "-Dapp.worker.campaign-event-lookup-batch-enabled=false",
+      "-Dcampaign.delivery.mysqlCpuLimit=2",
+      "-Dcampaign.delivery.campaignRate=1000",
+      "-Dcampaign.delivery.workerWriteLimit=1",
+      "-Dcampaign.delivery.workerHttpLimit=2",
+      "-Dcampaign.delivery.mockCheckpointMinutes=15",
+      "-Dcampaign.delivery.load=true",
+      "-Dcampaign.delivery.targets=100000",
+      "-Dcampaign.delivery.precheck100k=true",
+      "-Dapp.worker.campaign-guarded-result-update-enabled=false",
+      "-Dapp.worker.campaign-precheck-batch-enabled=true",
+      "-Dcampaign.delivery.httpCpuWindow=true",
+      "-Dcampaign.delivery.isolatedRoles=true",
+      "-Dcampaign.delivery.warmHttpTiming=true",
+      "-Dcampaign.delivery.campaignConsumers=2",
+      "-Dcampaign.delivery.campaignPartitions=4",
+      "-Dcampaign.delivery.scheduleLeadSeconds=240",
+      "-Dcampaign.delivery.balancedPartitionRouting=true",
+      "-Dcampaign.delivery.twoWorkerProcesses=true",
+      "-Dcampaign.delivery.observeUnforced=true"
+    ],
+    "peerExperimentFlags": [
+      "-Dcampaign.delivery.partitionComparison=true",
+      "-Dcampaign.delivery.consumerComparison=true",
+      "-Dcampaign.delivery.resultCommitSize=5",
+      "-Dcampaign.delivery.apiTiming=true",
+      "-Dcampaign.delivery.campaignWorkerDbTiming=true",
+      "-Dcampaign.delivery.transientQuotaRecovery=true",
+      "-Dapp.worker.campaign-claim-batch-enabled=true",
+      "-Dapp.worker.campaign-attempt-multirow-enabled=true",
+      "-Dapp.worker.campaign-event-lookup-batch-enabled=false",
+      "-Dcampaign.delivery.mysqlCpuLimit=2",
+      "-Dcampaign.delivery.campaignRate=1000",
+      "-Dcampaign.delivery.workerWriteLimit=1",
+      "-Dcampaign.delivery.workerHttpLimit=2",
+      "-Dcampaign.delivery.mockCheckpointMinutes=15",
+      "-Dcampaign.delivery.load=true",
+      "-Dcampaign.delivery.targets=100000",
+      "-Dcampaign.delivery.precheck100k=true",
+      "-Dapp.worker.campaign-guarded-result-update-enabled=false",
+      "-Dapp.worker.campaign-precheck-batch-enabled=true",
+      "-Dcampaign.delivery.httpCpuWindow=true",
+      "-Dcampaign.delivery.mockMemoryProfile=true",
+      "-Dcampaign.delivery.isolatedRoles=true",
+      "-Dcampaign.delivery.warmHttpTiming=true",
+      "-Dcampaign.delivery.campaignConsumers=2",
+      "-Dcampaign.delivery.campaignPartitions=4",
+      "-Dcampaign.delivery.scheduleLeadSeconds=240",
+      "-Dcampaign.delivery.balancedPartitionRouting=true",
+      "-Dcampaign.delivery.twoWorkerProcesses=true",
+      "-Dcampaign.delivery.observeUnforced=true"
+    ],
+    "environment": {
+      "images": {
+        "mysql": "mysql:8.4.8",
+        "kafka": "apache/kafka:4.0.2",
+        "redis": "redis:7.4.11-alpine",
+        "app": "eclipse-temurin:21-jre"
+      },
+      "imageIds": {
+        "mysql": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+        "kafka": "sha256:d6d91fc218402c6de180183ec7bab31599ecf316810a6e232ac880db00812900",
+        "redis": "sha256:ec4f171e9ff071bb2a1c936057d3be00206069b028b6c0d61df2477e1dd02c42",
+        "app": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0"
+      },
+      "docker": {
+        "vcpus": 10,
+        "memoryBytes": 8319438848,
+        "cgroup": "2",
+        "architecture": "aarch64"
+      }
+    },
+    "cpuSet": "0-3",
+    "mysqlDurability": {
+      "campaign": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      },
+      "realtime": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      }
+    },
+    "mysqlOptions": [
+      "--default-time-zone=+00:00",
+      "--innodb-buffer-pool-size=536870912"
+    ],
+    "runtime": {
+      "lib": {
+        "files": 121,
+        "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+      },
+      "classes": {
+        "files": 394,
+        "sha256": "ef446f7c62862fc22e0279cca7b6d6b0d6c5da36f7c2b5c33b4533d43218c991"
+      }
+    },
+    "campaignProfile": "campaign-flexible",
+    "mock": {
+      "mode": "SUCCESS",
+      "delayMs": 1,
+      "delayedResponses": 0
+    },
+    "quota": {
+      "realtimeRate": 800,
+      "totalRate": 1800,
+      "totalBurst": 100,
+      "campaignBurst": 20,
+      "realtimeBurst": 80,
+      "campaignRate": 1000
+    },
+    "storage": {
+      "h2": "ext4",
+      "mysql": "ext4"
+    }
+  },
+  "reference": {
+    "report": "s9-local-campaign-outbox-mock-memory-100k-2026-12-09.json",
+    "sha256": "aa7da2f081c7982082a63c0ac1d3cc0f917d865ceb0ef7a70d229508e7076bb9"
+  },
+  "runtimeComparison": {
+    "previous": {
+      "lib": {
+        "files": 121,
+        "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+      },
+      "classes": {
+        "files": 394,
+        "sha256": "56031e5d623d73ff476d687c539aa8384338187f6dcaed90f7a975301489e2b9"
+      }
+    },
+    "measured": {
+      "lib": {
+        "files": 121,
+        "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+      },
+      "classes": {
+        "files": 394,
+        "sha256": "ef446f7c62862fc22e0279cca7b6d6b0d6c5da36f7c2b5c33b4533d43218c991"
+      }
+    },
+    "changedClasses": {
+      "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest$Audit.class": {
+        "old": "88163db9a5a51e8fec7840d3e5a368b66b51c87293fc1d27cd701324333b3c1b",
+        "new": "eff24537bf6a62c49dba3335d137b77db7f4601eded07ee43b2c5a121128d024"
+      },
+      "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest$AuditConfiguration$1.class": {
+        "old": "655ad8ee20238235061d3814ec85bb99b91f6e87e10e09ecdf185958ac2c0a42",
+        "new": "f7baa8975a293eca664ed3b5c4ebfa6ba546e6bfddfdeaacefde39f6244f5973"
+      },
+      "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest$AuditConfiguration.class": {
+        "old": "bf85c0935cd3cf584446fcd8e3e6949374f5ff0b283689dfaaae7dfe900f43d6",
+        "new": "c60df373b39d1a1db3e3a0f5defcda0d93144676241cab8a4d06d2e90f6d9cd1"
+      },
+      "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest$CampaignHttpConfiguration.class": {
+        "old": "14462900107bef8b4f6946a0a6493acd98d2eccf2dbc496c91f183bdc9b97b90",
+        "new": "0ecf5a78e5d9a29a1fcad60e3d08518f35cdf6104135eea989b9e26ede730164"
+      },
+      "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest$Probe.class": {
+        "old": "787039025c7218fcb930f3e7e85212d28632ab3950d256915b7e50b673b9d69a",
+        "new": "6e8458bce6a21dedc3b524581a582fb0cb46dd752d9feb8de6139b58580680e3"
+      },
+      "dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.class": {
+        "old": "42fa43bf6b7e321ef67f5fdb69d5fea046377a65cb208debd31c99c52c63dad4",
+        "new": "44687450fc6d7dd52d43add4b998ec8bb13f32de7ec5f10f199bbc888c4174a4"
+      },
+      "dev/jinhyeon/notificationlab/config/CampaignCompletionConfiguration.class": {
+        "old": "bbdccb34c017dd023d71e0d6329cf4867e84ae6cb34ac4b728b1730635db7cbf",
+        "new": "48d8364802586b12901e2114407c45bdc1a89babefdb3cc338d11cc3cbdee6e2"
+      },
+      "dev/jinhyeon/notificationlab/worker/CampaignCompletionBatches$Accepted.class": {
+        "old": "f60f07efa9aa379ff84a451ba1147e9b1c1e91029d2cb14067de255677a2be0a",
+        "new": "0bb9436c8ba6a0c7ffb0b6c6ca120a2a0e7cde0dd922ecfb5399234a53948dba"
+      },
+      "dev/jinhyeon/notificationlab/worker/CampaignCompletionBatches$Buffer.class": {
+        "old": "d598dc94bc6860aa9b381732d6d47d81d5a9222f407461041b1249d7f0273cc0",
+        "new": "5e1aa71dee4472860dfcf34666aff43241e3ed402dd6e23da8fb2f1aa830983a"
+      },
+      "dev/jinhyeon/notificationlab/worker/CampaignCompletionBatches.class": {
+        "old": "ab9f7de67894a5a5650da8b2473bcd350bb2f67206453fb5efb720e174e005f2",
+        "new": "82aa34e646aed0c3515a6408c18bb5198de5c887e62cf10571415238c9a2028b"
+      }
+    },
+    "provenOldClasses": 10
+  },
+  "runs": [
+    {
+      "resultBatchSize": 10,
+      "mode": "preload",
+      "startedUtc": "2026-12-10T01:15:09.512216+00:00",
+      "finishedUtc": "2026-12-10T01:22:21.843878+00:00",
+      "acceptanceMs": {
+        "first": 323.259387,
+        "p95": 148411.159511,
+        "last": 156227.039959
+      },
+      "acceptedPerSecond": 640.0940581492414,
+      "realtimeApi": {
+        "count": 736,
+        "p95": 26.173542,
+        "max": 83.049041,
+        "p99": 45.723082999999995,
+        "p50": 7.206917
+      },
+      "preparationCounters": {
+        "failures": 0,
+        "hits": 0,
+        "loadedChunks": 0,
+        "lookups": 24,
+        "reads": 4
+      },
+      "measuredCounters": {
+        "failures": 0,
+        "hits": 200,
+        "loadedChunks": 400,
+        "lookups": 826,
+        "reads": 70
+      },
+      "workersMeasuredCounters": {
+        "campaign-a": {
+          "failures": 0,
+          "hits": 100,
+          "loadedChunks": 200,
+          "lookups": 410,
+          "reads": 35
+        },
+        "campaign-b": {
+          "failures": 0,
+          "hits": 100,
+          "loadedChunks": 200,
+          "lookups": 416,
+          "reads": 35
+        }
+      },
+      "integrity": {
+        "campaignAccepted": 100000,
+        "missing": 0,
+        "duplicateAcceptances": 0,
+        "matchedReceipts": 103186,
+        "extraAttempts": 0,
+        "idempotencyReplays": 0,
+        "lag": 0,
+        "dlq": 0,
+        "partitions": 19,
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "rawReportSha256": "c559dbdcf33de22cf88f198af53d2d03b9095fd015870228872449327e22a1c3",
+      "checkpointSha256": "0c562d96324ead219bcde13b6da3122bc434be79b9b4f652cfac921eabcef275",
+      "preloaderReads": {
+        "method": "Subtract one proven target load per worker from the shared discovery and target read counter",
+        "total": 74,
+        "discoveryQueries": 72,
+        "targetLoadQueries": 2,
+        "workers": {
+          "campaign-a": {
+            "targetLoads": 1,
+            "discoveryBeforeSnapshot": 2,
+            "discoveryAfterSnapshot": 34
+          },
+          "campaign-b": {
+            "targetLoads": 1,
+            "discoveryBeforeSnapshot": 2,
+            "discoveryAfterSnapshot": 34
+          }
+        },
+        "scheduledUtc": "2026-12-10T01:19:37Z",
+        "warmCompletedUtc": "2026-12-10T01:16:38.723108846Z",
+        "baselineCompletedUtc": "2026-12-10T01:16:50.000642962Z"
+      },
+      "discoveryDelayMs": 10000,
+      "goals": {
+        "lastAcceptanceLimitMs": 120000,
+        "realtimeP95LimitMs": 50,
+        "lastAcceptanceMet": false,
+        "realtimeP95Met": true,
+        "bothMet": false
+      },
+      "commits": {
+        "claimCommits": 20023,
+        "resultCommits": 10237,
+        "totalWriteCommits": 30260,
+        "groupedResultCommits": 10237,
+        "individualResultCommits": 0,
+        "groupedSuccesses": 100000,
+        "groupedResultCommitsBySize": {
+          "1": 34,
+          "2": 26,
+          "3": 27,
+          "4": 36,
+          "5": 178,
+          "6": 53,
+          "7": 51,
+          "8": 60,
+          "9": 76,
+          "10": 9696
+        },
+        "meanGroupedSize": 9.768486861385172
+      },
+      "workerStages": {
+        "worker.claim.initial": {
+          "calls": 20025,
+          "meanMs": 0.8382380473907615
+        },
+        "worker.claim.admitted": {
+          "calls": 20023,
+          "meanMs": 5.8259871358937225
+        },
+        "worker.provider": {
+          "calls": 100000,
+          "meanMs": 5.55017537877
+        },
+        "worker.complete": {
+          "calls": 10237,
+          "meanMs": 7.805619428250462
+        }
+      },
+      "ioSomePercent": {
+        "mysql": 9.216962209725663,
+        "mock": 5.9857219363213465
+      }
+    },
+    {
+      "resultBatchSize": 5,
+      "mode": "preload",
+      "startedUtc": "2026-12-10T01:22:26.943002+00:00",
+      "finishedUtc": "2026-12-10T01:29:58.857853+00:00",
+      "acceptanceMs": {
+        "first": 302.032419,
+        "p95": 172775.933888,
+        "last": 182678.769628
+      },
+      "acceptedPerSecond": 547.4089857493356,
+      "realtimeApi": {
+        "p99": 55.200832999999996,
+        "p50": 7.937333,
+        "count": 854,
+        "p95": 24.853084000000003,
+        "max": 138.167625
+      },
+      "preparationCounters": {
+        "failures": 0,
+        "hits": 0,
+        "loadedChunks": 400,
+        "lookups": 24,
+        "reads": 6
+      },
+      "measuredCounters": {
+        "failures": 0,
+        "hits": 200,
+        "loadedChunks": 0,
+        "lookups": 853,
+        "reads": 72
+      },
+      "workersMeasuredCounters": {
+        "campaign-a": {
+          "failures": 0,
+          "hits": 100,
+          "loadedChunks": 0,
+          "lookups": 420,
+          "reads": 36
+        },
+        "campaign-b": {
+          "failures": 0,
+          "hits": 100,
+          "loadedChunks": 0,
+          "lookups": 433,
+          "reads": 36
+        }
+      },
+      "integrity": {
+        "campaignAccepted": 100000,
+        "missing": 0,
+        "duplicateAcceptances": 0,
+        "matchedReceipts": 103304,
+        "extraAttempts": 0,
+        "idempotencyReplays": 0,
+        "lag": 0,
+        "dlq": 0,
+        "partitions": 19,
+        "junit": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      },
+      "rawReportSha256": "bb74f418fec17ecc55ac367390b200d3d8d4bfdfb66a725ab609bb8411bbf5c7",
+      "checkpointSha256": "e3c95a472d36ad52a31a187326e8d010f275a394ac68c23ed3466ba001ff6a26",
+      "preloaderReads": {
+        "method": "Subtract one proven target load per worker from the shared discovery and target read counter",
+        "total": 78,
+        "discoveryQueries": 76,
+        "targetLoadQueries": 2,
+        "workers": {
+          "campaign-a": {
+            "targetLoads": 1,
+            "discoveryBeforeSnapshot": 2,
+            "discoveryAfterSnapshot": 36
+          },
+          "campaign-b": {
+            "targetLoads": 1,
+            "discoveryBeforeSnapshot": 2,
+            "discoveryAfterSnapshot": 36
+          }
+        },
+        "scheduledUtc": "2026-12-10T01:26:47Z",
+        "warmCompletedUtc": "2026-12-10T01:23:58.436276841Z",
+        "baselineCompletedUtc": "2026-12-10T01:24:09.911250721Z"
+      },
+      "discoveryDelayMs": 10000,
+      "goals": {
+        "lastAcceptanceLimitMs": 120000,
+        "realtimeP95LimitMs": 50,
+        "lastAcceptanceMet": false,
+        "realtimeP95Met": true,
+        "bothMet": false
+      },
+      "commits": {
+        "claimCommits": 20050,
+        "resultCommits": 20102,
+        "totalWriteCommits": 40152,
+        "groupedResultCommits": 20102,
+        "individualResultCommits": 0,
+        "groupedSuccesses": 100000,
+        "groupedResultCommitsBySize": {
+          "1": 51,
+          "2": 42,
+          "3": 53,
+          "4": 74,
+          "5": 19882
+        },
+        "meanGroupedSize": 4.974629390110437
+      },
+      "workerStages": {
+        "worker.claim.initial": {
+          "calls": 20050,
+          "meanMs": 0.770362486882793
+        },
+        "worker.claim.admitted": {
+          "calls": 20050,
+          "meanMs": 5.677249602992519
+        },
+        "worker.provider": {
+          "calls": 100000,
+          "meanMs": 6.66344256027
+        },
+        "worker.complete": {
+          "calls": 20102,
+          "meanMs": 5.467983398219083
+        }
+      },
+      "ioSomePercent": {
+        "mysql": 9.986281187228263,
+        "mock": 7.853162088351939
+      }
+    }
+  ],
+  "tenMinusFive": {
+    "claimCommits": -27,
+    "resultCommits": -9865,
+    "totalWriteCommits": -9892,
+    "lastAcceptanceMs": -26451.729669000022,
+    "realtimeP95Ms": 1.3204579999999986
+  },
+  "docker": {
+    "03-result-10": {
+      "containers": [],
+      "networks": [],
+      "volumes": []
+    },
+    "04-result-5": {
+      "containers": [],
+      "networks": [],
+      "volumes": []
+    }
+  },
+  "forwardComparison": {
+    "report": "s9-local-campaign-result-batch-size-100k-2026-12-10.json",
+    "sha256": "997acbcf25601fbf39693f53932dd9ff2bd07be42f8c92946c0ed2e1b8451964",
+    "tenMinusFive": {
+      "claimCommits": 114,
+      "resultCommits": -6460,
+      "totalWriteCommits": -6346,
+      "lastAcceptanceMs": 255958.19707899998,
+      "realtimeP95Ms": 115.88374899999998
+    }
+  }
+}
