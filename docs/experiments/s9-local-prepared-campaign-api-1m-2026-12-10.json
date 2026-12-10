@@ -1,0 +1,84 @@
+{
+  "scope": "Local synthetic campaign invoked through POST /campaigns and POST /campaigns/{id}/start, through the last verified HTTP Mock receipt",
+  "runtimeCommit": "b7033ad59441c2e1fced172e37f04b39354ead99",
+  "sourceScope": "Same local worktree as the earlier API trial, including pre-existing changes to the standard delivery path. The prepared runtime matches the commit above.",
+  "command": "./gradlew --offline --console=plain preparedCampaignApiTrial -PpreparedCampaignTargets=1000000",
+  "environment": {
+    "java": "21.0.6",
+    "dockerDesktopCpus": 10,
+    "dockerDesktopMemoryBytes": 8319438848,
+    "mysql": "8.4.8",
+    "kafka": "4.0.2",
+    "redis": "7.4.11-alpine",
+    "childJvmMaxHeapMiB": 384,
+    "childJvmActiveProcessorCount": 3
+  },
+  "runs": [
+    {
+      "run": 1,
+      "rawReportSha256": "806add547b6a3c572d3732065c0ab73c7e27b3fabfcbc1a93ce3a3a201a899ad",
+      "targetCountPerRun": 1000000,
+      "batchSize": 1000,
+      "kafkaPartitions": 8,
+      "campaignHttpConnections": 8,
+      "relayBatchesPerPoll": 2,
+      "relayPollDelayMs": 50,
+      "realtimeProbeDelayMs": 25,
+      "mysqlShared": false,
+      "separateRealtimeAndMockJvm": true,
+      "warmupRealtimeP95Ms": 42.5345,
+      "preparationApiSeconds": 2.389276458,
+      "lastAcceptanceLimitSeconds": 60.0,
+      "normal": {
+        "triggeredAtUtc": "2026-12-10T08:17:26.663618Z",
+        "lastAcceptanceSeconds": 44.656808,
+        "realtimeP95Ms": 38.834042,
+        "realtimeSamples": 943,
+        "realtimeErrors": 0,
+        "reconciliation": {
+          "uniqueMockAcceptances": 1000000,
+          "uniqueProviderReceipts": 1000000,
+          "matchedBatchReceipts": 1000,
+          "totalCommittedKafkaRecords": 1000,
+          "replayedBatches": 0,
+          "lost": 0,
+          "duplicateAcceptances": 0
+        }
+      },
+      "targetsMet": true
+    },
+    {
+      "run": 2,
+      "rawReportSha256": "a7a8cf3f256bd13f086a41f983db0e6514160c35fc15300dc58e2ca17d4d5995",
+      "targetCountPerRun": 1000000,
+      "batchSize": 1000,
+      "kafkaPartitions": 8,
+      "campaignHttpConnections": 8,
+      "relayBatchesPerPoll": 2,
+      "relayPollDelayMs": 50,
+      "realtimeProbeDelayMs": 25,
+      "mysqlShared": false,
+      "separateRealtimeAndMockJvm": true,
+      "warmupRealtimeP95Ms": 79.223375,
+      "preparationApiSeconds": 1.437915917,
+      "lastAcceptanceLimitSeconds": 60.0,
+      "normal": {
+        "triggeredAtUtc": "2026-12-10T08:19:09.009529Z",
+        "lastAcceptanceSeconds": 40.625152,
+        "realtimeP95Ms": 29.747791,
+        "realtimeSamples": 969,
+        "realtimeErrors": 0,
+        "reconciliation": {
+          "uniqueMockAcceptances": 1000000,
+          "uniqueProviderReceipts": 1000000,
+          "matchedBatchReceipts": 1000,
+          "totalCommittedKafkaRecords": 1000,
+          "replayedBatches": 0,
+          "lost": 0,
+          "duplicateAcceptances": 0
+        }
+      },
+      "targetsMet": true
+    }
+  ]
+}

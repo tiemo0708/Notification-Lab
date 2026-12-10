@@ -4,6 +4,8 @@
 
 ## 현재 구현과 다음 작업
 
+- **기존 캠페인 API로 로컬 100만 건을 발송해 60초·실시간 API p95 50ms를 두 번 충족했다.** 실시간 전용 MySQL·별도 JVM·Kafka 8파티션과 8컨슈머에서 생성·준비는 2.389초·1.438초, 시작 API 요청부터 마지막 Mock 수락은 44.657초·40.625초, 실시간 API p95는 38.83ms·29.75ms였다. 두 회차 모두 고유 영수증 100만 건을 MySQL과 대조했고 Kafka 오프셋도 일치했다. 유실·중복 수락은 0건이다. [검증 기록](S9_SEPARATE_HOST_PREPARATION.md#기존-캠페인-api에서-사전-준비한-100만-건) · [측정 자료](experiments/s9-local-prepared-campaign-api-1m-2026-12-10.json)
+
 - **기존 캠페인 API의 준비형 10만 건이 전용 실시간 MySQL·별도 JVM 구성에서 두 기준을 2회 충족했다.** 생성 시 `deliveryMode=PREPARED`로 묶음을 저장하고 동일 시작 API에서 발행한다. 마지막 고유 Mock 수락은 4.968초·4.359초, 실시간 API p95는 41.03ms·40.63ms였다. Mock 수락 후 DB 저장을 대기하는 Worker를 강제 종료한 두 회차 모두 재시작 후 유실·중복 수락 0건을 확인했다. 공유 MySQL 회차의 p95는 73.04~103.66ms였다. [검증 기록](S9_SEPARATE_HOST_PREPARATION.md#캠페인-api의-사전-준비형-10만-건-및-워커-재시작) · [측정 자료](experiments/s9-local-prepared-campaign-api-100k-2026-12-10.json)
 
 - **사전 준비형 캠페인 실험 경로에서 100만 건 60초와 실시간 API p95 50ms를 두 번 충족했다.** 대상별 식별자를 준비하고 Kafka에 HTTP 묶음 1,000개를 발행해 고유 Mock 수락 100만 건을 24.997초와 24.999초에 마쳤다. 실시간 API p95는 10.06ms와 15.92ms였고 유실·중복 수락은 각 회차 모두 0건이었다. 두 번째 회차는 현재 소스에서 빌드했고, Mock 강제 종료 후 첫 묶음과 마지막 묶음의 영수증을 재확인했다. 타이머는 합성 대상 준비 이후 시작했다. [실험 기록과 재현 명령](S9_SEPARATE_HOST_PREPARATION.md#사전-준비형-캠페인-100만-건-60초-실험) · [측정 자료](experiments/s9-local-prepared-campaign-1m-60s-2026-12-10.json)

@@ -58,7 +58,8 @@ import org.testcontainers.kafka.KafkaContainer;
 @Tag("prepared-campaign-api-trial")
 @Testcontainers
 class PreparedCampaignApiTrialTest {
-    private static final int TARGETS = 100_000;
+    private static final int TARGETS = Integer.parseInt(System.getProperty("preparedCampaign.targets", "100000"));
+    private static final boolean LARGE_RUN = TARGETS == 1_000_000;
     private static final int BATCHES = TARGETS / PreparedPushBatch.PAGE_SIZE;
     private static final int REALTIME_PROBE_DELAY_MS = 25;
     private static final TopicPartition FIRST = new TopicPartition(PreparedCampaignDelivery.TOPIC, 0);
@@ -85,7 +86,7 @@ class PreparedCampaignApiTrialTest {
 
     @Test
     @Timeout(260)
-    void measuresApiDeliveryAndRecoversAfterMockAcceptanceBeforeDatabaseCommit() throws Exception {
+    void verifiesPreparedCampaignThroughTheApi() throws Exception {
         Path journal = directory.resolve("prepared");
         boolean sharedMysql = Boolean.getBoolean("preparedCampaign.sharedMysql");
         try (var dedicated = sharedMysql ? null : mysqlContainer()) {
@@ -114,13 +115,14 @@ class PreparedCampaignApiTrialTest {
             awaitWorker(admin, first);
             var warm = new ArrayList<Double>();
             for (int i = 0; i < 30; i++) {
-                warm.add(probe(http, realtime));
+                Probe sample = probe(http, realtime);
+                assertThat(sample.accepted()).as("Realtime API warmup request").isTrue();
+                warm.add(sample.elapsedMs());
                 Thread.sleep(30);
             }
 
             URI campaignApi = origin(campaign.getWebServer().getPort());
-            UUID id = prepare(http, campaignApi, db);
-            NormalRun normal = normalRun(http, campaignApi, realtime, db, admin, journal, id);
+            Preparation prepared = prepare(http, campaignApi, db);
             var results = new LinkedHashMap<String, Object>();
             results.put("targetCountPerRun", TARGETS);
             results.put("batchSize", PreparedPushBatch.PAGE_SIZE);
@@ -132,15 +134,33 @@ class PreparedCampaignApiTrialTest {
             results.put("mysqlShared", realtimeDatabase == MYSQL);
             results.put("separateRealtimeAndMockJvm", true);
             results.put("warmupRealtimeP95Ms", percentile95(warm));
+            results.put("preparationApiSeconds", prepared.apiSeconds());
+            double limitSeconds = LARGE_RUN ? 60.0 : 120.0;
+            results.put("lastAcceptanceLimitSeconds", limitSeconds);
+            writeReport(results);
+
+            NormalRun normal;
+            try {
+                normal = normalRun(http, campaignApi, realtime, db, admin, journal, prepared.id());
+            } catch (Exception | AssertionError failure) {
+                try {
+                    results.put("incompleteNormalRun", progress(db, journal, prepared.id()));
+                    writeReport(results);
+                } catch (Exception reportFailure) {
+                    failure.addSuppressed(reportFailure);
+                }
+                throw failure;
+            }
             results.put("normal", normal);
             writeReport(results);
-            stop(first, false);
-            UUID recoveryId = prepare(http, campaignApi, db);
-            RecoveryRun recovery = recover(http, campaignApi, mock, db, admin, journal, recoveryId);
-
-            results.put("recovery", recovery);
-            writeReport(results);
-            assertThat(normal.lastAcceptanceSeconds()).isLessThanOrEqualTo(120.0);
+            if (!LARGE_RUN) {
+                stop(first, false);
+                UUID recoveryId = prepare(http, campaignApi, db).id();
+                results.put("recovery", recover(http, campaignApi, mock, db, admin, journal, recoveryId));
+                writeReport(results);
+            }
+            assertThat(normal.lastAcceptanceSeconds()).isLessThanOrEqualTo(limitSeconds);
+            assertThat(normal.realtimeErrors()).isZero();
             assertThat(normal.realtimeP95Ms()).isLessThanOrEqualTo(50.0);
         }
     }
@@ -160,7 +180,7 @@ class PreparedCampaignApiTrialTest {
         JSON.writerWithDefaultPrettyPrinter().writeValue(report.toFile(), results);
     }
 
-    private UUID prepare(HttpClient http, URI app, JdbcTemplate db) throws Exception {
+    private Preparation prepare(HttpClient http, URI app, JdbcTemplate db) throws Exception {
         String key = UUID.randomUUID().toString();
         String data = """
                 {"name":"prepared trial","title":"준비된 캠페인","body":"Synthetic measurement only",
@@ -168,6 +188,7 @@ class PreparedCampaignApiTrialTest {
                 """.formatted(TARGETS);
         long begin = System.nanoTime();
         var created = post(http, app, "/campaigns", data, key);
+        double apiSeconds = (System.nanoTime() - begin) / 1e9;
         assertThat(created.statusCode()).isEqualTo(201);
         var body = JSON.readTree(created.body());
         UUID id = UUID.fromString(body.path("campaignId").asText());
@@ -180,8 +201,8 @@ class PreparedCampaignApiTrialTest {
         assertThat(count(db, id, "published_at IS NULL AND receipt IS NULL")).isEqualTo(BATCHES);
         assertThat(db.queryForObject("SELECT COUNT(*) FROM campaign_target WHERE campaign_id=?", Integer.class, id.toString()))
                 .isZero();
-        System.out.printf("Prepared 100,000 targets via the API in %.3f seconds%n", (System.nanoTime() - begin) / 1e9);
-        return id;
+        System.out.printf("Prepared %,d targets via the API in %.3f seconds%n", TARGETS, apiSeconds);
+        return new Preparation(id, apiSeconds);
     }
 
     private NormalRun normalRun(HttpClient http, URI campaign, URI realtime, JdbcTemplate db, Admin admin,
@@ -193,8 +214,7 @@ class PreparedCampaignApiTrialTest {
                 var samples = new ArrayList<Probe>();
                 ready.countDown();
                 while (!stop.get()) {
-                    Instant started = Instant.now();
-                    samples.add(new Probe(started, probe(http, realtime)));
+                    samples.add(probe(http, realtime));
                     Thread.sleep(REALTIME_PROBE_DELAY_MS);
                 }
                 return samples;
@@ -214,13 +234,33 @@ class PreparedCampaignApiTrialTest {
             }
             var samples = result.get(10, TimeUnit.SECONDS).stream()
                     .filter(sample -> !sample.started().isBefore(trigger) && !sample.started().isAfter(last))
-                    .map(Probe::elapsedMs).toList();
+                    .toList();
             assertThat(samples).hasSizeGreaterThanOrEqualTo(20);
             assertThat(start(http, campaign, id)).isEqualTo(200);
             var counts = reconcile(db, admin, journal, id, BATCHES);
             assertThat(counts.replayedBatches()).isZero();
-            return new NormalRun(trigger.toString(), seconds(trigger, last), percentile95(samples), samples.size(), counts);
+            return new NormalRun(trigger.toString(), seconds(trigger, last),
+                    percentile95(samples.stream().map(Probe::elapsedMs).toList()), samples.size(),
+                    samples.stream().filter(sample -> !sample.accepted()).count(), counts);
         }
+    }
+
+    private Map<String, Object> progress(JdbcTemplate db, Path journal, UUID id) throws IOException {
+        var progress = new LinkedHashMap<String, Object>();
+        Path receipts = journal.resolve(id.toString());
+        if (Files.isDirectory(receipts)) {
+            try (var files = Files.list(receipts)) {
+                progress.put("mockReceiptFiles", files.filter(path -> path.getFileName().toString().endsWith(".receipt")).count());
+            }
+        } else {
+            progress.put("mockReceiptFiles", 0);
+        }
+        progress.put("publishedBatches", count(db, id, "published_at IS NOT NULL"));
+        progress.put("committedReceiptBatches", count(db, id, "accepted_at IS NOT NULL"));
+        var last = db.queryForObject("SELECT MAX(accepted_at) FROM prepared_campaign_batch WHERE campaign_id=?",
+                LocalDateTime.class, id.toString());
+        progress.put("lastCommittedAcceptanceAtUtc", last == null ? null : last.toInstant(ZoneOffset.UTC).toString());
+        return progress;
     }
 
     private RecoveryRun recover(HttpClient http, URI campaign, URI mock, JdbcTemplate db, Admin admin,
@@ -333,18 +373,23 @@ class PreparedCampaignApiTrialTest {
         return post(http, campaign, "/campaigns/" + id + "/start", null, null).statusCode();
     }
 
-    private static double probe(HttpClient http, URI realtime) throws Exception {
+    private static Probe probe(HttpClient http, URI realtime) throws InterruptedException {
+        Instant started = Instant.now();
         long began = System.nanoTime();
-        var response = post(http, realtime, "/notifications",
-                "{\"recipientId\":\"synthetic-probe\",\"title\":\"Realtime\",\"body\":\"Synthetic\"}",
-                UUID.randomUUID().toString());
-        double elapsed = (System.nanoTime() - began) / 1e6;
-        assertThat(response.statusCode()).isEqualTo(202);
-        return elapsed;
+        boolean accepted;
+        try {
+            var response = post(http, realtime, "/notifications",
+                    "{\"recipientId\":\"synthetic-probe\",\"title\":\"Realtime\",\"body\":\"Synthetic\"}",
+                    UUID.randomUUID().toString());
+            accepted = response.statusCode() == 202;
+        } catch (IOException unavailable) {
+            accepted = false;
+        }
+        return new Probe(started, (System.nanoTime() - began) / 1e6, accepted);
     }
 
     private static HttpResponse<String> post(HttpClient http, URI app, String path,
-                                             String data, String key) throws Exception {
+                                             String data, String key) throws IOException, InterruptedException {
         var request = HttpRequest.newBuilder(app.resolve(path)).timeout(Duration.ofSeconds(5));
         if (key != null) request.header("Idempotency-Key", key);
         if (data != null) request.header("Content-Type", "application/json");
@@ -438,12 +483,13 @@ class PreparedCampaignApiTrialTest {
         return sorted.get((int) Math.ceil(sorted.size() * 0.95) - 1);
     }
 
-    record Probe(Instant started, double elapsedMs) { }
+    record Preparation(UUID id, double apiSeconds) { }
+    record Probe(Instant started, double elapsedMs, boolean accepted) { }
     record Receipt(int batch, byte[] digest, byte[] payload) { }
     record Counts(int uniqueMockAcceptances, int uniqueProviderReceipts, int matchedBatchReceipts,
                   int totalCommittedKafkaRecords, int replayedBatches, int lost, int duplicateAcceptances) { }
     record NormalRun(String triggeredAtUtc, double lastAcceptanceSeconds, double realtimeP95Ms, int realtimeSamples,
-                     Counts reconciliation) { }
+                     long realtimeErrors, Counts reconciliation) { }
     record RecoveryRun(int unfinishedAtKill, long affectedOffsetAtKill, long affectedOffsetAfterRecovery,
                        int killedProcessExitCode, double restartThroughVerificationSeconds, String replayedReceiptSha256,
                        Counts reconciliation) { }

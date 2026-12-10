@@ -3640,6 +3640,25 @@ python3 -B -m scripts.run_prepared_campaign build/preparedCampaignRuntime \
 
 실시간과 캠페인 MySQL을 공유하는 실행에는 `-PpreparedCampaignSharedMysql=true`를 추가한다. 실행별 결과는 `build/reports/prepared-campaign-api/result.json`에 기록한다. [API 옵션](S7_CAMPAIGN_API.md#사전-준비형-http-mock-발송) · [측정 자료](experiments/s9-local-prepared-campaign-api-100k-2026-12-10.json)
 
+## 기존 캠페인 API에서 사전 준비한 100만 건
+
+`b7033ad`의 사전 준비형 경로를 이전 10만 건 검증과 같은 Mac의 작업 트리에서 실행했다. 별도 개발 중인 일반 발송 경로 변경도 그 작업 트리에 있었다. 사전 준비형 애플리케이션 소스는 커밋과 일치한다. 실시간 전용 MySQL 8.4.8, 별도 JVM, Kafka 4.0.2의 8파티션·8컨슈머, HTTP 최대 1,000건 묶음을 그대로 사용했다. 릴레이는 한 회차가 끝나고 50ms 뒤에 다음 최대 두 묶음을 읽었다. Java는 21.0.6, Docker Desktop은 10 vCPU와 약 7.75 GiB 메모리였다.
+
+준비 시간은 `POST /campaigns` 요청 직전부터 준비 묶음이 저장된 201 응답까지다. 발송 시간은 `POST /campaigns/{id}/start` 요청 직전부터 마지막 Mock 202 본문을 검증한 시점까지다. 이 발송 구간의 실시간 API 왕복 지연으로 p95를 계산했다. 다음 실시간 요청은 이전 응답 뒤 25ms 후에 보냈다.
+
+| 로컬 실행 | 생성·준비 | 마지막 Mock 수락 | 실시간 API p95 | 고유 Mock 수락 | 최종 Kafka 오프셋 합계 | 유실·중복 수락 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1회차 | 2.389초 | 44.657초 | 38.83ms (943건) | 1,000,000건 | 1,000개 | 0건·0건 |
+| 2회차 | 1.438초 | 40.625초 | 29.75ms (969건) | 1,000,000건 | 1,000개 | 0건·0건 |
+
+두 회차 모두 시작 후 60초 이내, 실시간 API p95 50ms 이하를 충족했다. 실시간 요청 오류와 Mock 영수증 재수신은 모두 0건이었다. 매 회차 대상별 영수증 100만 쌍과 묶음 영수증 파일 1,000개를 MySQL과 전수 대조했고, Kafka 파티션별 끝 오프셋과 컨슈머 그룹의 커밋 오프셋이 일치했다. Worker 강제 종료·복구 결과는 앞의 10만 건 검증에 기록했다.
+
+```bash
+./gradlew --offline --console=plain preparedCampaignApiTrial -PpreparedCampaignTargets=1000000
+```
+
+결과는 `build/reports/prepared-campaign-api/result-1000000.json`에 기록한다. 발송 완료 전에 시험이 중단되면 Mock 영수증 파일 수, Kafka 발행 및 DB 영수증 커밋 묶음 수, 마지막 커밋 수락 시각을 남긴다. [측정 자료](experiments/s9-local-prepared-campaign-api-1m-2026-12-10.json)
+
 ## AWS가 필요한가
 
 별도 PC/서버가 있으면 AWS 없이도 부하 발생기와 앱을 다른 머신에 배치할 수 있다.

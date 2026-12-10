@@ -135,8 +135,14 @@ tasks.register('preparedCampaignApiTrial', Test) {
     useJUnitPlatform { includeTags 'prepared-campaign-api-trial' }
     outputs.upToDateWhen { false }
     doFirst {
+        def targets = providers.gradleProperty('preparedCampaignTargets').getOrElse('100000')
+        if (!(targets in ['100000', '1000000'])) {
+            throw new GradleException('preparedCampaignTargets must be 100000 or 1000000')
+        }
+        def resultName = targets == '100000' ? 'result.json' : 'result-1000000.json'
         systemProperty 'notificationLab.testClasspath', sourceSets.test.runtimeClasspath.asPath
-        systemProperty 'preparedCampaign.report', layout.buildDirectory.file('reports/prepared-campaign-api/result.json').get().asFile
+        systemProperty 'preparedCampaign.targets', targets
+        systemProperty 'preparedCampaign.report', layout.buildDirectory.file("reports/prepared-campaign-api/${resultName}").get().asFile
         systemProperty 'preparedCampaign.sharedMysql', providers.gradleProperty('preparedCampaignSharedMysql').getOrElse('false')
     }
     testLogging { events 'passed', 'failed', 'skipped'; showStandardStreams = false }
