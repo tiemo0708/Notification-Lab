@@ -74,7 +74,8 @@ def trial(directory, runtime, enabled, *, explain_reads=False, discovery_delay_m
     before, after = report["workerBefore"], report["retryEvidence"]["workers"]
     warm, active = {}, {}
     for role, worker in after.items():
-        measured_http_worker(before[role], worker, 2, result_batch_size=report["requestedMaxCampaignSuccessesPerCommit"])
+        measured_http_worker(before[role], worker, 2, result_batch_size=report["requestedMaxCampaignSuccessesPerCommit"],
+                             claim_batch_size=report.get("requestedMaxCampaignClaimsPerCommit", 5))
         warm[role] = before[role]["chunkPreload"]
         last = worker["chunkPreload"]
         assert set(warm[role]) == set(last) == METRICS

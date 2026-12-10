@@ -1,0 +1,154 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignBatchTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignBatchTest.java
+@@ -534,6 +534,98 @@
+         }
+     }
+
++    @Test
++    void recoverTenCommittedClaimsBeforeTheFirstHttpCall(@TempDir Path directory) throws Exception {
++        app.close();
++        var setup = arguments(false);
++        setup.addAll(List.of("--app.campaign.batch.enabled=true", "--app.campaign.batch.grouped-outbox=true",
++                "--app.campaign.batch.chunk-size=100", "--spring.datasource.password=" + MYSQL.getPassword()));
++        app = new SpringApplicationBuilder(NotificationLabApplication.class).web(WebApplicationType.NONE)
++                .run(setup.toArray(String[]::new));
++        contexts.add(app);
++        assertThat(run(requested(12)).getStatus()).isEqualTo(BatchStatus.COMPLETED);
++        relay(template()).relay();
++        assertThat(endOffset()).isOne();
++        var ledger = directory.resolve("mock-acceptances");
++        try (var mock = startHttpMock(ledger.toString())) {
++            var provider = mock.getBean(MockPushEndpoint.class);
++            var workerArgs = arguments(true);
++            workerArgs.addAll(List.of("--spring.profiles.active=campaign-flexible", "--app.provider.mode=HTTP",
++                    "--app.provider.http.base-url=http://127.0.0.1:" + mock.getWebServer().getPort(),
++                    "--app.campaign.batch.enabled=false", "--app.worker.campaign-claim-batch-enabled=true",
++                    "--app.worker.campaign-precheck-batch-enabled=true", "--app.worker.campaign-attempt-multirow-enabled=true",
++                    "--app.worker.campaign-event-lookup-batch-enabled=false", "--app.worker.campaign-completion-batch-size=10",
++                    "--spring.kafka.consumer.properties.session.timeout.ms=6000",
++                    "--spring.kafka.consumer.properties.heartbeat.interval.ms=1000"));
++            var marker = directory.resolve("claimed-count");
++            var log = directory.resolve("claim-worker.log");
++            var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
++                    "-Xmx256m", "-Dcampaign.delivery.claimBatchSize=10", "-cp", System.getProperty("java.class.path"),
++                    CampaignClaimCutover.class.getName(), "--experiment.hold-after-claim-commit=" + marker));
++            command.addAll(workerArgs);
++            var process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile());
++            process.environment().put("SPRING_DATASOURCE_PASSWORD", MYSQL.getPassword());
++            var first = process.start();
++            int committedClaimsAtKill;
++            long providerRequestsAtKill, initialKafkaOffset;
++            try {
++                await().atMost(Duration.ofSeconds(40)).until(() -> !first.isAlive()
++                        || (Files.isRegularFile(marker) && !Files.readString(marker).isEmpty()));
++                assertThat(first.isAlive()).as("initial worker: %s", workerExitDetails(log)).isTrue();
++                assertThat(marker).hasContent("10");
++                committedClaimsAtKill = count("SELECT COUNT(*) FROM delivery_attempt WHERE outcome='STARTED'");
++                providerRequestsAtKill = provider.stats().requests();
++                initialKafkaOffset = committedOffset(app);
++                assertThat(committedClaimsAtKill).isEqualTo(10);
++                assertThat(count("SELECT COUNT(*) FROM notification WHERE status='QUEUED'")).isEqualTo(2);
++                assertThat(providerRequestsAtKill).isZero();
++                assertThat(initialKafkaOffset).isZero();
++            } finally {
++                stopCompletionWorker(first);
++            }
++            assertThat(first.exitValue()).isNotZero();
++            assertThat(count("SELECT COUNT(*) FROM notification WHERE status='PROCESSING' AND worker_lease_until > UTC_TIMESTAMP(6)"))
++                    .isEqualTo(10);
++            workerArgs.add("--spring.datasource.password=" + MYSQL.getPassword());
++            try (var replacement = new SpringApplicationBuilder(NotificationLabApplication.class, CampaignClaimCutover.BoundedHttp.class)
++                    .web(WebApplicationType.NONE).run(workerArgs.toArray(String[]::new))) {
++                var meters = replacement.getBean(MeterRegistry.class);
++                var listener = replacement.getBean(KafkaListenerEndpointRegistry.class).getListenerContainer("notification-worker");
++                await().atMost(Duration.ofSeconds(20)).until(() -> !listener.isRunning()
++                        || meters.counter("notification.worker.campaign.lease.pauses").count() > 0);
++                assertThat(listener.isRunning()).isTrue();
++                assertThat(committedOffset(replacement)).isZero();
++                assertThat(provider.stats().requests()).isZero();
++                await().atMost(Duration.ofSeconds(55)).until(() -> !listener.isRunning() || committedOffset(replacement) == 1);
++                assertThat(listener.isRunning()).isTrue();
++                long finalKafkaOffset = committedOffset(replacement);
++                int accepted = count("SELECT COUNT(*) FROM notification WHERE status='PROVIDER_ACCEPTED'");
++                int unknown = count("SELECT COUNT(*) FROM delivery_attempt WHERE outcome='UNKNOWN' AND attempt_no=1");
++                int recovered = count("SELECT COUNT(*) FROM delivery_attempt WHERE outcome='PROVIDER_ACCEPTED' AND attempt_no=2");
++                assertThat(finalKafkaOffset).isEqualTo(endOffset()).isOne();
++                assertThat(accepted).isEqualTo(12);
++                assertThat(count("SELECT COUNT(DISTINCT provider_message_id) FROM notification")).isEqualTo(12);
++                assertThat(unknown).isEqualTo(10);
++                assertThat(recovered).isEqualTo(10);
++                assertThat(count("SELECT COUNT(*) FROM delivery_attempt")).isEqualTo(22);
++                assertThat(count("SELECT COUNT(*) FROM outbox_event")).isOne();
++                assertThat(provider.stats().requests()).isEqualTo(12);
++                var stats = provider.stats();
++                assertThat(stats.accepted()).isEqualTo(12);
++                assertThat(stats.idempotencyReplays()).isZero();
++                assertMockReceiptsMatch(ledger, accepted);
++                var http = replacement.getBean(dev.jinhyeon.notificationlab.worker.CampaignHttpCalls.class).snapshot();
++                assertThat(http).containsEntry("limit", 2).containsEntry("queueLimit", 10)
++                        .containsEntry("active", 0).containsEntry("queued", 0).containsEntry("finished", 12L);
++                var evidence = new CampaignClaimCutover.Evidence(committedClaimsAtKill, providerRequestsAtKill,
++                        initialKafkaOffset, unknown, recovered, stats.accepted(), accepted,
++                        stats.requests() - stats.accepted(), finalKafkaOffset);
++                System.out.println("CAMPAIGN_CLAIM_RECOVERY " + replacement.getBean(com.fasterxml.jackson.databind.ObjectMapper.class)
++                        .writeValueAsString(evidence));
++            }
++        }
++    }
++
+     private ServletWebServerApplicationContext startHttpMock(String ledger) {
+         return startHttpMock(ledger, Mode.SUCCESS);
+     }
+--- /dev/null
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignClaimCutover.java
+@@ -0,0 +1,50 @@
++package dev.jinhyeon.notificationlab.campaign.batch;
++
++import dev.jinhyeon.notificationlab.NotificationLabApplication;
++import dev.jinhyeon.notificationlab.worker.CampaignHttpCalls;
++import dev.jinhyeon.notificationlab.worker.WorkerStore;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.nio.file.StandardOpenOption;
++import java.util.List;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.TimeUnit;
++import org.aopalliance.intercept.MethodInterceptor;
++import org.springframework.aop.framework.Advised;
++import org.springframework.beans.factory.annotation.Value;
++import org.springframework.boot.WebApplicationType;
++import org.springframework.boot.builder.SpringApplicationBuilder;
++import org.springframework.boot.test.context.TestConfiguration;
++import org.springframework.context.annotation.Bean;
++
++@TestConfiguration(proxyBeanMethods = false)
++public class CampaignClaimCutover {
++    CampaignClaimCutover(WorkerStore store, @Value("${experiment.hold-after-claim-commit}") String marker) {
++        ((Advised) store).addAdvice(0, (MethodInterceptor) invocation -> {
++            var result = invocation.proceed();
++            if (invocation.getMethod().getName().equals("claimCampaignBatch")) {
++                Files.writeString(Path.of(marker), Integer.toString(((List<?>) result).size()), StandardOpenOption.CREATE_NEW);
++                new CountDownLatch(1).await(45, TimeUnit.SECONDS);
++                throw new IllegalStateException("Initial worker did not stop after committing the claim");
++            }
++            return result;
++        });
++    }
++
++    @TestConfiguration(proxyBeanMethods = false)
++    static class BoundedHttp {
++        @Bean(destroyMethod = "close")
++        CampaignHttpCalls campaignHttpCalls() {
++            return new CampaignHttpCalls(2);
++        }
++    }
++
++    record Evidence(int committedClaimsAtKill, long providerRequestsAtKill, long initialKafkaOffset,
++                    int unknownFirstAttempts, int acceptedSecondAttempts, long uniqueAccepted,
++                    int matchedReceipts, long duplicateRequests, long finalKafkaOffset) { }
++
++    public static void main(String[] args) {
++        new SpringApplicationBuilder(NotificationLabApplication.class, CampaignClaimCutover.class, BoundedHttp.class)
++                .web(WebApplicationType.NONE).run(args);
++    }
++}

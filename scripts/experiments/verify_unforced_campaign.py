@@ -98,6 +98,13 @@ def summarize(case, runtime, *, expected_cpu_count=4):
     completion_size = report["requestedMaxCampaignSuccessesPerCommit"]
     assert completion_size in (5, 10)
     assert [flag for flag in launch["flags"] if flag.startswith(completion_prefix)] == [f"{completion_prefix}{completion_size}"]
+    claim_prefix = "-Dcampaign.delivery.claimBatchSize="
+    if (claim_size := report.get("requestedMaxCampaignClaimsPerCommit")) is not None:
+        assert claim_size in (5, 10)
+        for name in ("flags", "peerExperimentFlags"):
+            assert [flag for flag in launch[name] if flag.startswith(claim_prefix)] == [f"{claim_prefix}{claim_size}"]
+    else:
+        assert not any(flag.startswith(claim_prefix) for flag in launch["flags"])
     assert report["workerProcesses"] == report["consumersPerWorkerProcess"] == 2
     assert report["workerProcessesExitedCleanly"] and report["ownershipBefore"] == report["ownershipAfter"]
     assert sorted(report["warmTargetsByAssignedConsumer"].values()) == [600] * 4

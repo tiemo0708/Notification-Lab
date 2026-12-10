@@ -33,7 +33,7 @@ COUNTERS = (
 )
 
 
-def measured_gate(before, after, limit, *, result_batch_size=5):
+def measured_gate(before, after, limit, *, result_batch_size=5, claim_batch_size=5):
     start, end = before["campaignWrites"], after["campaignWrites"]
     for snapshot in (start, end):
         assert snapshot["limit"] == limit and snapshot["active"] == snapshot["waiting"] == 0
@@ -51,7 +51,7 @@ def measured_gate(before, after, limit, *, result_batch_size=5):
 
     # Cross-check listener counts against application timers and successful batch counters, not permit counts.
     for key, field, cap in (
-        ("claimCommitsBySize", "groupedClaims", 5),
+        ("claimCommitsBySize", "groupedClaims", claim_batch_size),
         ("groupedResultCommitsBySize", "groupedResults", result_batch_size),
     ):
         sizes = {str(size) for size in range(1, cap + 1)}

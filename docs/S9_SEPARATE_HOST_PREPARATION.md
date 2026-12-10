@@ -3465,6 +3465,45 @@ python3 -B scripts/run_shared_cpu_comparison.py "$runtime" "$destination" "$synt
 
 부하 JUnit 2개, 이벤트 대조 2회, Python 테스트 126개가 새로 통과했다. 정순과 역순 결과 JSON을 각각 원본에서 재생성해 바이트 단위로 대조했다. 사용한 실험용 Docker 컨테이너·네트워크·볼륨은 모두 정리됐다. 이번 작업은 비교 검증기와 기록을 갱신했으며 기본 Gradle 전체 테스트는 실행하지 않았다. [정순 자료](experiments/s9-local-campaign-result-batch-size-100k-2026-12-10.json) · [역순 자료](experiments/s9-local-campaign-result-batch-size-reverse-100k-2026-12-10.json)
 
+## 캠페인 선점 커밋 5건과 10건 비교
+
+예약 캠페인 대상을 미리 준비한 뒤 로컬 Docker에서 10만 건씩 보냈다. 직전 역순 실험에서 가장 빠른 회차는 결과 저장에 10,237회, 발송 전 선점에 20,023회를 커밋했다. 이번에는 MySQL에서 발송을 시작할 수 있도록 작업을 선점하는 트랜잭션의 상한만 5건에서 10건으로 늘렸다. InnoDB는 관련 쓰기를 적절한 단위로 묶어 트랜잭션 오버헤드를 줄일 수 있다. [MySQL 8.4 트랜잭션 최적화](https://dev.mysql.com/doc/refman/8.4/en/optimizing-innodb-transaction-management.html)
+
+4파티션·4컨슈머, 두 워커 JVM에서 각 HTTP 동시 호출 2개와 대기열 10개, 결과 커밋 상한 10건, MySQL 동시 쓰기 JVM당 1개를 고정했다. Outbox 발행 순서 사전 로딩과 예약 탐색 10초, Mock 384MiB 및 H2 전용 Docker 볼륨, MySQL과 H2의 공유 저장장치, 캠페인 Redis 한도 초당 1,000건도 같았다. 예약 시각을 기준으로 시간을 쟀으며, 대상 사전 생성·예열에 쓰는 240초는 포함하지 않았다.
+
+10건 선점을 커밋한 워커는 최대 5건씩 HTTP에 제출하고 완료를 기다린 뒤 다음 묶음을 낸다. 두 묶음은 최초 선점 시각을 공유하고, 선점 lease 30초의 절반이 지나면 추가 HTTP 제출을 보류한다. 이 조건으로 기존 동시 실행 수와 대기열을 유지했다. 결과 저장 전의 비정상 종료 경계는 DB 시도 기록, Kafka 오프셋 및 H2 영수증을 함께 확인했다. [Java 21 스레드 풀과 유한 대기열](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ThreadPoolExecutor.html) · [Spring Kafka 3.3 오류 처리](https://docs.spring.io/spring-kafka/reference/3.3/kafka/annotation-error-handling.html)
+
+### 재현
+
+직전 캠페인 결과 커밋 실험의 런타임과 동일한 소스 사본에 [선점 상한 실험 패치](experiments/s9-scheduled-campaign-claim-batch-size.patch)를 적용한다. 변경된 `WorkerStore`, `NotificationWorker`, `CampaignHttpCalls`, `CampaignDeliveryPilotTest`를 Java 21로 다시 컴파일한다. 이전 클래스 18개는 바이트 또는 명령을 대조했고 최종 런타임에서 클래스 파일 11개가 바뀌었다. 의존 JAR 121개의 해시와 나머지 바이너리를 보존했다. 두 회차는 새 런타임 하나를 공유하므로 선점 상한만 달랐다.
+
+기존 10만 건 실행 조건에 `--campaign-completion-batch-size 10`을 고정하고 `--campaign-claim-batch-size 5`, `--campaign-claim-batch-size 10`을 한 회차씩 전달한다. 실험 루트 아래에 각각 `01-claim-5`, `02-claim-10`과 종료 기록을 보관한다. 복구 검증은 [별도 테스트 패치](experiments/s9-scheduled-campaign-claim-batch-recovery.patch)를 적용한 테스트를 같은 런타임에 올리고 Java 21에서 `-Dcampaign.delivery.claimBatchSize=10`과 `CampaignClaimRecoveryMain`으로 실행한다. 검증기는 두 부하 회차와 복구 출력의 수치와 원본 해시를 모은다. [검증기](../scripts/experiments/compare_campaign_claim_batch_sizes.py)
+
+### 수락 시간과 DB 계측
+
+| 선점 상한 | 선점 커밋 | 결과 커밋 | 첫 수락 | 95% 수락 | 마지막 수락 | 평균 수락률 | 실시간 API p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5건 | 20,076회 | 13,426회 | 0.543초 | 398.903초 | 415.300초 | 240.79건/초 | 135.79ms (1,741건) |
+| 10건 | 10,478회 | 11,910회 | 0.284초 | 236.301초 | 261.746초 | 382.05건/초 | 26.20ms (1,201건) |
+
+선점 커밋 9,598회(47.81%)와 전체 워커 쓰기 커밋 11,114회(33.17%)를 줄였다. 10건 회차는 최대 크기인 10건짜리 묶음으로 9,405회 선점했다. 선점 허가 후 DB 호출 평균은 11.33→11.34ms였고 호출 횟수는 20,038→10,471회였다. 워커의 HTTP 호출 평균은 15.31→8.80ms, 결과 저장은 커밋당 평균 24.21→12.18ms였다. 발송 구간의 I/O 대기 비율은 MySQL 16.79→10.94%, Mock 10.20→9.00%였다. 마지막 수락은 153.553초 빨라졌고, 선점 커밋 감소와 HTTP·I/O 지연 감소가 함께 관측됐다. 조건별 한 회차에서 측정했으므로 수락 시간 차이 중 선점 상한의 기여만 따로 추정하기는 어렵다.
+
+10건 회차는 실시간 API p95 50ms를 충족했다. 첫 혼합 부하 요청 시작 후 120초 안에 시작한 API 요청의 p95도 75.62→20.66ms였다. 120초 수락 목표는 두 회차 모두 미달했고, 10건 회차는 141.746초를 초과했다. 같은 계열의 직전 최선 156.227초는 목표를 36.227초 넘겼다. 이 수치는 합성 알림 10만 건의 HTTP Mock 수락을 기준으로 한다.
+
+### 유실·중복
+
+고유 캠페인 수락은 각 100,000건이었다. 유실·중복 수락은 두 회차 모두 0건이다. MySQL 발송 기록과 H2 영수증은 예열·실시간을 포함해 207,842쌍이 일치했다. 재시도 48건은 기존 Mock 영수증을 돌려받았다. Outbox와 Kafka 이벤트는 5,138건에서 일치했고 회차별로 19개 Kafka 파티션의 최종 소비 지연과 DLQ가 0이었다. [측정 자료](experiments/s9-local-campaign-claim-batch-size-100k-2026-12-10.json)
+
+### 워커 강제 종료와 복구
+
+12건을 한 Kafka 레코드로 준비했다. 별도 워커에서 선점 10건이 MySQL에 커밋된 직후, HTTP 호출 0건과 Kafka 커밋 오프셋 0을 확인하고 프로세스를 강제 종료했다. 대체 워커는 기존 lease가 살아 있는 동안 레코드와 오프셋을 유지했다. lease 만료 후 첫 시도 10개를 `UNKNOWN`으로 남겼고, 해당 10건은 두 번째 시도에서 수락됐다. 최종 Mock 요청·고유 수락·일치 영수증은 각각 12건이고 중복 요청·수락은 0건이었다. Kafka 오프셋은 처리 완료 후 1이 됐다.
+
+### 실행 검증
+
+부하 JUnit 2개, 강제 종료 복구 JUnit 1개, HTTP 동시성·실패 전파 JUnit 4개, Python 테스트 126개가 통과했다. 첫 복구 실행에서 청크 크기 인자를 중복 전달해 앱 기동이 실패했다. 테스트 설정을 바로잡은 뒤 같은 실험 바이너리로 새로 실행했다. 이전 결과 커밋 역순 보고서와 새 선점 보고서를 각각 원본에서 재생성해 바이트 단위로 대조했다. 부하 두 회차가 생성한 Docker 컨테이너·네트워크·볼륨과 복구 테스트 컨테이너를 정리했다. 이번 변경은 실험 런타임 패치와 검증 도구에 적용했고 검증 범위는 위 테스트다.
+
+같은 설정에서 10건을 먼저 실행하는 역순 결과가 있으면, 회차 편차와 선점 상한의 영향을 대조할 수 있다.
+
 ## AWS가 필요한가
 
 별도 PC/서버가 있으면 AWS 없이도 부하 발생기와 앱을 다른 머신에 배치할 수 있다.

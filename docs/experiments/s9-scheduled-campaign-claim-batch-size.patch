@@ -1,0 +1,134 @@
+--- a/src/main/java/dev/jinhyeon/notificationlab/worker/WorkerStore.java
++++ b/src/main/java/dev/jinhyeon/notificationlab/worker/WorkerStore.java
+@@ -50,7 +50,7 @@
+         public boolean needsPermit() { return disposition == Disposition.NEEDS_PERMIT; }
+     }
+     static final int LEASE_SECONDS = 30;
+-    static final int MAX_CAMPAIGN_CLAIMS = 5;
++    static final int MAX_CAMPAIGN_CLAIMS = 10;
+     record CampaignClaimRequest(UUID notificationId, UUID taskId, String token) { }
+     private record StartedAttempt(String taskId, int number, String token) { }
+     private static final String INSERT_ATTEMPTS =
+--- a/src/main/java/dev/jinhyeon/notificationlab/worker/NotificationWorker.java
++++ b/src/main/java/dev/jinhyeon/notificationlab/worker/NotificationWorker.java
+@@ -29,6 +29,7 @@
+ @Component
+ @Profile("!memory & !sync")
+ public class NotificationWorker {
++    private static final int CAMPAIGN_CLAIM_BATCH_SIZE = configuredClaimBatchSize();
+     private final WorkerAdmission admission;
+     private final WorkerQuota quota;
+     private final ProviderCircuitBreaker circuit;
+@@ -154,9 +155,17 @@
+         }
+     }
+
++    private static int configuredClaimBatchSize() {
++        int size = Integer.parseInt(System.getProperty("campaign.delivery.claimBatchSize", "5"));
++        if (size != 5 && size != WorkerStore.MAX_CAMPAIGN_CLAIMS) {
++            throw new IllegalArgumentException("Campaign claim batch size must be 5 or 10");
++        }
++        return size;
++    }
++
+     private void processClaimBatches(List<WorkerStore.ChunkTarget> targets, UUID eventId, long start,
+             CampaignCompletionBatch batch, IntPredicate needsPermit) {
+-        var requests = new ArrayList<WorkerStore.CampaignClaimRequest>(WorkerStore.MAX_CAMPAIGN_CLAIMS);
++        var requests = new ArrayList<WorkerStore.CampaignClaimRequest>(CAMPAIGN_CLAIM_BATCH_SIZE);
+         for (int i = 0; i < targets.size(); i++) {
+             var target = targets.get(i);
+             if (!target.pending()) continue;
+@@ -179,7 +188,7 @@
+                 throw limited;
+             }
+             requests.add(new WorkerStore.CampaignClaimRequest(target.notificationId(), target.taskId(), token));
+-            if (requests.size() == WorkerStore.MAX_CAMPAIGN_CLAIMS) flushClaims(eventId, requests, start, batch);
++            if (requests.size() == CAMPAIGN_CLAIM_BATCH_SIZE) flushClaims(eventId, requests, start, batch);
+         }
+         flushClaims(eventId, requests, start, batch);
+     }
+@@ -198,11 +207,14 @@
+         long claimStart = System.nanoTime();
+         var claims = admittedClaimTime.record(() -> claimBatches.claim(eventId, requests));
+         Runnable beforeSend = () -> checkDispatchWindow(start, claimStart, batch);
+-        // Drain all submitted sends on the listener before its result buffer can close.
+-        try (var pending = campaignHttpCalls == null ? null : campaignHttpCalls.openBatch()) {
+-            for (int i = 0; i < claims.size(); i++) {
+-                beforeSend.run();
+-                dispatch(claims.get(i), requests.get(i).token(), null, batch, pending, beforeSend);
++        // Each window uses the original claim timestamp and drains before the next window is submitted.
++        for (int from = 0; from < claims.size(); from += CampaignHttpCalls.BATCH_LIMIT) {
++            int until = Math.min(claims.size(), from + CampaignHttpCalls.BATCH_LIMIT);
++            try (var pending = campaignHttpCalls == null ? null : campaignHttpCalls.openBatch()) {
++                for (int i = from; i < until; i++) {
++                    beforeSend.run();
++                    dispatch(claims.get(i), requests.get(i).token(), null, batch, pending, beforeSend);
++                }
+             }
+         }
+         requests.clear();
+--- a/scripts/experiments/CampaignHttpCalls.java
++++ b/scripts/experiments/CampaignHttpCalls.java
+@@ -14,7 +14,8 @@
+ /** Shared by the two campaign listeners in one experimental worker JVM. */
+ public final class CampaignHttpCalls implements AutoCloseable {
+     public static final String LIMIT_PROPERTY = "campaign.delivery.workerHttpLimit";
+-    private static final int QUEUE_LIMIT = 2 * WorkerStore.MAX_CAMPAIGN_CLAIMS;
++    static final int BATCH_LIMIT = 5;
++    private static final int QUEUE_LIMIT = 2 * BATCH_LIMIT;
+     private final ThreadPoolExecutor executor;
+     private final long[] startsByConcurrency;
+     private int active;
+@@ -76,10 +77,10 @@
+
+     /** Only the listener applies results. It drains every submitted call before it can return. */
+     final class Batch implements AutoCloseable {
+-        private final List<Runnable> completions = new ArrayList<>(WorkerStore.MAX_CAMPAIGN_CLAIMS);
++        private final List<Runnable> completions = new ArrayList<>(BATCH_LIMIT);
+
+         <T> void enqueue(Runnable beforeSend, Supplier<T> send, Consumer<T> complete) {
+-            if (completions.size() == WorkerStore.MAX_CAMPAIGN_CLAIMS) {
++            if (completions.size() == BATCH_LIMIT) {
+                 throw new IllegalStateException("Campaign HTTP batch is full");
+             }
+             var result = submit(beforeSend, send);
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -72,6 +72,8 @@
+ /** Shared bounded harness for the pilot and the explicit 100k/1m delivery experiments. */
+ @Tag("campaign-delivery-pilot")
+ class CampaignDeliveryPilotTest {
++    private static final String CLAIM_BATCH_SIZE_PROPERTY = "campaign.delivery.claimBatchSize";
++    private static final int CLAIM_BATCH_SIZE = Integer.parseInt(System.getProperty(CLAIM_BATCH_SIZE_PROPERTY, "5"));
+     private static final String PARTITION_TOPIC = "partition-pilot.requested";
+     private static final String PARTITION_RETRY = "partition-pilot.retry";
+     private static final String PARTITION_DLQ = "partition-pilot.dlq";
+@@ -181,6 +183,10 @@
+         report.put("targets", targets);
+         report.put("campaignPartitionRouting", Boolean.getBoolean("campaign.delivery.balancedPartitionRouting") ? "ordinal-round-robin" : "default-key-hash");
+         report.put("requestedMaxCampaignSuccessesPerCommit", completionSize);
++        if (System.getProperty(CLAIM_BATCH_SIZE_PROPERTY) != null) {
++            assertThat(CLAIM_BATCH_SIZE).isIn(5, 10);
++            report.put("requestedMaxCampaignClaimsPerCommit", CLAIM_BATCH_SIZE);
++        }
+         if (consumerComparison) report.put("consumerComparison", Map.of("campaignConsumers", campaignConsumers,
+                 "realtimeConsumers", 3, "campaignWorkerMaxActive", campaignConsumers, "realtimeWorkerMaxActive", 3,
+                 "campaignRequestPartitions", campaignPartitions, "campaignRetryPartitions", 3));
+@@ -441,7 +447,7 @@
+                                         "campaign", campaignWindow == 1 ? "serial-send-to-ack" : "submission-to-drain-including-other-claims-and-ack-waits"));
+                                 report.put("campaignResultCommits", resultCommits(campaign, targets));
+                                 var claimCounts = new java.util.TreeMap<Integer, Long>();
+-                                for (int size = 1; size <= 5; size++) {
++                                for (int size = 1; size <= CLAIM_BATCH_SIZE; size++) {
+                                     claimCounts.put(size, (long) counter(campaign, "notification.worker.campaign.claim.commits",
+                                             "size", Integer.toString(size)));
+                                 }
+@@ -597,7 +603,7 @@
+                 state.put("completed", (long) completed(app));
+                 state.put("quota", quotaCounters(app));
+                 var counts = new LinkedHashMap<Integer, Long>();
+-                for (int size = 1; size <= 5; size++) counts.put(size,
++                for (int size = 1; size <= CLAIM_BATCH_SIZE; size++) counts.put(size,
+                         (long) counter(app, "notification.worker.campaign.claim.commits", "size", Integer.toString(size)));
+                 state.put("claimCommitsBySize", counts);
+                 if (observeUnforced || Boolean.getBoolean("campaign.delivery.delayOneReply")) {

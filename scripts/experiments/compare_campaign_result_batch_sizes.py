@@ -21,12 +21,12 @@ FORWARD = ((1, 5), (2, 10))
 REVERSE = ((3, 10), (4, 5))
 
 
-def summarize_commits(report, limit):
+def summarize_commits(report, limit, *, claim_batch_size=5):
     before, after = report["workerBefore"], report["retryEvidence"]["workers"]
     writes, grouped_results = Counter(), Counter()
     for role, worker in after.items():
         prior = before[role]
-        gate = measured_gate(prior, worker, 1, result_batch_size=limit)
+        gate = measured_gate(prior, worker, 1, result_batch_size=limit, claim_batch_size=claim_batch_size)
         for key in ("groupedClaims", "singleClaims", "groupedResults", "singleResults", "committed"):
             writes[key] += gate[key]
         for size in range(1, limit + 1):
