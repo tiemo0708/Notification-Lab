@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -197,6 +198,31 @@ class HttpMockServerTest {
         }
     }
 
+    @Test
+    void invalidBatchKeysAndSizesLeaveQuotaAndReceiptsAvailable() throws Exception {
+        start("--mock.http.requests-per-window=5", "--mock.http.window-ms=60000");
+        var items = new ArrayList<Map<String, ?>>();
+        for (int i = 0; i < 6; i++) {
+            var notification = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(payload);
+            String key = UUID.randomUUID().toString();
+            notification.put("notificationId", key);
+            items.add(Map.of("idempotencyKey", key, "notification", notification));
+        }
+        var mismatched = Map.of("idempotencyKey", UUID.randomUUID().toString(), "notification", items.getFirst().get("notification"));
+        assertThat(batch(items).statusCode()).isEqualTo(400);
+        assertThat(batch(List.of(items.getFirst(), items.getFirst())).statusCode()).isEqualTo(400);
+        assertThat(batch(List.of(items.getFirst(), mismatched)).statusCode()).isEqualTo(400);
+        assertThat(get("/mock/stats").path("requests").asInt()).isZero();
+        assertThat(get("/mock/stats").path("storedAcceptances").asInt()).isZero();
+
+        var valid = batch(items.subList(0, 5));
+        assertThat(valid.statusCode()).isEqualTo(202);
+        var receipts = mapper.readTree(valid.body()).path("results");
+        assertThat(receipts.size()).isEqualTo(5);
+        for (var receipt : receipts) assertThat(receipt.path("status").asInt()).isEqualTo(202);
+        assertThat(get("/mock/stats").path("accepted").asInt()).isEqualTo(5);
+    }
+
     private void start(String... overrides) {
         var args = new ArrayList<>(List.of("--server.port=0", "--mock.http.response-delay-ms=0",
                 "--logging.level.root=WARN", "--spring.main.banner-mode=off"));
@@ -225,6 +251,13 @@ class HttpMockServerTest {
 
     private HttpResponse<String> send(String body, Duration timeout) throws Exception {
         return http.send(request(body, timeout), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> batch(List<? extends Map<String, ?>> items) throws Exception {
+        var request = HttpRequest.newBuilder(uri("/pushes/batch")).timeout(Duration.ofSeconds(3))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(Map.of("items", items)))).build();
+        return http.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
     private HttpRequest request(String body, Duration timeout) {

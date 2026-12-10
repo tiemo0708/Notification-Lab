@@ -35,6 +35,7 @@ For --campaign-http-limit, apply s9-scheduled-campaign-http-concurrency.patch to
 precheck worker sources, then compile them with CampaignHttpCalls.java and CampaignMockHttpWindows.java.
 For --campaign-completion-batch-size, layer s9-scheduled-campaign-result-batch-size.patch on the Outbox preload pilot.
 For --campaign-claim-batch-size, then layer s9-scheduled-campaign-claim-batch-size.patch.
+For --campaign-http-batch-size, then layer s9-scheduled-campaign-http-batch.patch and compile the Mock and HTTP provider.
 For --receipt-sync-batch-size, compile the current Mock sources and apply s9-scheduled-campaign-receipt-sync.patch to the isolated Mock harness.
 For --receipt-group-timing, layer s9-scheduled-campaign-receipt-group-timing.patch and compile ReceiptGroupTiming.java.
 All images must be cached.
@@ -56,6 +57,7 @@ MEMORY_PROFILE_FLAG = "-Dcampaign.delivery.mockMemoryProfile=true"
 JUNIT_LIMIT = "-Djunit.jupiter.execution.timeout.test.method.default="
 MOCK_CHECKPOINT_LIMIT = "-Dcampaign.delivery.mockCheckpointMinutes=15"
 CAMPAIGN_HTTP_LIMIT = "-Dcampaign.delivery.workerHttpLimit="
+CAMPAIGN_HTTP_BATCH_SIZE = "-Dcampaign.delivery.httpBatchSize="
 CAMPAIGN_COMPLETION_BATCH_SIZE = "-Dcampaign.delivery.resultCommitSize="
 CAMPAIGN_CLAIM_BATCH_SIZE = "-Dcampaign.delivery.claimBatchSize="
 CAMPAIGN_PRELOAD_DISCOVERY_DELAY = "-Dapp.worker.campaign-preload-discovery-delay-ms="
@@ -263,7 +265,7 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
              commit_session_waits=False, campaign_write_limit=None, schedule_lead_seconds=None,
              extended_timeouts=False, campaign_http_limit=None, receipt_directory=None, checkpoint_minutes=15,
              campaign_preload=False, campaign_preload_discovery_delay_ms=None, campaign_completion_batch_size=None,
-             campaign_claim_batch_size=None):
+             campaign_claim_batch_size=None, campaign_http_batch_size=None):
     measure_mock_memory = mock_memory_profile or mock_memory_boundaries_only
     if measure_mock_memory and (not isolated_roles or (mock_memory_profile and mock_memory_boundaries_only)):
         raise ValueError("Select one Mock memory mode with isolated roles")
@@ -273,6 +275,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         flags[flags.index(CAMPAIGN_COMPLETION_BATCH_SIZE + "5")] = CAMPAIGN_COMPLETION_BATCH_SIZE + str(campaign_completion_batch_size)
     if campaign_claim_batch_size is not None:
         flags.append(CAMPAIGN_CLAIM_BATCH_SIZE + str(campaign_claim_batch_size))
+    if campaign_http_batch_size is not None:
+        flags.append(CAMPAIGN_HTTP_BATCH_SIZE + str(campaign_http_batch_size))
     targets = 100_000 if precheck_100k else 10_000
     if receipt_sync_batch_size is not None:
         flags.append(f"-Dcampaign.delivery.receiptSyncBatchSize={receipt_sync_batch_size}")
@@ -625,6 +629,8 @@ def main():
                         help="Limit successful results per MySQL commit in the isolated campaign workers")
     parser.add_argument("--campaign-claim-batch-size", type=int, choices=(5, 10),
                         help="Limit campaign claims per MySQL commit while retaining five-send HTTP windows")
+    parser.add_argument("--campaign-http-batch-size", type=int, choices=(1, 5),
+                        help="Send one or up to five campaign notifications per HTTP Mock request")
     parser.add_argument("--schedule-lead-seconds", type=int,
                         help="Allow this many seconds for preloading, warmup and baseline before scheduled delivery")
     parser.add_argument("--campaign-preload", action="store_true",
@@ -682,6 +688,10 @@ def main():
     if args.campaign_claim_batch_size is not None and not (
             args.isolated_roles and args.compare == "unforced-retry" and args.campaign_http_limit is not None):
         parser.error("--campaign-claim-batch-size requires isolated unforced workers with bounded campaign HTTP")
+    if args.campaign_http_batch_size is not None and not (
+            args.isolated_roles and args.compare == "unforced-retry" and args.campaign_http_limit is not None
+            and args.campaign_claim_batch_size is not None):
+        parser.error("--campaign-http-batch-size requires isolated unforced workers with bounded HTTP and grouped claims")
     if args.schedule_lead_seconds is not None and (args.schedule_lead_seconds <= 0 or args.compare != "unforced-retry"):
         parser.error("--schedule-lead-seconds requires a positive lead for the unforced scheduled campaign")
     if args.extended_timeouts and not (args.isolated_roles and args.compare == "unforced-retry"):
@@ -751,6 +761,18 @@ def main():
         classes = (package / "worker/NotificationWorker.class", package / "campaign/batch/CampaignDeliveryPilotTest.class")
         if not all(file.is_file() and option in file.read_bytes() for file in classes):
             parser.error("Compile the configurable campaign claim batch and pilot")
+    if args.campaign_http_batch_size is not None:
+        namespace = runtime / "classes/dev/jinhyeon"
+        option = b"campaign.delivery.httpBatchSize"
+        compiled = {
+            "notificationlab/worker/NotificationWorker.class": option,
+            "notificationlab/campaign/batch/CampaignDeliveryPilotTest.class": option,
+            "notificationlab/provider/HttpPushProvider.class": b"/pushes/batch",
+            "notificationmock/MockPushEndpoint.class": b"/pushes/batch",
+        }
+        if not all((namespace / path).is_file() and token in (namespace / path).read_bytes()
+                   for path, token in compiled.items()):
+            parser.error("Compile the campaign HTTP batch worker, pilot, provider and Mock endpoint")
     if args.campaign_preload and not (runtime / "classes/dev/jinhyeon/notificationlab/worker/CampaignTargetPreloader.class").is_file():
         parser.error("Compile CampaignTargetPreloader before enabling the experiment")
     if args.extended_timeouts:
@@ -819,7 +841,8 @@ def main():
                  checkpoint_minutes=args.mock_checkpoint_minutes, campaign_preload=args.campaign_preload,
                  campaign_preload_discovery_delay_ms=args.campaign_preload_discovery_delay_ms,
                  campaign_completion_batch_size=args.campaign_completion_batch_size,
-                 campaign_claim_batch_size=args.campaign_claim_batch_size)
+                 campaign_claim_batch_size=args.campaign_claim_batch_size,
+                 campaign_http_batch_size=args.campaign_http_batch_size)
         return
     if args.compare == "warm-partitions":
         failures = []

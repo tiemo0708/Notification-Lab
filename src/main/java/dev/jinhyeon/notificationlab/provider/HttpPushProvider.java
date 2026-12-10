@@ -1,16 +1,23 @@
 package dev.jinhyeon.notificationlab.provider;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.jinhyeon.notificationlab.config.ProviderProperties;
 import java.io.IOException;
 import java.net.SocketTimeoutException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 import org.apache.hc.client5.http.classic.methods.HttpPost;
 import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.config.RequestConfig;
@@ -29,6 +36,7 @@ import org.apache.hc.core5.util.Timeout;
 
 /** Local simulator adapter. One invocation makes at most one HTTP attempt. */
 public final class HttpPushProvider implements PushProvider, AutoCloseable {
+    public static final int MAX_BATCH_ITEMS = 5;
     private static final int MAX_RESPONSE_BYTES = 8192;
     private final ProviderProperties.Http settings;
     private final ObjectMapper mapper;
@@ -65,18 +73,37 @@ public final class HttpPushProvider implements PushProvider, AutoCloseable {
 
     @Override
     public PushResult send(PushRequest request) {
-        if (Thread.currentThread().isInterrupted()) return retry("HTTP_INTERRUPTED");
-        if (closed.get()) return retry("HTTP_CLIENT_CLOSED");
-        if (!admission.tryAcquire()) return retry("HTTP_CLIENT_BUSY");
-        var post = new HttpPost(settings.baseUrl().resolve("/pushes"));
+        return exchange("/pushes", request.notificationId().toString(), request,
+                HttpPushProvider::readAcceptance, Function.identity());
+    }
+
+    public List<PushResult> sendBatch(List<PushRequest> requests) {
+        if (requests.isEmpty() || requests.size() > MAX_BATCH_ITEMS) throw new IllegalArgumentException("Invalid Mock batch size");
+        var items = new ArrayList<BatchItem>(requests.size());
+        var keys = new HashSet<UUID>();
+        for (var request : requests) {
+            UUID key = request.notificationId();
+            if (key == null || !keys.add(key)) throw new IllegalArgumentException("Expected distinct Mock idempotency keys");
+            items.add(new BatchItem(key, request));
+        }
+        return exchange("/pushes/batch", null, new BatchRequest(items), json -> readBatch(json, items),
+                error -> Collections.nCopies(items.size(), retry(error.errorCode())));
+    }
+
+    private <T> T exchange(String path, String key, Object payload, Function<JsonNode, T> readAccepted,
+                           Function<PushResult, T> failed) {
+        if (Thread.currentThread().isInterrupted()) return failed.apply(retry("HTTP_INTERRUPTED"));
+        if (closed.get()) return failed.apply(retry("HTTP_CLIENT_CLOSED"));
+        if (!admission.tryAcquire()) return failed.apply(retry("HTTP_CLIENT_BUSY"));
+        var post = new HttpPost(settings.baseUrl().resolve(path));
         var expired = new AtomicBoolean();
         java.util.concurrent.ScheduledFuture<?> deadline = null;
         ClassicHttpResponse response = null;
         active.add(post);
         try {
-            if (closed.get()) return retry("HTTP_CLIENT_CLOSED");
-            post.setHeader("Idempotency-Key", request.notificationId().toString());
-            post.setEntity(new ByteArrayEntity(mapper.writeValueAsBytes(request), ContentType.APPLICATION_JSON));
+            if (closed.get()) return failed.apply(retry("HTTP_CLIENT_CLOSED"));
+            if (key != null) post.setHeader("Idempotency-Key", key);
+            post.setEntity(new ByteArrayEntity(mapper.writeValueAsBytes(payload), ContentType.APPLICATION_JSON));
             // At most maxConnections + maxPending scheduled tasks; cancellation removes completed tasks.
             deadline = deadlines.schedule(() -> {
                 expired.set(true);
@@ -86,34 +113,25 @@ public final class HttpPushProvider implements PushProvider, AutoCloseable {
             int status = response.getCode();
             if (status != 202) {
                 post.cancel(); // Never drain an arbitrary error/redirect body or follow a Location.
-                if (status == 429 || status >= 500 && status <= 599) return retry("HTTP_STATUS_" + status);
-                if (status >= 400 && status <= 499 && status != 408) {
-                    return new PushResult(PushResult.Outcome.PERMANENT_FAILURE, null, "HTTP_STATUS_" + status);
-                }
-                return retry("HTTP_UNKNOWN_STATUS");
+                return failed.apply(readFailure(status));
             }
-            if (response.getEntity() == null) return retry("HTTP_UNKNOWN_RESPONSE");
+            if (response.getEntity() == null) return failed.apply(retry("HTTP_UNKNOWN_RESPONSE"));
             byte[] body = response.getEntity().getContent().readNBytes(MAX_RESPONSE_BYTES + 1);
             if (body.length > MAX_RESPONSE_BYTES) {
                 post.cancel();
-                return retry("HTTP_UNKNOWN_RESPONSE");
+                return failed.apply(retry("HTTP_UNKNOWN_RESPONSE"));
             }
             var json = mapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(body);
-            var id = json == null ? null : json.get("providerMessageId");
-            // Accept only the local mock's generated identifier, never arbitrary response contents.
-            if (id == null || !id.isTextual() || !id.asText().matches("http-mock-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
-                return retry("HTTP_UNKNOWN_RESPONSE");
-            }
-            if (expired.get()) return retry("HTTP_UNKNOWN_DEADLINE");
-            return new PushResult(PushResult.Outcome.ACCEPTED, id.asText(), null);
+            T decoded = readAccepted.apply(json);
+            return expired.get() ? failed.apply(retry("HTTP_UNKNOWN_DEADLINE")) : decoded;
         } catch (ConnectionRequestTimeoutException failure) {
-            return retry("HTTP_POOL_TIMEOUT");
+            return failed.apply(retry("HTTP_POOL_TIMEOUT"));
         } catch (SocketTimeoutException failure) {
-            return retry("HTTP_UNKNOWN_TIMEOUT");
+            return failed.apply(retry("HTTP_UNKNOWN_TIMEOUT"));
         } catch (IOException failure) {
-            return retry(expired.get() ? "HTTP_UNKNOWN_DEADLINE" : "HTTP_UNKNOWN_IO");
+            return failed.apply(retry(expired.get() ? "HTTP_UNKNOWN_DEADLINE" : "HTTP_UNKNOWN_IO"));
         } catch (java.util.concurrent.RejectedExecutionException failure) {
-            return retry("HTTP_CLIENT_CLOSED");
+            return failed.apply(retry("HTTP_CLIENT_CLOSED"));
         } finally {
             if (response != null) {
                 try { response.close(); } catch (IOException ignored) { /* No exception payload logging. */ }
@@ -123,6 +141,46 @@ public final class HttpPushProvider implements PushProvider, AutoCloseable {
             admission.release();
         }
     }
+
+    private static List<PushResult> readBatch(JsonNode json, List<BatchItem> expected) {
+        var rows = json == null ? null : json.get("results");
+        var invalid = Collections.nCopies(expected.size(), retry("HTTP_UNKNOWN_RESPONSE"));
+        if (rows == null || !rows.isArray() || rows.size() != expected.size()) return invalid;
+        var results = new ArrayList<PushResult>(expected.size());
+        var receipts = new HashSet<String>();
+        for (int i = 0; i < expected.size(); i++) {
+            var row = rows.get(i);
+            if (!row.path("notificationId").asText().equals(expected.get(i).idempotencyKey().toString())) return invalid;
+            var status = row.path("status");
+            if (!status.isIntegralNumber() || !status.canConvertToInt()) return invalid;
+            int code = status.intValue();
+            if (code != 202 && (code < 400 || code > 599)) return invalid;
+            var result = code == 202 ? readAcceptance(row) : readFailure(code);
+            if (result.providerMessageId() != null && !receipts.add(result.providerMessageId())) return invalid;
+            results.add(result);
+        }
+        return results;
+    }
+
+    private static PushResult readAcceptance(JsonNode json) {
+        var id = json == null ? null : json.get("providerMessageId");
+        // Accept only the local mock's generated identifier, never arbitrary response contents.
+        if (id == null || !id.isTextual() || !id.asText().matches("http-mock-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) {
+            return retry("HTTP_UNKNOWN_RESPONSE");
+        }
+        return new PushResult(PushResult.Outcome.ACCEPTED, id.asText(), null);
+    }
+
+    private static PushResult readFailure(int status) {
+        if (status == 429 || status >= 500 && status <= 599) return retry("HTTP_STATUS_" + status);
+        if (status >= 400 && status <= 499 && status != 408) {
+            return new PushResult(PushResult.Outcome.PERMANENT_FAILURE, null, "HTTP_STATUS_" + status);
+        }
+        return retry("HTTP_UNKNOWN_STATUS");
+    }
+
+    private record BatchItem(UUID idempotencyKey, PushRequest notification) { }
+    private record BatchRequest(List<BatchItem> items) { }
 
     private static PushResult retry(String code) {
         return new PushResult(PushResult.Outcome.RETRYABLE_FAILURE, null, code);

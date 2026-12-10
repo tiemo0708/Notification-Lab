@@ -32,7 +32,7 @@ class MockAcceptanceStore {
     MockAcceptanceStore(HttpMockProperties properties) throws IOException, SQLException {
         batchSize = properties.receiptSyncBatchSize();
         waitNanos = TimeUnit.MILLISECONDS.toNanos(properties.receiptSyncWaitMs());
-        syncCounts = new long[batchSize + 1];
+        syncCounts = new long[Math.max(batchSize, MockPushEndpoint.MAX_BATCH_ITEMS) + 1];
         String file = properties.idempotencyFile();
         persistent = !":memory:".equals(file);
         connection = DriverManager.getConnection(persistent ? fileUrl(file) : "jdbc:h2:mem:", "sa", "");
@@ -89,6 +89,19 @@ class MockAcceptanceStore {
         var receipt = new Acceptance(fingerprint, providerId);
         pending.put(key, receipt);
         awaitDurable(key, receipt);
+    }
+
+    synchronized void flushPending() throws SQLException {
+        requireHealthy();
+        if (!pending.isEmpty()) persistGroup();
+    }
+
+    synchronized void saveBatch(Map<UUID, Acceptance> receipts) throws SQLException {
+        flushPending();
+        if (receipts.isEmpty()) return;
+        if (receipts.size() > MockPushEndpoint.MAX_BATCH_ITEMS) throw new IllegalArgumentException("Too many receipts");
+        pending.putAll(receipts);
+        persistGroup();
     }
 
     private void awaitDurable(UUID key, Acceptance receipt) throws SQLException {
@@ -158,7 +171,9 @@ class MockAcceptanceStore {
 
     synchronized Map<Integer, Long> syncCounts() {
         Map<Integer, Long> result = new LinkedHashMap<>();
-        for (int i = 1; i < syncCounts.length; i++) result.put(i, syncCounts[i]);
+        for (int i = 1; i < syncCounts.length; i++) {
+            if (i <= batchSize || syncCounts[i] != 0) result.put(i, syncCounts[i]);
+        }
         return result;
     }
 

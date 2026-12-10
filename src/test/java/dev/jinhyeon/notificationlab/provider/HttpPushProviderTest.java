@@ -7,13 +7,18 @@ import dev.jinhyeon.notificationmock.MockPushEndpoint;
 import dev.jinhyeon.notificationmock.MockServerApplication;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.nio.file.Path;
+import java.sql.DriverManager;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
@@ -59,6 +64,61 @@ class HttpPushProviderTest {
         assertThat(stats().requests()).isEqualTo(2);
         assertThat(stats().accepted()).isEqualTo(1);
         assertThat(stats().idempotencyReplays()).isEqualTo(1);
+    }
+
+    @Test
+    void timedOutBatchReopensWithAllFiveDurableReceipts(@TempDir Path directory) throws Exception {
+        Path ledger = directory.resolve("receipts");
+        var requests = new ArrayList<PushRequest>();
+        for (int i = 0; i < 5; i++) requests.add(new PushRequest(UUID.randomUUID(), "synthetic-user", "title", "body"));
+        mock = MockServerApplication.start("--server.port=0", "--logging.level.root=WARN",
+                "--mock.http.idempotency-file=" + ledger, "--mock.http.response-delay-ms=800");
+        provider = new HttpPushProvider(settings(mock.getWebServer().getPort(), 1, 0, 100, 250, 1000), new ObjectMapper());
+        assertThat(provider.sendBatch(requests)).hasSize(5).allSatisfy(
+                result -> assertThat(result.outcome()).isEqualTo(PushResult.Outcome.RETRYABLE_FAILURE));
+        await().atMost(Duration.ofSeconds(3)).until(() -> stats().accepted() == 5);
+        assertThat(mock.getBean(MockPushEndpoint.class).receiptSyncs()).containsEntry(5, 1L);
+
+        var saved = new ArrayList<String>();
+        try (var conn = DriverManager.getConnection("jdbc:h2:file:" + ledger + ";WRITE_DELAY=0", "sa", "");
+             var query = conn.prepareStatement("SELECT provider_id FROM mock_acceptance WHERE notification_id=?")) {
+            for (var item : requests) {
+                query.setObject(1, item.notificationId());
+                try (var row = query.executeQuery()) {
+                    assertThat(row.next()).isTrue();
+                    saved.add("http-mock-" + row.getString(1));
+                    assertThat(row.next()).isFalse();
+                }
+            }
+        }
+        provider.close();
+        mock.close();
+        mock = MockServerApplication.start("--server.port=0", "--logging.level.root=WARN",
+                "--mock.http.idempotency-file=" + ledger, "--mock.http.response-delay-ms=0");
+        provider = new HttpPushProvider(settings(mock.getWebServer().getPort(), 1, 0, 100, 1000, 2000), new ObjectMapper());
+        assertThat(provider.sendBatch(requests)).extracting(PushResult::providerMessageId).containsExactlyElementsOf(saved);
+        assertThat(provider.send(requests.getFirst()).providerMessageId()).isEqualTo(saved.getFirst());
+        assertThat(stats().storedAcceptances()).isEqualTo(5);
+        assertThat(stats().accepted()).isZero();
+        assertThat(stats().idempotencyReplays()).isEqualTo(6);
+    }
+
+    @Test
+    void batchConflictLeavesOtherItemsIndependentAndDuplicateKeysNeverSend() {
+        int port = startMock("SUCCESS", 0);
+        provider = new HttpPushProvider(settings(port, 1, 0, 100, 1000, 2000), new ObjectMapper());
+        var first = provider.send(request);
+        var changed = new PushRequest(request.notificationId(), request.recipientId(), request.title(), "changed body");
+        var second = new PushRequest(UUID.randomUUID(), "synthetic-user", "title", "body");
+        var results = provider.sendBatch(List.of(changed, second));
+        assertThat(results).extracting(PushResult::outcome).containsExactly(
+                PushResult.Outcome.PERMANENT_FAILURE, PushResult.Outcome.ACCEPTED);
+        assertThat(results.getFirst().errorCode()).isEqualTo("HTTP_STATUS_409");
+        assertThatThrownBy(() -> provider.sendBatch(List.of(request, changed))).isInstanceOf(IllegalArgumentException.class);
+        assertThat(stats().requests()).isEqualTo(3);
+        assertThat(provider.send(request).providerMessageId()).isEqualTo(first.providerMessageId());
+        assertThat(provider.send(second).providerMessageId()).isEqualTo(results.getLast().providerMessageId());
+        assertThat(stats().accepted()).isEqualTo(2);
     }
 
     @Test

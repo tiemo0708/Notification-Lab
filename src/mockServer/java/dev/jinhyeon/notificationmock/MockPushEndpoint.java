@@ -11,6 +11,10 @@ import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
@@ -24,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class MockPushEndpoint {
     private static final int MAX_BODY_BYTES = 8192;
+    static final int MAX_BATCH_ITEMS = 5;
     private final HttpMockProperties settings;
     private final ObjectMapper mapper;
     private final Validator validator;
@@ -85,6 +90,99 @@ public class MockPushEndpoint {
             active.decrementAndGet();
             slots.release();
         }
+    }
+
+    @PostMapping(path = "/pushes/batch", consumes = "application/json", produces = "application/json")
+    public ResponseEntity<?> pushBatch(HttpServletRequest request) throws IOException {
+        int limit = MAX_BODY_BYTES * MAX_BATCH_ITEMS;
+        if (request.getContentLengthLong() > limit) return error(413, "MOCK_PAYLOAD_TOO_LARGE");
+        byte[] bytes = request.getInputStream().readNBytes(limit + 1);
+        if (bytes.length > limit) return error(413, "MOCK_PAYLOAD_TOO_LARGE");
+        BatchPayload batch;
+        try {
+            batch = mapper.readerFor(BatchPayload.class).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(bytes);
+        } catch (IOException invalid) {
+            return error(400, "MOCK_INVALID_REQUEST");
+        }
+        if (batch == null || !validBatch(batch.items())) return error(400, "MOCK_INVALID_REQUEST");
+
+        // Quota and item statistics count recipients. The semaphore counts HTTP requests.
+        requests.add(batch.items().size());
+        if (!slots.tryAcquire()) {
+            busy.add(batch.items().size());
+            return error(503, "MOCK_BUSY");
+        }
+        maxActive.accumulateAndGet(active.incrementAndGet(), Math::max);
+        try {
+            var results = admitBatch(batch.items());
+            Thread.sleep(settings.responseDelayMs());
+            return ResponseEntity.accepted().body(Map.of("results", results));
+        } catch (SQLException failure) {
+            return error(503, "MOCK_IDEMPOTENCY_STORAGE_UNAVAILABLE");
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return error(503, "MOCK_RESPONSE_INTERRUPTED");
+        } finally {
+            active.decrementAndGet();
+            slots.release();
+        }
+    }
+
+    private boolean validBatch(List<BatchItem> items) {
+        if (items == null || items.isEmpty() || items.size() > MAX_BATCH_ITEMS) return false;
+        var keys = new HashSet<UUID>();
+        for (var item : items) {
+            if (item == null || item.notification() == null || !validator.validate(item.notification()).isEmpty()) return false;
+            UUID id = item.notification().notificationId();
+            if (!id.equals(item.idempotencyKey()) || !keys.add(id)) return false;
+        }
+        return true;
+    }
+
+    private List<BatchResult> admitBatch(List<BatchItem> items) throws IOException, SQLException {
+        synchronized (acceptances) {
+            // Drain any staged single sends before checking keys. No monitor wait follows these checks.
+            acceptances.flushPending();
+            var receipts = new LinkedHashMap<UUID, MockAcceptanceStore.Acceptance>();
+            var results = new ArrayList<BatchResult>(items.size());
+            for (var item : items) results.add(admitBatchItem(item, receipts));
+            acceptances.saveBatch(receipts);
+            accepted.add(receipts.size());
+            return results;
+        }
+    }
+
+    private BatchResult admitBatchItem(BatchItem item, Map<UUID, MockAcceptanceStore.Acceptance> receipts)
+            throws IOException, SQLException {
+        UUID key = item.idempotencyKey();
+        byte[] fingerprint = fingerprint(item.notification());
+        var existing = acceptances.find(key);
+        if (existing != null) {
+            if (!MessageDigest.isEqual(existing.fingerprint(), fingerprint)) {
+                return new BatchResult(key, 409, null, "MOCK_IDEMPOTENCY_CONFLICT");
+            }
+            idempotencyReplays.increment();
+            return new BatchResult(key, 202, providerMessageId(existing.providerId()), null);
+        }
+        if (settings.mode() == HttpMockProperties.Mode.SUCCESS
+                && acceptances.reservedCount() + receipts.size() >= settings.idempotencyCapacity()) {
+            return new BatchResult(key, 503, null, "MOCK_IDEMPOTENCY_CAPACITY");
+        }
+        if (quota.acquire() > 0 || settings.mode() == HttpMockProperties.Mode.TOO_MANY_REQUESTS) {
+            rateLimited.increment();
+            return new BatchResult(key, 429, null, "MOCK_RATE_LIMITED");
+        }
+        if (settings.mode() == HttpMockProperties.Mode.SERVER_ERROR) {
+            serverErrors.increment();
+            return new BatchResult(key, 500, null, "MOCK_UNAVAILABLE");
+        }
+        if (settings.mode() == HttpMockProperties.Mode.INVALID_RECIPIENT) {
+            permanentFailures.increment();
+            return new BatchResult(key, 400, null, "MOCK_INVALID_RECIPIENT");
+        }
+        UUID providerId = UUID.randomUUID();
+        receipts.put(key, new MockAcceptanceStore.Acceptance(fingerprint, providerId));
+        return new BatchResult(key, 202, providerMessageId(providerId), null);
     }
 
     private Reply begin(UUID key, byte[] fingerprint) {
@@ -167,7 +265,11 @@ public class MockPushEndpoint {
     }
 
     private ResponseEntity<?> accepted(UUID providerId) {
-        return ResponseEntity.accepted().body(Map.of("providerMessageId", "http-mock-" + providerId));
+        return ResponseEntity.accepted().body(Map.of("providerMessageId", providerMessageId(providerId)));
+    }
+
+    private static String providerMessageId(UUID providerId) {
+        return "http-mock-" + providerId;
     }
 
     @GetMapping("/mock/stats")
@@ -187,6 +289,9 @@ public class MockPushEndpoint {
 
     public record Payload(@NotNull UUID notificationId, @NotBlank @Size(max = 100) String recipientId,
                           @NotBlank @Size(max = 100) String title, @NotBlank @Size(max = 500) String body) { }
+    public record BatchPayload(List<BatchItem> items) { }
+    public record BatchItem(UUID idempotencyKey, Payload notification) { }
+    public record BatchResult(UUID notificationId, int status, String providerMessageId, String errorCode) { }
     public record Stats(long requests, long accepted, long rateLimited, long serverErrors,
                         long permanentFailures, long busy, int active, int maxActive, long idempotencyReplays,
                         int storedAcceptances) { }

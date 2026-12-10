@@ -1,0 +1,253 @@
+--- a/src/main/java/dev/jinhyeon/notificationlab/worker/NotificationWorker.java
++++ b/src/main/java/dev/jinhyeon/notificationlab/worker/NotificationWorker.java
+@@ -30,6 +30,7 @@
+ @Profile("!memory & !sync")
+ public class NotificationWorker {
+     private static final int CAMPAIGN_CLAIM_BATCH_SIZE = configuredClaimBatchSize();
++    private static final boolean HTTP_MOCK_BATCH = Integer.getInteger("campaign.delivery.httpBatchSize", 1) == 5;
+     private final WorkerAdmission admission;
+     private final WorkerQuota quota;
+     private final ProviderCircuitBreaker circuit;
+@@ -210,15 +211,53 @@
+         // Each window uses the original claim timestamp and drains before the next window is submitted.
+         for (int from = 0; from < claims.size(); from += CampaignHttpCalls.BATCH_LIMIT) {
+             int until = Math.min(claims.size(), from + CampaignHttpCalls.BATCH_LIMIT);
+-            try (var pending = campaignHttpCalls == null ? null : campaignHttpCalls.openBatch()) {
+-                for (int i = from; i < until; i++) {
+-                    beforeSend.run();
+-                    dispatch(claims.get(i), requests.get(i).token(), null, batch, pending, beforeSend);
++            if (HTTP_MOCK_BATCH) {
++                sendHttpMockBatch(claims.subList(from, until), requests.subList(from, until), batch, beforeSend);
++            } else {
++                try (var pending = campaignHttpCalls == null ? null : campaignHttpCalls.openBatch()) {
++                    for (int i = from; i < until; i++) {
++                        beforeSend.run();
++                        dispatch(claims.get(i), requests.get(i).token(), null, batch, pending, beforeSend);
++                    }
+                 }
+             }
+         }
+         requests.clear();
+     }
++
++    private void sendHttpMockBatch(List<Optional<WorkerStore.Claim>> claims,
++            List<WorkerStore.CampaignClaimRequest> requests, CampaignCompletionBatch batch, Runnable beforeSend) {
++        if (campaignHttpCalls == null) throw new IllegalStateException("Mock batches require the bounded HTTP executor");
++        var targets = new ArrayList<HttpMockTarget>(claims.size());
++        for (int i = 0; i < claims.size(); i++) {
++            beforeSend.run();
++            var claimed = claims.get(i);
++            String token = requests.get(i).token();
++            if (claimed.isPresent() && claimed.get().send()) {
++                targets.add(new HttpMockTarget(claimed.get().notification(), token, Timer.start(registry)));
++            } else {
++                dispatch(claimed, token, null, batch, null, beforeSend);
++            }
++        }
++        if (targets.isEmpty()) return;
++        var notifications = targets.stream().map(HttpMockTarget::notification).toList();
++        var results = campaignHttpCalls.call(beforeSend,
++                () -> providerTime.record(() -> service.attemptHttpMockBatch(notifications)));
++        Throwable failure = null;
++        for (int i = 0; i < targets.size(); i++) {
++            var target = targets.get(i);
++            try {
++                persistResult(results.get(i), target.token(), null, batch, target.sample());
++            } catch (RuntimeException | Error problem) {
++                if (failure == null) failure = problem;
++                else if (problem != failure) failure.addSuppressed(problem);
++            }
++        }
++        if (failure instanceof RuntimeException exception) throw exception;
++        if (failure instanceof Error error) throw error;
++    }
++
++    private record HttpMockTarget(Notification notification, String token, Timer.Sample sample) { }
+
+     private void checkDispatchWindow(long start, long claimStart, CampaignCompletionBatch batch) {
+         checkClaimWindow(start, batch);
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -64,6 +64,7 @@
+ import org.springframework.kafka.core.KafkaTemplate;
+ import org.springframework.web.filter.OncePerRequestFilter;
+ import org.springframework.web.util.ContentCachingRequestWrapper;
++import org.springframework.web.util.ContentCachingResponseWrapper;
+ import redis.clients.jedis.Jedis;
+
+ import static org.assertj.core.api.Assertions.assertThat;
+@@ -72,6 +73,8 @@
+ /** Shared bounded harness for the pilot and the explicit 100k/1m delivery experiments. */
+ @Tag("campaign-delivery-pilot")
+ class CampaignDeliveryPilotTest {
++    private static final String HTTP_BATCH_SIZE_PROPERTY = "campaign.delivery.httpBatchSize";
++    private static final boolean MEASURE_HTTP_BATCH = System.getProperty(HTTP_BATCH_SIZE_PROPERTY) != null;
+     private static final String CLAIM_BATCH_SIZE_PROPERTY = "campaign.delivery.claimBatchSize";
+     private static final int CLAIM_BATCH_SIZE = Integer.parseInt(System.getProperty(CLAIM_BATCH_SIZE_PROPERTY, "5"));
+     private static final String PARTITION_TOPIC = "partition-pilot.requested";
+@@ -183,6 +186,11 @@
+         report.put("targets", targets);
+         report.put("campaignPartitionRouting", Boolean.getBoolean("campaign.delivery.balancedPartitionRouting") ? "ordinal-round-robin" : "default-key-hash");
+         report.put("requestedMaxCampaignSuccessesPerCommit", completionSize);
++        if (MEASURE_HTTP_BATCH) {
++            int size = Integer.parseInt(System.getProperty(HTTP_BATCH_SIZE_PROPERTY));
++            assertThat(size).isIn(1, 5);
++            report.put("requestedMaxCampaignItemsPerHttp", size);
++        }
+         if (System.getProperty(CLAIM_BATCH_SIZE_PROPERTY) != null) {
+             assertThat(CLAIM_BATCH_SIZE).isIn(5, 10);
+             report.put("requestedMaxCampaignClaimsPerCommit", CLAIM_BATCH_SIZE);
+@@ -1619,6 +1627,8 @@
+         private final CampaignMockHttpWindows httpWindows;
+         private CampaignCpuWindow cpuWindow;
+         private int measuredAcceptances;
++        private int measuredSingleRequests;
++        private final int[] measuredBatchSizes = new int[6];
+
+         synchronized void startCpuWindow(CampaignCpuWindow window) throws IOException {
+             if (!campaignSeen.isEmpty()) throw new IllegalStateException("CPU capture started after the first acceptance");
+@@ -1687,38 +1697,91 @@
+             var withTiming = new LinkedHashMap<>(counts);
+             withTiming.put("measuredHttpRequests", httpWindows.observed());
+             withTiming.put("measuredHttpPeak", httpWindows.peak());
++            if (MEASURE_HTTP_BATCH) {
++                withTiming.put("measuredSingleHttpRequests", measuredSingleRequests);
++                for (int size = 1; size < measuredBatchSizes.length; size++) {
++                    withTiming.put("measuredHttpBatchesOf" + size, measuredBatchSizes[size]);
++                }
++            }
+             return withTiming;
+         }
+         synchronized void observe(byte[] body, int status, long start, long end) {
+             try {
+                 var value = mapper.readTree(body);
+-                String recipient = value.path("recipientId").asText();
+-                boolean campaign = recipient.startsWith("synthetic-v1-");
+-                if (httpWindows != null && campaign && value.path("title").asText().equals("CAMPAIGN")) {
++                if (httpWindows != null && isMeasuredCampaign(value)) {
+                     httpWindows.record(start, end);
+-                }
+-                String prefix = campaign ? "synthetic-v1-" : "pilot-realtime-";
+-                if (!recipient.startsWith(prefix) || status != 202) { invalid++; return; }
+-                int ordinal = Integer.parseInt(recipient.substring(prefix.length()));
+-                if (ordinal < 1 || ordinal > (campaign ? targets : maxProbes)) { invalid++; return; }
+-                String id = value.path("notificationId").asText();
+-                if (campaign && value.path("title").asText().equals("WARMUP")) {
+-                    if (ordinal > WARM_TARGETS || !id.equals(CampaignTargetIds.of(WARM_ID, ordinal).notificationId().toString())) invalid++;
+-                    else if (warmSeen.get(ordinal)) duplicates++;
+-                    else warmSeen.set(ordinal);
++                    measuredSingleRequests++;
++                }
++                observeItem(value, status, Instant.now());
++            } catch (Exception failure) {
++                invalid++;
++            }
++        }
++
++        synchronized void observeBatch(byte[] body, int status, byte[] response, long start, long end) {
++            try {
++                var items = mapper.readTree(body).required("items");
++                if (!items.isArray() || items.isEmpty() || items.size() >= measuredBatchSizes.length) {
++                    invalid++;
+                     return;
+                 }
+-                if (campaign && !id.equals(CampaignTargetIds.of(campaignId, ordinal).notificationId().toString())) { invalid++; return; }
+-                var seen = campaign ? campaignSeen : realtimeSeen;
+-                if (seen.get(ordinal)) duplicates++;
+-                else {
+-                    seen.set(ordinal);
+-                    if (campaign) {
+-                        campaignAcceptances[ordinal] = Instant.now();
+-                        if (cpuWindow != null && ++measuredAcceptances == targets) cpuWindow.finish();
+-                    } else realtimeIds[ordinal] = id;
+-                }
+-            } catch (Exception failure) { invalid++; }
++                if (httpWindows != null && isMeasuredCampaign(items.get(0).required("notification"))) {
++                    httpWindows.record(start, end);
++                    measuredBatchSizes[items.size()]++;
++                }
++                if (status != 202) {
++                    invalid += items.size();
++                    return;
++                }
++                var results = mapper.readTree(response).required("results");
++                if (!results.isArray() || results.size() != items.size()) {
++                    invalid += items.size();
++                    return;
++                }
++                var acceptedAt = Instant.now();
++                for (int i = 0; i < items.size(); i++) {
++                    var value = items.get(i).required("notification");
++                    var receipt = results.get(i);
++                    if (!receipt.path("notificationId").asText().equals(value.path("notificationId").asText())) {
++                        invalid++;
++                        continue;
++                    }
++                    observeItem(value, receipt.path("status").asInt(), acceptedAt);
++                }
++            } catch (Exception failure) {
++                invalid++;
++            }
++        }
++
++        private static boolean isMeasuredCampaign(com.fasterxml.jackson.databind.JsonNode value) {
++            return value.path("recipientId").asText().startsWith("synthetic-v1-")
++                    && value.path("title").asText().equals("CAMPAIGN");
++        }
++
++        private void observeItem(com.fasterxml.jackson.databind.JsonNode value, int status, Instant acceptedAt) throws IOException {
++            String recipient = value.path("recipientId").asText();
++            boolean campaign = recipient.startsWith("synthetic-v1-");
++            String prefix = campaign ? "synthetic-v1-" : "pilot-realtime-";
++            if (!recipient.startsWith(prefix) || status != 202) { invalid++; return; }
++            int ordinal = Integer.parseInt(recipient.substring(prefix.length()));
++            if (ordinal < 1 || ordinal > (campaign ? targets : maxProbes)) { invalid++; return; }
++            String id = value.path("notificationId").asText();
++            if (campaign && value.path("title").asText().equals("WARMUP")) {
++                if (ordinal > WARM_TARGETS || !id.equals(CampaignTargetIds.of(WARM_ID, ordinal).notificationId().toString())) invalid++;
++                else if (warmSeen.get(ordinal)) duplicates++;
++                else warmSeen.set(ordinal);
++                return;
++            }
++            if (campaign && !id.equals(CampaignTargetIds.of(campaignId, ordinal).notificationId().toString())) { invalid++; return; }
++            var seen = campaign ? campaignSeen : realtimeSeen;
++            if (seen.get(ordinal)) duplicates++;
++            else {
++                seen.set(ordinal);
++                if (campaign) {
++                    campaignAcceptances[ordinal] = acceptedAt;
++                    if (cpuWindow != null && ++measuredAcceptances == targets) cpuWindow.finish();
++                } else realtimeIds[ordinal] = id;
++            }
+         }
+     }
+
+@@ -1731,7 +1794,19 @@
+                 @Override
+                 protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+                         throws ServletException, IOException {
+-                    var cached = new ContentCachingRequestWrapper(request, 8192);
++                    boolean batch = request.getRequestURI().endsWith("/pushes/batch");
++                    var cached = new ContentCachingRequestWrapper(request, batch ? 8192 * 5 : 8192);
++                    if (batch) {
++                        var cachedReply = new ContentCachingResponseWrapper(response);
++                        long start = System.nanoTime();
++                        try { chain.doFilter(cached, cachedReply); }
++                        finally {
++                            byte[] reply = cachedReply.getContentAsByteArray();
++                            cachedReply.copyBodyToResponse();
++                            audit.observeBatch(cached.getContentAsByteArray(), cachedReply.getStatus(), reply, start, System.nanoTime());
++                        }
++                        return;
++                    }
+                     long start = System.nanoTime();
+                     try { chain.doFilter(cached, response); }
+                     finally {
+@@ -1743,6 +1818,7 @@
+                 }
+             });
+             registration.addUrlPatterns("/pushes");
++            if (MEASURE_HTTP_BATCH) registration.addUrlPatterns("/pushes/batch");
+             return registration;
+         }
+     }
