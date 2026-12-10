@@ -1,7 +1,15 @@
 package dev.jinhyeon.notificationlab.campaign.prepared;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.jinhyeon.notificationlab.config.ProviderProperties;
+import dev.jinhyeon.notificationlab.provider.FcmPushProvider;
 import dev.jinhyeon.notificationlab.provider.HttpPushProvider;
+import dev.jinhyeon.notificationlab.provider.PushProvider;
+import dev.jinhyeon.notificationlab.provider.PushRequest;
+import dev.jinhyeon.notificationlab.provider.PushResult;
 import dev.jinhyeon.notificationprotocol.PreparedPushBatch;
+import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.UUID;
@@ -14,8 +22,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.kafka.ConcurrentKafkaListenerContainerFactoryConfigurer;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Condition;
+import org.springframework.context.annotation.ConditionContext;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.type.AnnotatedTypeMetadata;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.config.TopicBuilder;
@@ -32,29 +44,53 @@ import org.springframework.scheduling.annotation.Scheduled;
 @Profile("!memory & !sync")
 @ConditionalOnProperty(name = "app.traffic.lane", havingValue = "CAMPAIGN")
 @ConditionalOnProperty(name = "app.campaign.prepared.enabled", havingValue = "true")
-@ConditionalOnProperty(name = "app.provider.mode", havingValue = "HTTP")
+@Conditional(PreparedCampaignDelivery.SupportedProvider.class)
 class PreparedCampaignDelivery {
     static final String TOPIC = "notification.campaign.prepared.v1";
     static final String GROUP = "notification-campaign-prepared-v1";
+    static final String FCM_TOPIC = "notification.campaign.prepared.fcm-lab.v1";
+    static final String FCM_GROUP = "notification-campaign-prepared-fcm-lab-v1";
     static final int PARTITIONS = 8;
     static final int BATCHES_PER_POLL = 2;
     static final int POLL_DELAY_MS = 50;
 
+    static class SupportedProvider implements Condition {
+        @Override
+        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
+            String mode = context.getEnvironment().getProperty("app.provider.mode");
+            return "HTTP".equalsIgnoreCase(mode) || "FCM".equalsIgnoreCase(mode);
+        }
+    }
+
+    private static String topic(ProviderProperties.Mode mode) {
+        return mode == ProviderProperties.Mode.FCM ? FCM_TOPIC : TOPIC;
+    }
+
     @Bean
-    NewTopic preparedCampaignTopic() {
-        return TopicBuilder.name(TOPIC).partitions(PARTITIONS).replicas(1).build();
+    NewTopic preparedCampaignTopic(ProviderProperties provider) {
+        return TopicBuilder.name(topic(provider.mode()))
+                .partitions(provider.mode() == ProviderProperties.Mode.FCM ? 1 : PARTITIONS).replicas(1).build();
     }
 
     @Bean
     @ConditionalOnProperty(name = "app.async.relay-enabled", havingValue = "true", matchIfMissing = true)
-    Publisher preparedCampaignPublisher(PreparedCampaignBatches batches, KafkaTemplate<String, String> kafka) {
-        return new Publisher(batches, kafka);
+    Publisher preparedCampaignPublisher(PreparedCampaignBatches batches, KafkaTemplate<String, String> kafka,
+                                       ProviderProperties provider) {
+        return new Publisher(batches, kafka, provider.mode());
     }
 
     @Bean
     @ConditionalOnProperty(name = "app.async.worker-enabled", havingValue = "true", matchIfMissing = true)
+    @ConditionalOnProperty(name = "app.provider.mode", havingValue = "HTTP")
     Worker preparedCampaignWorker(PreparedCampaignBatches batches, HttpPushProvider provider) {
         return new Worker(batches, provider);
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "app.async.worker-enabled", havingValue = "true", matchIfMissing = true)
+    @ConditionalOnProperty(name = "app.provider.mode", havingValue = "FCM")
+    FcmWorker preparedCampaignFcmWorker(PreparedCampaignBatches batches, FcmPushProvider provider, ObjectMapper mapper) {
+        return new FcmWorker(batches, provider, mapper);
     }
 
     @Bean
@@ -72,10 +108,12 @@ class PreparedCampaignDelivery {
         private static final Logger log = LoggerFactory.getLogger(Publisher.class);
         private final PreparedCampaignBatches batches;
         private final KafkaTemplate<String, String> kafka;
+        private final ProviderProperties.Mode provider;
 
-        Publisher(PreparedCampaignBatches batches, KafkaTemplate<String, String> kafka) {
+        Publisher(PreparedCampaignBatches batches, KafkaTemplate<String, String> kafka, ProviderProperties.Mode provider) {
             this.batches = batches;
             this.kafka = kafka;
+            this.provider = provider;
         }
 
         private record Publication(PreparedCampaignBatches.Key key, CompletableFuture<SendResult<String, String>> ack) { }
@@ -83,9 +121,9 @@ class PreparedCampaignDelivery {
         @Scheduled(fixedDelay = POLL_DELAY_MS)
         void publishDue() {
             var sent = new ArrayList<Publication>(BATCHES_PER_POLL);
-            for (var key : batches.due(BATCHES_PER_POLL)) {
+            for (var key : batches.due(provider, BATCHES_PER_POLL)) {
                 try {
-                    sent.add(new Publication(key, kafka.send(TOPIC, key.batch() % PARTITIONS,
+                    sent.add(new Publication(key, kafka.send(topic(provider), key.batch() % PARTITIONS,
                             key.campaignId().toString(), Integer.toString(key.batch()))));
                 } catch (KafkaException | org.springframework.kafka.KafkaException unavailable) {
                     failed(key);
@@ -121,7 +159,7 @@ class PreparedCampaignDelivery {
                 concurrency = "${app.provider.http.max-connections:2}")
         void deliver(@Header(KafkaHeaders.RECEIVED_KEY) String campaign, String batchNumber) {
             var key = new PreparedCampaignBatches.Key(UUID.fromString(campaign), Integer.parseInt(batchNumber));
-            var batch = batches.read(key);
+            var batch = batches.read(key, ProviderProperties.Mode.HTTP);
             if (batch.completed()) return;
             var accepted = provider.sendPrepared(batch.payload(), batch.plan().targets());
             if (!PreparedPushBatch.validReceipt(batch.plan(), key.batch(), batch.digest(), accepted.receipt())) {
@@ -130,4 +168,43 @@ class PreparedCampaignDelivery {
             batches.complete(key, Instant.now(), accepted.receipt(), accepted.replayed());
         }
     }
+
+    static class FcmWorker {
+        private final PreparedCampaignBatches batches;
+        private final PushProvider provider;
+        private final ObjectMapper mapper;
+
+        FcmWorker(PreparedCampaignBatches batches, PushProvider provider, ObjectMapper mapper) {
+            this.batches = batches;
+            this.provider = provider;
+            this.mapper = mapper;
+        }
+
+        @KafkaListener(id = FCM_GROUP, topics = FCM_TOPIC, containerFactory = "preparedCampaignListenerFactory",
+                concurrency = "1")
+        void deliver(@Header(KafkaHeaders.RECEIVED_KEY) String campaign, String batchNumber) throws JsonProcessingException {
+            var key = new PreparedCampaignBatches.Key(UUID.fromString(campaign), Integer.parseInt(batchNumber));
+            var batch = batches.read(key, ProviderProperties.Mode.FCM);
+            if (batch.completed()) return;
+            if (batch.plan().targets() != 1 || key.batch() != 0) {
+                throw new IllegalStateException("Prepared FCM lab user count must be one");
+            }
+            var payload = PreparedPushBatch.parse(batch.plan(), batch.payload());
+            if (payload.batch() != key.batch() || !MessageDigest.isEqual(payload.digest(), batch.digest())) {
+                throw new IllegalStateException("Prepared FCM payload does not match the saved batch");
+            }
+            UUID notificationId = batch.plan().notificationId(0);
+            var result = provider.send(new PushRequest(notificationId, FcmPushProvider.LAB_RECIPIENT,
+                    "Notification Lab", "Synthetic campaign"));
+            if (result.outcome() != PushResult.Outcome.ACCEPTED || result.providerMessageId() == null) {
+                // The provider retains its one-send marker on unknown outcomes and redelivery cannot send again.
+                throw new IllegalStateException("Prepared FCM lab delivery did not return an acceptance (" + result.errorCode() + ")");
+            }
+            Instant acceptedAt = Instant.now();
+            batches.complete(key, acceptedAt,
+                    mapper.writeValueAsBytes(new FcmReceipt(notificationId, result.providerMessageId())), false);
+        }
+    }
+
+    record FcmReceipt(UUID notificationId, String providerMessageId) { }
 }

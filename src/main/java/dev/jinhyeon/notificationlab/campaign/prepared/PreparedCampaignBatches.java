@@ -3,6 +3,7 @@ package dev.jinhyeon.notificationlab.campaign.prepared;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.jinhyeon.notificationlab.campaign.Campaign;
+import dev.jinhyeon.notificationlab.config.ProviderProperties;
 import dev.jinhyeon.notificationprotocol.PreparedPushBatch;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -36,7 +37,7 @@ public class PreparedCampaignBatches {
     record Batch(PreparedPushBatch.Plan plan, byte[] payload, byte[] digest, boolean completed) { }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public void prepare(Campaign campaign) {
+    public void prepare(Campaign campaign, ProviderProperties.Mode provider) {
         var plan = new PreparedPushBatch.Plan(campaign.campaignId(), campaign.targetCount(), PreparedPushBatch.PAGE_SIZE);
         String message;
         try {
@@ -46,26 +47,35 @@ public class PreparedCampaignBatches {
         }
         var pages = IntStream.range(0, plan.batches()).boxed().toList();
         jdbc.batchUpdate("""
-                INSERT INTO prepared_campaign_batch (campaign_id, batch_no, payload, request_hash)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO prepared_campaign_batch (campaign_id, batch_no, payload, request_hash, provider_kind)
+                VALUES (?, ?, ?, ?, ?)
                 """, pages, 32, (statement, page) -> {
             byte[] payload = PreparedPushBatch.request(plan, page, message);
             statement.setString(1, campaign.campaignId().toString());
             statement.setInt(2, page);
             statement.setBytes(3, payload);
             statement.setBytes(4, PreparedPushBatch.hash(payload));
+            statement.setString(5, provider.name());
         });
     }
 
-    List<Key> due(int limit) {
+    public boolean isBoundTo(UUID campaignId, ProviderProperties.Mode provider) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM prepared_campaign_batch
+                    WHERE campaign_id=? AND batch_no=0 AND provider_kind=?)
+                """, Boolean.class, campaignId.toString(), provider.name()));
+    }
+
+    List<Key> due(ProviderProperties.Mode provider, int limit) {
         return jdbc.query("""
                 SELECT b.campaign_id, b.batch_no
                 FROM prepared_campaign_batch b JOIN campaign c ON c.campaign_id = b.campaign_id
-                WHERE b.published_at IS NULL AND b.publish_failures < ?
+                WHERE b.provider_kind=? AND b.published_at IS NULL AND b.publish_failures < ?
                     AND c.start_requested_at IS NOT NULL AND c.prepared_at IS NOT NULL
                     AND (c.scheduled_at IS NULL OR c.scheduled_at <= UTC_TIMESTAMP(6))
                 ORDER BY c.start_requested_at, b.campaign_id, b.batch_no LIMIT ?
-                """, (row, index) -> new Key(UUID.fromString(row.getString(1)), row.getInt(2)), MAX_PUBLISH_FAILURES, limit);
+                """, (row, index) -> new Key(UUID.fromString(row.getString(1)), row.getInt(2)),
+                provider.name(), MAX_PUBLISH_FAILURES, limit);
     }
 
     void published(Key key) {
@@ -82,15 +92,15 @@ public class PreparedCampaignBatches {
                 """, key.campaignId().toString(), key.batch(), MAX_PUBLISH_FAILURES);
     }
 
-    Batch read(Key key) {
+    Batch read(Key key, ProviderProperties.Mode provider) {
         return jdbc.query("""
                 SELECT c.target_count, b.payload, b.request_hash, b.accepted_at
                 FROM prepared_campaign_batch b JOIN campaign c ON c.campaign_id = b.campaign_id
-                WHERE b.campaign_id=? AND b.batch_no=? AND c.start_requested_at IS NOT NULL
+                WHERE b.campaign_id=? AND b.batch_no=? AND b.provider_kind=? AND c.start_requested_at IS NOT NULL
                     AND (c.scheduled_at IS NULL OR c.scheduled_at <= UTC_TIMESTAMP(6))
                 """, (row, index) -> new Batch(new PreparedPushBatch.Plan(key.campaignId(), row.getInt(1),
                         PreparedPushBatch.PAGE_SIZE), row.getBytes(2), row.getBytes(3), row.getObject(4) != null),
-                key.campaignId().toString(), key.batch()).stream().findFirst()
+                key.campaignId().toString(), key.batch(), provider.name()).stream().findFirst()
                 .orElseThrow(() -> new IllegalStateException("No released prepared campaign batch"));
     }
 

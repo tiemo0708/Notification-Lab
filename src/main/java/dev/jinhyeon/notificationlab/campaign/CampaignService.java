@@ -18,12 +18,13 @@ import org.springframework.transaction.annotation.Transactional;
 @ConditionalOnProperty(name = "app.traffic.lane", havingValue = "CAMPAIGN")
 public class CampaignService {
     private final CampaignStore store;
-    private final boolean preparedEnabled;
+    private final ProviderProperties.Mode preparedProvider;
 
     public CampaignService(CampaignStore store, ProviderProperties provider,
                            @Value("${app.campaign.prepared.enabled:false}") boolean preparedEnabled) {
         this.store = store;
-        this.preparedEnabled = preparedEnabled && provider.mode() == ProviderProperties.Mode.HTTP;
+        this.preparedProvider = preparedEnabled && (provider.mode() == ProviderProperties.Mode.HTTP
+                || provider.mode() == ProviderProperties.Mode.FCM) ? provider.mode() : null;
     }
 
     public record Creation(Campaign campaign, boolean replayed) { }
@@ -31,17 +32,22 @@ public class CampaignService {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Creation create(CampaignRequest request, String key) {
         if (key == null || !key.matches("[A-Za-z0-9._:-]{1,128}")) throw new InvalidIdempotencyKeyException();
-        if (request.requestedMode() == Campaign.DeliveryMode.PREPARED && !preparedEnabled) {
-            throw new PreparedCampaignUnavailableException();
+        if (request.requestedMode() == Campaign.DeliveryMode.PREPARED) {
+            if (preparedProvider == null) throw new PreparedCampaignUnavailableException();
+            if (preparedProvider == ProviderProperties.Mode.FCM && request.targetCount() != 1) {
+                throw new InvalidPreparedCampaignSizeException();
+            }
         }
         try {
-            return new Creation(store.create(request, key), false);
+            return new Creation(store.create(request, key, preparedProvider), false);
         } catch (DuplicateKeyException duplicate) {
             Campaign existing = store.findByKey(key).orElseThrow(() -> duplicate);
             if (!existing.name().equals(request.name()) || !existing.title().equals(request.title())
                     || !existing.body().equals(request.body()) || existing.targetCount() != request.targetCount()
                     || !Objects.equals(existing.scheduledAt(), request.scheduledAt())
-                    || existing.deliveryMode() != request.requestedMode()) {
+                    || existing.deliveryMode() != request.requestedMode()
+                    || (existing.deliveryMode() == Campaign.DeliveryMode.PREPARED
+                    && !store.preparedFor(existing.campaignId(), preparedProvider))) {
                 throw new IdempotencyConflictException();
             }
             return new Creation(existing, true);
@@ -54,5 +60,5 @@ public class CampaignService {
         return SyntheticCampaignAudience.read(get(id), after, limit);
     }
 
-    public CampaignStore.Start start(UUID id) { return store.start(id, preparedEnabled); }
+    public CampaignStore.Start start(UUID id) { return store.start(id, preparedProvider); }
 }

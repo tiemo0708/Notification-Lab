@@ -55,6 +55,23 @@ java -jar build/libs/notification-lab-0.3.0-SNAPSHOT.jar \
 
 2026-11-19 실험에서 MySQL·Kafka를 거친 Worker의 실제 발송 1건이 수락됐다. Worker와 Android 앱의 ID는 `55c87392-71a7-4151-93d8-a649a301f830`으로 일치했다. 시도·수신·Kafka 커밋은 각각 1회였고 Kafka 미처리는 0건이었다. 대량 실험은 HTTP Mock으로 실행한다.
 
+## 준비형 캠페인에서 FCM 한 건 보내기
+
+앞 절의 비공개 토큰 파일과 새 발송 마커 경로를 사용한다. 시험 전용 MySQL·Kafka·Redis를 기동한다. 루프백 앱을 `app.provider.mode=FCM` 및 `app.delivery.max-attempts=1`로 실행할 때 다음 캠페인 설정을 추가한다.
+
+```text
+--app.traffic.lane=CAMPAIGN
+--app.traffic.split-enabled=true
+--app.rate-limit.client-enabled=true
+--app.campaign.prepared.enabled=true
+```
+
+1. 전용 에뮬레이터에서 앱을 열고 등록을 확인한다. FCM의 `validate_only`로 토큰과 발송 권한을 점검한다. [FCM 전송 API](https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages/send)
+2. `POST /campaigns`에 `deliveryMode: "PREPARED"`와 `targetCount: 1`을 지정하고 멱등 키를 설정한다. 생성 응답의 캠페인 ID로 `POST /campaigns/{id}/start`를 한 번 호출한다. 준비 묶음의 공급자는 생성 시 DB에 고정되고, 릴레이가 FCM 전용 Kafka 토픽에 발행한다.
+3. 캠페인의 FCM 묶음에서 `accepted_at`과 `receipt`의 `notificationId`, `providerMessageId`를 확인한다. 앱의 `smokeId`가 DB의 `notificationId`와 일치하고, 수신 횟수가 한 번인지 확인한다. 시작 요청, FCM 수락, 앱 수신 시각과 Kafka 끝·커밋 오프셋을 함께 기록한다.
+
+워커는 기존 단건 발송 마커를 사용한다. 수락된 영수증을 DB에 커밋한 뒤 Kafka 오프셋을 확정한다. 호출 결과가 불명확하면 마커와 미커밋 오프셋을 남겨 기존 기록과 앱 수신을 먼저 대조할 수 있다.
+
 ## 독립 HTTP v1 발송 도구
 
 `FCM_PROJECT_ID`에는 등록 토큰과 같은 프로젝트의 ID를 사용한다. 먼저 `validate_only` 요청을 실행한다.

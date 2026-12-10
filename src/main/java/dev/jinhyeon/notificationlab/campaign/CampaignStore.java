@@ -1,6 +1,7 @@
 package dev.jinhyeon.notificationlab.campaign;
 
 import dev.jinhyeon.notificationlab.campaign.prepared.PreparedCampaignBatches;
+import dev.jinhyeon.notificationlab.config.ProviderProperties;
 import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -43,7 +44,7 @@ public class CampaignStore {
     }
 
     @Transactional
-    public Campaign create(CampaignRequest request, String key) {
+    public Campaign create(CampaignRequest request, String key, ProviderProperties.Mode preparedProvider) {
         UUID id = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO campaign (campaign_id, idempotency_key, name, title, body, audience,
@@ -58,7 +59,7 @@ public class CampaignStore {
             throw new InvalidCampaignScheduleException();
         }
         if (created.deliveryMode() == Campaign.DeliveryMode.PREPARED) {
-            prepared.prepare(created);
+            prepared.prepare(created, preparedProvider);
             jdbc.update("UPDATE campaign SET prepared_at=UTC_TIMESTAMP(6) WHERE campaign_id=?", id.toString());
             return find(id).orElseThrow();
         }
@@ -74,11 +75,15 @@ public class CampaignStore {
                 key.getBytes(StandardCharsets.UTF_8)).stream().findFirst();
     }
 
+    public boolean preparedFor(UUID id, ProviderProperties.Mode provider) {
+        return provider != null && prepared.isBoundTo(id, provider);
+    }
+
     public record Start(Campaign campaign, boolean replayed) { }
 
     // The durable start request IS this state transition. No in-memory job or external publish follows it here.
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public Start start(UUID id, boolean preparedEnabled) {
+    public Start start(UUID id, ProviderProperties.Mode preparedProvider) {
         int changed = jdbc.update("""
                 UPDATE campaign SET status = IF(scheduled_at IS NULL, 'START_REQUESTED', 'PREPARATION_REQUESTED'),
                     start_requested_at = UTC_TIMESTAMP(6)
@@ -87,7 +92,7 @@ public class CampaignStore {
         // A current locking read also observes the winner after waiting on a concurrent UPDATE.
         Campaign campaign = jdbc.query("SELECT * FROM campaign WHERE campaign_id = ? FOR UPDATE", MAPPER,
                 id.toString()).stream().findFirst().orElseThrow(CampaignNotFoundException::new);
-        if (!preparedEnabled && campaign.deliveryMode() == Campaign.DeliveryMode.PREPARED) {
+        if (campaign.deliveryMode() == Campaign.DeliveryMode.PREPARED && !preparedFor(id, preparedProvider)) {
             throw new PreparedCampaignUnavailableException();
         }
         return new Start(campaign, changed == 0);

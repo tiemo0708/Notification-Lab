@@ -5,6 +5,7 @@ import dev.jinhyeon.notificationlab.campaign.CampaignNotFoundException;
 import dev.jinhyeon.notificationlab.campaign.CampaignAudienceUnavailableException;
 import dev.jinhyeon.notificationlab.campaign.InvalidCampaignPageException;
 import dev.jinhyeon.notificationlab.campaign.InvalidCampaignScheduleException;
+import dev.jinhyeon.notificationlab.campaign.InvalidPreparedCampaignSizeException;
 import dev.jinhyeon.notificationlab.campaign.PreparedCampaignUnavailableException;
 import dev.jinhyeon.notificationlab.deadletter.DeadLetterNotFoundException;
 import dev.jinhyeon.notificationlab.deadletter.RedriveConflictException;
@@ -58,7 +59,8 @@ public class ApiExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
     }
 
-    @ExceptionHandler({InvalidCampaignPageException.class, InvalidCampaignScheduleException.class})
+    @ExceptionHandler({InvalidCampaignPageException.class, InvalidCampaignScheduleException.class,
+            InvalidPreparedCampaignSizeException.class})
     public ProblemDetail invalidCampaignInput(RuntimeException exception) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
     }

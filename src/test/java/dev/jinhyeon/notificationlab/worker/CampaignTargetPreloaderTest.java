@@ -49,8 +49,8 @@ class CampaignTargetPreloaderTest {
         var campaigns = new CampaignStore(db, new PreparedCampaignBatches(db, new ObjectMapper()));
         int targetCount = 200 * CampaignChunk.SIZE + 1;
         var created = campaigns.create(new CampaignRequest("preload-order", "Synthetic", "Synthetic", targetCount,
-                Instant.now().plusSeconds(140)), "preload-order");
-        var campaign = transactions.execute(status -> campaigns.start(created.campaignId(), false).campaign());
+                Instant.now().plusSeconds(140)), "preload-order", null);
+        var campaign = transactions.execute(status -> campaigns.start(created.campaignId(), null).campaign());
         var writer = new CampaignTargetWriter(campaign, db, 3, true);
         transactions.executeWithoutResult(status -> {
             for (int after = 0; after < targetCount; after += CampaignChunk.SIZE) {

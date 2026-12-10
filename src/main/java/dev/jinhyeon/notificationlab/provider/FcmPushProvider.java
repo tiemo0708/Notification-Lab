@@ -27,7 +27,7 @@ import org.apache.hc.core5.util.Timeout;
 
 /** FCM HTTP v1 for one synthetic send in an explicitly armed local lab. */
 public final class FcmPushProvider implements PushProvider, AutoCloseable {
-    static final String LAB_RECIPIENT = "fcm-smoke-emulator";
+    public static final String LAB_RECIPIENT = "fcm-smoke-emulator";
     private static final int MAX_RESPONSE = 8192;
     private static final int MAX_RECEIPT_ID = 255;
     private final ObjectMapper mapper;
