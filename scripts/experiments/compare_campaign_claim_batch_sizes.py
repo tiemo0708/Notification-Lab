@@ -1,4 +1,4 @@
-"""Reconcile a local 100k campaign pair that varies claims per MySQL commit."""
+"""Reconcile local 100k campaign pairs that vary claims per MySQL commit."""
 
 import argparse
 from collections import Counter
@@ -21,6 +21,9 @@ from .summarize_campaign_role_cpu import MIB, ROLES
 
 
 RESULT_CAP = 10
+FORWARD = ((1, 5), (2, 10))
+REVERSE = ((3, 10), (4, 5))
+FLAG_FIELDS = ("flags", "peerExperimentFlags")
 
 
 def sha256(path):
@@ -68,27 +71,14 @@ def first_120s_api(report):
     return {"count": len(latencies), "p95": latencies[math.ceil(.95 * len(latencies)) - 1]}
 
 
-def compare(root, runtime, reference, recovery_log):
-    previous = read(reference)
-    expected = previous["conditions"]
-    changes = read(root / "runtime-comparison.json")
-    assert changes["previous"] == expected["runtime"]
-    assert binary_manifest(runtime) == changes["measured"] and changes["measured"]["lib"] == expected["runtime"]["lib"]
-    common = {**expected, "runtime": changes["measured"]}
-    flag_fields = ("flags", "peerExperimentFlags")
-    for field in flag_fields:
-        assert common[field].count(CAMPAIGN_COMPLETION_BATCH_SIZE + "5") == 1
-        common[field] = [CAMPAIGN_COMPLETION_BATCH_SIZE + str(RESULT_CAP)
-                         if flag == CAMPAIGN_COMPLETION_BATCH_SIZE + "5" else flag for flag in common[field]]
-
+def measure_pair(root, runtime, common, order, previous_finish):
     runs, cleanup = [], {}
-    finished = datetime.fromisoformat(previous["runs"][-1]["finishedUtc"])
-    for index, cap in enumerate((5, 10), 1):
+    for index, cap in order:
         directory = root / f"{index:02}-claim-{cap}"
         settings, run, docker = campaign_100k_trial(directory, runtime, True)
-        assert finished <= datetime.fromisoformat(run["startedUtc"])
-        finished = datetime.fromisoformat(run["finishedUtc"])
-        for field in flag_fields:
+        assert datetime.fromisoformat(previous_finish) <= datetime.fromisoformat(run["startedUtc"])
+        previous_finish = run["finishedUtc"]
+        for field in FLAG_FIELDS:
             assert settings[field].count(CAMPAIGN_CLAIM_BATCH_SIZE + str(cap)) == 1
             settings[field] = [flag for flag in settings[field] if not flag.startswith(CAMPAIGN_CLAIM_BATCH_SIZE)]
         assert settings == common
@@ -108,21 +98,46 @@ def compare(root, runtime, reference, recovery_log):
                      "outboxKafka": {key: events[key] for key in ("outbox", "read", "distinctMatched", "repeatedEvents")},
                      "ioSomePercent": {role: groups[role]["ioSomePercent"] for role in ("mysql", "mock")}})
         cleanup[directory.name] = docker
-    baseline, candidate = runs
-    recovery = recovery_evidence(recovery_log)
-    assert finished <= datetime.fromisoformat(recovery["startedUtc"])
+    return runs, cleanup
+
+
+def ten_minus_five(runs):
+    baseline, candidate = sorted(runs, key=lambda run: run["claimBatchSize"])
+    assert (baseline["claimBatchSize"], candidate["claimBatchSize"]) == (5, 10)
     return {
-        "conditions": common,
-        "reference": {"report": reference.name, "sha256": sha256(reference)},
-        "runtimeComparison": changes,
-        "runs": runs,
-        "tenMinusFive": {
-            **{field: candidate["commits"][field] - baseline["commits"][field]
-               for field in ("claimCommits", "resultCommits", "totalWriteCommits")},
-            "lastAcceptanceMs": candidate["acceptanceMs"]["last"] - baseline["acceptanceMs"]["last"],
-            "realtimeP95Ms": candidate["realtimeApi"]["p95"] - baseline["realtimeApi"]["p95"],
-        },
-        "recovery": recovery, "docker": cleanup,
+        **{field: candidate["commits"][field] - baseline["commits"][field]
+           for field in ("claimCommits", "resultCommits", "totalWriteCommits")},
+        "lastAcceptanceMs": candidate["acceptanceMs"]["last"] - baseline["acceptanceMs"]["last"],
+        "realtimeP95Ms": candidate["realtimeApi"]["p95"] - baseline["realtimeApi"]["p95"],
+    }
+
+
+def compare(root, runtime, reference, recovery_log, *, reverse_of=None):
+    previous = read(reference)
+    expected = previous["conditions"]
+    changes = read(root / "runtime-comparison.json")
+    assert changes["previous"] == expected["runtime"]
+    assert binary_manifest(runtime) == changes["measured"] and changes["measured"]["lib"] == expected["runtime"]["lib"]
+    common = {**expected, "runtime": changes["measured"]}
+    for field in FLAG_FIELDS:
+        assert common[field].count(CAMPAIGN_COMPLETION_BATCH_SIZE + "5") == 1
+        common[field] = [CAMPAIGN_COMPLETION_BATCH_SIZE + str(RESULT_CAP)
+                         if flag == CAMPAIGN_COMPLETION_BATCH_SIZE + "5" else flag for flag in common[field]]
+    shared = {"conditions": common, "reference": {"report": reference.name, "sha256": sha256(reference)},
+              "runtimeComparison": changes}
+
+    runs, cleanup = measure_pair(root, runtime, common, FORWARD, previous["runs"][-1]["finishedUtc"])
+    recovery = recovery_evidence(recovery_log)
+    assert datetime.fromisoformat(runs[-1]["finishedUtc"]) <= datetime.fromisoformat(recovery["startedUtc"])
+    forward = {**shared, "runs": runs, "tenMinusFive": ten_minus_five(runs), "recovery": recovery, "docker": cleanup}
+    if reverse_of is None:
+        return forward
+
+    assert forward == read(reverse_of)
+    reverse_runs, reverse_cleanup = measure_pair(root, runtime, common, REVERSE, recovery["finishedUtc"])
+    return {
+        **shared, "runs": reverse_runs, "tenMinusFive": ten_minus_five(reverse_runs), "docker": reverse_cleanup,
+        "forwardComparison": {"report": reverse_of.name, "sha256": sha256(reverse_of), "tenMinusFive": forward["tenMinusFive"]},
     }
 
 
@@ -130,8 +145,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for argument in ("root", "runtime", "reference", "recovery_log", "output"):
         parser.add_argument(argument, type=Path)
+    parser.add_argument("--reverse-of", type=Path, help="Published evidence for the 5-to-10 forward pair")
     args = parser.parse_args()
     if not __debug__:
         parser.error("Evidence verification requires Python assertions")
-    result = compare(args.root, args.runtime, args.reference, args.recovery_log)
+    result = compare(args.root, args.runtime, args.reference, args.recovery_log, reverse_of=args.reverse_of)
     args.output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
