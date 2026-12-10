@@ -50,6 +50,9 @@ public class CampaignBatchService {
         if (!slot.tryAcquire()) throw new IllegalStateException("Campaign executor is busy");
         try {
             Campaign campaign = campaigns.find(id).orElseThrow(CampaignNotFoundException::new);
+            if (campaign.deliveryMode() != Campaign.DeliveryMode.STANDARD) {
+                throw new IllegalStateException("Spring Batch expansion requires STANDARD delivery");
+            }
             if (campaign.status() != Campaign.Status.START_REQUESTED
                     && campaign.status() != Campaign.Status.PREPARATION_REQUESTED) {
                 throw new IllegalStateException("Campaign start must be requested before expansion");

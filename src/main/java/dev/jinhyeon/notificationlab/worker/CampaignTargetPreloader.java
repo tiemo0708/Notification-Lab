@@ -65,6 +65,7 @@ class CampaignTargetPreloader {
                     WHERE scheduled_at > UTC_TIMESTAMP(6)
                       AND scheduled_at <= TIMESTAMPADD(SECOND, ?, UTC_TIMESTAMP(6))
                       AND prepared_at IS NOT NULL
+                      AND delivery_mode = 'STANDARD'
                     ORDER BY scheduled_at, campaign_id LIMIT ?
                     """, (row, index) -> new UpcomingCampaign(UUID.fromString(row.getString(1)),
                     row.getObject(2, LocalDateTime.class).toInstant(ZoneOffset.UTC), row.getInt(3)),

@@ -2,8 +2,8 @@ package dev.jinhyeon.notificationlab.experiments;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.jinhyeon.notificationlab.NotificationLabApplication;
-import dev.jinhyeon.notificationmock.PreparedPushBatch;
-import dev.jinhyeon.notificationmock.PreparedPushBatch.Plan;
+import dev.jinhyeon.notificationprotocol.PreparedPushBatch;
+import dev.jinhyeon.notificationprotocol.PreparedPushBatch.Plan;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;

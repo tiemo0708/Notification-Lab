@@ -1,5 +1,6 @@
 package dev.jinhyeon.notificationlab.campaign;
 
+import dev.jinhyeon.notificationlab.campaign.prepared.PreparedCampaignBatches;
 import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -25,7 +26,8 @@ public class CampaignStore {
                 rs.getString("title"), rs.getString("body"), rs.getString("audience"), rs.getInt("target_count"),
                 Campaign.Status.valueOf(rs.getString("status")),
                 instant(rs, "created_at"), instant(rs, "start_requested_at"),
-                instant(rs, "scheduled_at"), instant(rs, "prepared_at"));
+                instant(rs, "scheduled_at"), instant(rs, "prepared_at"),
+                Campaign.DeliveryMode.valueOf(rs.getString("delivery_mode")));
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {
         var value = rs.getObject(column, LocalDateTime.class);
@@ -33,23 +35,32 @@ public class CampaignStore {
     }
 
     private final JdbcTemplate jdbc;
+    private final PreparedCampaignBatches prepared;
 
-    public CampaignStore(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    public CampaignStore(JdbcTemplate jdbc, PreparedCampaignBatches prepared) {
+        this.jdbc = jdbc;
+        this.prepared = prepared;
+    }
 
     @Transactional
     public Campaign create(CampaignRequest request, String key) {
         UUID id = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO campaign (campaign_id, idempotency_key, name, title, body, audience,
-                    target_count, status, created_at, scheduled_at)
-                VALUES (?, ?, ?, ?, ?, 'SYNTHETIC_V1', ?, 'DRAFT', UTC_TIMESTAMP(6), ?)
+                    target_count, status, created_at, scheduled_at, delivery_mode)
+                VALUES (?, ?, ?, ?, ?, 'SYNTHETIC_V1', ?, 'DRAFT', UTC_TIMESTAMP(6), ?, ?)
                 """, id.toString(), key.getBytes(StandardCharsets.UTF_8), request.name(), request.title(),
                 request.body(), request.targetCount(), request.scheduledAt() == null ? null
-                        : LocalDateTime.ofInstant(request.scheduledAt(), ZoneOffset.UTC));
+                        : LocalDateTime.ofInstant(request.scheduledAt(), ZoneOffset.UTC), request.requestedMode().name());
         var created = find(id).orElseThrow();
         // Check only a new definition. An idempotent replay is valid after its deadline.
         if (created.scheduledAt() != null && !created.scheduledAt().isAfter(created.createdAt())) {
             throw new InvalidCampaignScheduleException();
+        }
+        if (created.deliveryMode() == Campaign.DeliveryMode.PREPARED) {
+            prepared.prepare(created);
+            jdbc.update("UPDATE campaign SET prepared_at=UTC_TIMESTAMP(6) WHERE campaign_id=?", id.toString());
+            return find(id).orElseThrow();
         }
         return created;
     }
@@ -67,7 +78,7 @@ public class CampaignStore {
 
     // The durable start request IS this state transition. No in-memory job or external publish follows it here.
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public Start start(UUID id) {
+    public Start start(UUID id, boolean preparedEnabled) {
         int changed = jdbc.update("""
                 UPDATE campaign SET status = IF(scheduled_at IS NULL, 'START_REQUESTED', 'PREPARATION_REQUESTED'),
                     start_requested_at = UTC_TIMESTAMP(6)
@@ -76,6 +87,9 @@ public class CampaignStore {
         // A current locking read also observes the winner after waiting on a concurrent UPDATE.
         Campaign campaign = jdbc.query("SELECT * FROM campaign WHERE campaign_id = ? FOR UPDATE", MAPPER,
                 id.toString()).stream().findFirst().orElseThrow(CampaignNotFoundException::new);
+        if (!preparedEnabled && campaign.deliveryMode() == Campaign.DeliveryMode.PREPARED) {
+            throw new PreparedCampaignUnavailableException();
+        }
         return new Start(campaign, changed == 0);
     }
 }

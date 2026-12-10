@@ -3615,6 +3615,31 @@ python3 -B -m scripts.run_prepared_campaign build/preparedCampaignRuntime \
 
 새 출력 디렉터리를 사용한다. 실행기는 내부 Docker 네트워크와 실험용 MySQL·Kafka·H2/파일 Mock을 만들고 확인 후 정리한다. [측정 자료와 원본 해시](experiments/s9-local-prepared-campaign-1m-60s-2026-12-10.json)
 
+## 캠페인 API의 사전 준비형 10만 건 및 워커 재시작
+
+`POST /campaigns`에 `deliveryMode: "PREPARED"`를 지정해 합성 대상 묶음을 준비한 뒤 같은 `POST /campaigns/{id}/start`를 호출했다. 한 회차마다 정상 캠페인 10만 건과 장애 캠페인 10만 건을 별개로 실행했다. Kafka 8파티션과 워커 컨슈머 8개, HTTP 묶음 최대 1,000건을 사용했다. 마지막 수락 시간은 시작 API 요청 직전부터 워커가 마지막 Mock HTTP 202 본문을 검증한 시점까지다. 준비 시간은 별도다. 실시간 API p95는 같은 시간 구간에 접수한 순차 요청의 왕복 지연으로 계산했다. 다음 요청은 앞 요청의 응답을 받은 뒤 25ms 후에 보냈다.
+
+| 로컬 구성 | 10만 건 마지막 수락 | 실시간 API p95 | 120초·50ms 동시 충족 | Worker 종료 시 미완료 묶음 | 복구 중 같은 영수증을 받은 묶음 |
+| --- | ---: | ---: | --- | ---: | ---: |
+| 공유 MySQL · 같은 JVM · 8묶음/200ms | 5.118초 | 103.66ms (85건) | 미충족 | 93묶음 | 7묶음 |
+| 공유 MySQL · 같은 JVM · 2묶음/50ms | 5.070초 | 73.04ms (91건) | 미충족 | 86묶음 | 8묶음 |
+| 전용 MySQL · 같은 JVM 1회차 | 4.370초 | 46.54ms (92건) | 충족 | 87묶음 | 4묶음 |
+| 전용 MySQL · 같은 JVM 2회차 | 10.299초 | 390.22ms (83건) | 미충족 | 87묶음 | 5묶음 |
+| 전용 MySQL · 별도 JVM 1회차 | 4.968초 | 41.03ms (102건) | 충족 | 82묶음 | 6묶음 |
+| 전용 MySQL · 별도 JVM 2회차 | 4.359초 | 40.63ms (101건) | 충족 | 83묶음 | 3묶음 |
+
+공유 MySQL에서 발행 폭을 줄였을 때 관측된 p95는 103.66ms에서 73.04ms로 낮아졌다. 실시간 전용 MySQL을 사용해도 Mock과 실시간 API를 같은 JVM에 두면 46.54ms와 390.22ms로 편차가 컸다. 실시간 전용 MySQL과 별도 Mock·실시간 API JVM을 함께 쓴 마지막 두 회차의 p95는 41.03ms와 40.63ms였다. 모든 회차는 같은 Mac의 로컬 실험이다.
+
+장애 회차에서는 Kafka 발행을 확인한 뒤 첫 묶음 행을 잠갔다. 별도 Worker JVM을 올려 Mock 영수증과 MySQL 쓰기 대기를 확인했고, DB 영수증이 비어 있고 Kafka 오프셋이 13인 상태에서 Worker에 SIGKILL을 보냈다. 워커 재시작 후 오프셋은 26으로 전진했고 첫 묶음의 기존 Mock 파일, 재전달 후 DB 영수증의 바이트가 일치했다. 마지막 두 회차의 재시작부터 전수 대조까지는 7.555초와 7.573초였다. 각 정상·장애 회차의 대상별 Mock 영수증 10만 쌍을 DB와 대조했다. 유실과 중복 수락은 모두 0건이었다.
+
+첫 장애 시험에서는 워커 종료 당시 MySQL에서 대기 중인 자동 커밋 쓰기가 잠금 해제 후 저장됐다. 결과 쓰기가 잠금 대기 중이면 워커 종료 시 미커밋 결과가 롤백되도록 명시적 트랜잭션으로 바꿨다. 최종 대조에서 해당 묶음의 HTTP 재호출은 기존 영수증을 반환했고, DB 커밋을 마친 뒤에 오프셋이 진행했다.
+
+```bash
+./gradlew --offline --console=plain preparedCampaignApiTrial
+```
+
+실시간과 캠페인 MySQL을 공유하는 실행에는 `-PpreparedCampaignSharedMysql=true`를 추가한다. 실행별 결과는 `build/reports/prepared-campaign-api/result.json`에 기록한다. [API 옵션](S7_CAMPAIGN_API.md#사전-준비형-http-mock-발송) · [측정 자료](experiments/s9-local-prepared-campaign-api-100k-2026-12-10.json)
+
 ## AWS가 필요한가
 
 별도 PC/서버가 있으면 AWS 없이도 부하 발생기와 앱을 다른 머신에 배치할 수 있다.

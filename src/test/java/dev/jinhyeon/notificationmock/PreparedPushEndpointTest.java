@@ -2,6 +2,7 @@ package dev.jinhyeon.notificationmock;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.jinhyeon.notificationprotocol.PreparedPushBatch;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;

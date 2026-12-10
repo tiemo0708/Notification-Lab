@@ -16,7 +16,7 @@ AWS에 배포할 때 API·Relay·Worker를 실행하는 앱 호스트는 **서�
 </picture>
 
 - 실시간 API는 알림·발송 작업·Outbox를 한 트랜잭션으로 저장하고 접수 응답을 반환한다.
-- 캠페인 API는 정의와 시작 의도를 저장한다. **별도 Batch 명령**이 대상별 알림과 checkpoint를 저장하며, API 시작 요청만으로 자동 실행하지 않는다.
+- 캠페인 API는 정의와 시작 의도를 저장한다. 기본 `STANDARD`는 **별도 Batch 명령**으로 대상별 알림을 준비한다. 선택형 `PREPARED`는 정의를 생성할 때 묶음을 저장하고 시작 요청으로 로컬 HTTP Mock 발송을 예약한다.
 - Relay는 DB 트랜잭션 밖에서 Kafka ACK를 확인하고, Worker는 외부 호출 후 DB 결과를 저장한 다음 offset을 커밋한다.
 
 [구성요소·코드 근거·보장 범위](docs/ARCHITECTURE.md) · [확대 이미지](docs/architecture/notification-lab.png) · [어두운 테마](docs/architecture/notification-lab-dark.png)
@@ -267,7 +267,7 @@ CAMPAIGN 역할의 비동기 앱에서 `POST /campaigns`로 정의를 저장하�
 생성에는 `Idempotency-Key`가 필수다. 같은 키/같은 정의는 기존 캠페인을 반환하고 다른 정의는 409다.
 최초 시작은 202, 중복 시작은 200이며 DB에 최초 요청 시각을 한 번 저장한다.
 
-캠페인 상태는 `DRAFT → START_REQUESTED`이며 시작 의도를 나타낸다. **시작 요청 저장만으로 Batch를 자동 실행하지 않는다.**
+즉시 캠페인의 `DRAFT → START_REQUESTED` 전이는 시작 의도를 나타낸다. 기본 `STANDARD`에서는 별도 Batch 명령으로 대상을 확장한다.
 가상 대상 수 1~100만을 정의에 기록한다. `GET /campaigns/{id}/audience?after=0&limit=100`으로
 고정 가상 대상자를 최대 1,000명씩 읽고, 응답의 nextAfter로 이어 읽는다.
 [집합 고정·keyset·재시작 계약](docs/S7_CAMPAIGN_AUDIENCE.md)을 참고한다.
@@ -279,6 +279,10 @@ FAILED 실행은 같은 명령으로 마지막 커밋에서 재시작하며, 완
 [실행·checkpoint·ACK 경계·복구 한계](docs/S7_CAMPAIGN_BATCH.md)를 참고한다.
 명령은 Relay/Worker를 끄고 종료하지만, 다른 앱에서 이미 실행 중이면 커밋된 Outbox가 처리될 수 있다.
 [요청 예제·트랜잭션·동시성·실패 정책·검증](docs/S7_CAMPAIGN_API.md)을 참고한다.
+
+생성 시 `deliveryMode: "PREPARED"`를 선택하면 가상 대상을 최대 1,000건씩 묶어 미리 저장한다.
+같은 시작 API와 예약 시각으로 Kafka에 묶음을 보내고 워커가 로컬 HTTP Mock을 호출한다.
+[활성화와 검증 방법](docs/S7_CAMPAIGN_API.md#사전-준비형-http-mock-발송)
 
 ## 테스트와 빌드
 

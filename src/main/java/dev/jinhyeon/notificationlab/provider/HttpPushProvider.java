@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.jinhyeon.notificationlab.config.ProviderProperties;
+import dev.jinhyeon.notificationprotocol.PreparedPushBatch;
 import java.io.IOException;
 import java.net.SocketTimeoutException;
 import java.util.ArrayList;
@@ -90,7 +91,41 @@ public final class HttpPushProvider implements PushProvider, AutoCloseable {
                 error -> Collections.nCopies(items.size(), retry(error.errorCode())));
     }
 
+    public record PreparedAcceptance(byte[] receipt, boolean replayed) { }
+
+    public PreparedAcceptance sendPrepared(byte[] payload, int targets) {
+        return exchange(PreparedPushBatch.PATH, post -> {
+            post.setHeader(PreparedPushBatch.TARGET_COUNT_HEADER, Integer.toString(targets));
+            post.setEntity(new ByteArrayEntity(payload, ContentType.APPLICATION_OCTET_STREAM));
+        }, PreparedPushBatch.MAX_RESPONSE_BYTES, (response, body) -> {
+            var header = response.getFirstHeader(PreparedPushBatch.REPLAY_HEADER);
+            if (header == null || !Set.of("true", "false").contains(header.getValue())) {
+                throw new IllegalStateException("Prepared Mock response has no valid replay status");
+            }
+            return new PreparedAcceptance(body, Boolean.parseBoolean(header.getValue()));
+        }, failure -> { throw new IllegalStateException("Prepared Mock delivery failed: " + failure.errorCode()); });
+    }
+
+    @FunctionalInterface
+    private interface RequestBody {
+        void write(HttpPost post) throws IOException;
+    }
+
     private <T> T exchange(String path, String key, Object payload, Function<JsonNode, T> readAccepted,
+                           Function<PushResult, T> failed) {
+        return exchange(path, post -> {
+            if (key != null) post.setHeader("Idempotency-Key", key);
+            post.setEntity(new ByteArrayEntity(mapper.writeValueAsBytes(payload), ContentType.APPLICATION_JSON));
+        }, MAX_RESPONSE_BYTES, (response, bytes) -> readAccepted.apply(
+                mapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(bytes)), failed);
+    }
+
+    @FunctionalInterface
+    private interface Acceptance<T> {
+        T read(ClassicHttpResponse response, byte[] body) throws IOException;
+    }
+
+    private <T> T exchange(String path, RequestBody requestBody, int limit, Acceptance<T> readAccepted,
                            Function<PushResult, T> failed) {
         if (Thread.currentThread().isInterrupted()) return failed.apply(retry("HTTP_INTERRUPTED"));
         if (closed.get()) return failed.apply(retry("HTTP_CLIENT_CLOSED"));
@@ -102,8 +137,7 @@ public final class HttpPushProvider implements PushProvider, AutoCloseable {
         active.add(post);
         try {
             if (closed.get()) return failed.apply(retry("HTTP_CLIENT_CLOSED"));
-            if (key != null) post.setHeader("Idempotency-Key", key);
-            post.setEntity(new ByteArrayEntity(mapper.writeValueAsBytes(payload), ContentType.APPLICATION_JSON));
+            requestBody.write(post);
             // At most maxConnections + maxPending scheduled tasks; cancellation removes completed tasks.
             deadline = deadlines.schedule(() -> {
                 expired.set(true);
@@ -116,13 +150,12 @@ public final class HttpPushProvider implements PushProvider, AutoCloseable {
                 return failed.apply(readFailure(status));
             }
             if (response.getEntity() == null) return failed.apply(retry("HTTP_UNKNOWN_RESPONSE"));
-            byte[] body = response.getEntity().getContent().readNBytes(MAX_RESPONSE_BYTES + 1);
-            if (body.length > MAX_RESPONSE_BYTES) {
+            byte[] body = response.getEntity().getContent().readNBytes(limit + 1);
+            if (body.length > limit) {
                 post.cancel();
                 return failed.apply(retry("HTTP_UNKNOWN_RESPONSE"));
             }
-            var json = mapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(body);
-            T decoded = readAccepted.apply(json);
+            T decoded = readAccepted.read(response, body);
             return expired.get() ? failed.apply(retry("HTTP_UNKNOWN_DEADLINE")) : decoded;
         } catch (ConnectionRequestTimeoutException failure) {
             return failed.apply(retry("HTTP_POOL_TIMEOUT"));

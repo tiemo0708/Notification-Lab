@@ -54,7 +54,7 @@ tasks.withType(Test).configureEach {
 }
 
 tasks.named('test') {
-    useJUnitPlatform { excludeTags 'reconciliation', 'campaign-load', 'campaign-delivery-pilot', 'producer-batching-pilot', 'outbox-query-probe', 'outbox-statistics-probe', 'outbox-lock-probe', 'api-wait-probe', 'api-failure-persistence', 'api-failure-pilot-controls' }
+    useJUnitPlatform { excludeTags 'reconciliation', 'campaign-load', 'campaign-delivery-pilot', 'producer-batching-pilot', 'outbox-query-probe', 'outbox-statistics-probe', 'outbox-lock-probe', 'api-wait-probe', 'api-failure-persistence', 'api-failure-pilot-controls', 'prepared-campaign-api-trial' }
     // Provisioning lives outside Java resources; edits must invalidate the monitoring regression.
     inputs.files(fileTree('monitoring') { include '**/*.yml', '**/*.json' }, file('compose.monitoring.yml'))
             .withPropertyName('monitoringConfiguration').withPathSensitivity(PathSensitivity.RELATIVE)
@@ -87,6 +87,7 @@ tasks.register('reconciliationTest', Test) {
 
 // Standalone local HTTP provider simulator; excluded from the notification application's JAR/scan.
 sourceSets {
+    preparedProtocol
     mockServer
 }
 configurations {
@@ -94,6 +95,7 @@ configurations {
     mockServerRuntimeOnly.extendsFrom runtimeOnly
 }
 dependencies {
+    implementation sourceSets.preparedProtocol.output
     testImplementation sourceSets.mockServer.output
     mockServerRuntimeOnly 'com.h2database:h2'
     testRuntimeOnly 'com.h2database:h2'
@@ -117,9 +119,27 @@ tasks.register('preparedCampaignRuntime', Sync) {
     group = 'verification'
     description = 'Stage the API and HTTP Mock runtime for the prepared campaign experiment'
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    from([sourceSets.main.output, sourceSets.mockServer.output]) { into 'classes' }
-    from([configurations.runtimeClasspath, configurations.mockServerRuntimeClasspath]) { into 'lib' }
+    from([sourceSets.main.output, sourceSets.mockServer.output, sourceSets.preparedProtocol.output]) { into 'classes' }
+    from([configurations.runtimeClasspath, configurations.mockServerRuntimeClasspath]) {
+        into 'lib'
+        exclude '**/*.class'
+    }
     into(layout.buildDirectory.dir('preparedCampaignRuntime'))
+}
+
+tasks.register('preparedCampaignApiTrial', Test) {
+    description = 'Measure and reconcile the prepared campaign API through MySQL, Kafka and HTTP Mock'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform { includeTags 'prepared-campaign-api-trial' }
+    outputs.upToDateWhen { false }
+    doFirst {
+        systemProperty 'notificationLab.testClasspath', sourceSets.test.runtimeClasspath.asPath
+        systemProperty 'preparedCampaign.report', layout.buildDirectory.file('reports/prepared-campaign-api/result.json').get().asFile
+        systemProperty 'preparedCampaign.sharedMysql', providers.gradleProperty('preparedCampaignSharedMysql').getOrElse('false')
+    }
+    testLogging { events 'passed', 'failed', 'skipped'; showStandardStreams = false }
 }
 
 // Explicit single-campaign expansion; bootRun never launches a campaign job automatically.

@@ -1,0 +1,111 @@
+package dev.jinhyeon.notificationlab.campaign.prepared;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.jinhyeon.notificationlab.campaign.Campaign;
+import dev.jinhyeon.notificationprotocol.PreparedPushBatch;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.IntStream;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+@Repository
+@Profile("!memory & !sync")
+@ConditionalOnProperty(name = "app.traffic.lane", havingValue = "CAMPAIGN")
+public class PreparedCampaignBatches {
+    private static final int MAX_PUBLISH_FAILURES = 10;
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper mapper;
+
+    public PreparedCampaignBatches(JdbcTemplate jdbc, ObjectMapper mapper) {
+        this.jdbc = jdbc;
+        this.mapper = mapper;
+    }
+
+    record Key(UUID campaignId, int batch) { }
+    record Batch(PreparedPushBatch.Plan plan, byte[] payload, byte[] digest, boolean completed) { }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void prepare(Campaign campaign) {
+        var plan = new PreparedPushBatch.Plan(campaign.campaignId(), campaign.targetCount(), PreparedPushBatch.PAGE_SIZE);
+        String message;
+        try {
+            message = mapper.writeValueAsString(Map.of("title", campaign.title(), "body", campaign.body()));
+        } catch (JsonProcessingException failure) {
+            throw new IllegalStateException("Cannot encode prepared campaign content", failure);
+        }
+        var pages = IntStream.range(0, plan.batches()).boxed().toList();
+        jdbc.batchUpdate("""
+                INSERT INTO prepared_campaign_batch (campaign_id, batch_no, payload, request_hash)
+                VALUES (?, ?, ?, ?)
+                """, pages, 32, (statement, page) -> {
+            byte[] payload = PreparedPushBatch.request(plan, page, message);
+            statement.setString(1, campaign.campaignId().toString());
+            statement.setInt(2, page);
+            statement.setBytes(3, payload);
+            statement.setBytes(4, PreparedPushBatch.hash(payload));
+        });
+    }
+
+    List<Key> due(int limit) {
+        return jdbc.query("""
+                SELECT b.campaign_id, b.batch_no
+                FROM prepared_campaign_batch b JOIN campaign c ON c.campaign_id = b.campaign_id
+                WHERE b.published_at IS NULL AND b.publish_failures < ?
+                    AND c.start_requested_at IS NOT NULL AND c.prepared_at IS NOT NULL
+                    AND (c.scheduled_at IS NULL OR c.scheduled_at <= UTC_TIMESTAMP(6))
+                ORDER BY c.start_requested_at, b.campaign_id, b.batch_no LIMIT ?
+                """, (row, index) -> new Key(UUID.fromString(row.getString(1)), row.getInt(2)), MAX_PUBLISH_FAILURES, limit);
+    }
+
+    void published(Key key) {
+        jdbc.update("""
+                UPDATE prepared_campaign_batch SET published_at=UTC_TIMESTAMP(6)
+                WHERE campaign_id=? AND batch_no=? AND published_at IS NULL
+                """, key.campaignId().toString(), key.batch());
+    }
+
+    void publishFailed(Key key) {
+        jdbc.update("""
+                UPDATE prepared_campaign_batch SET publish_failures=publish_failures+1
+                WHERE campaign_id=? AND batch_no=? AND published_at IS NULL AND publish_failures < ?
+                """, key.campaignId().toString(), key.batch(), MAX_PUBLISH_FAILURES);
+    }
+
+    Batch read(Key key) {
+        return jdbc.query("""
+                SELECT c.target_count, b.payload, b.request_hash, b.accepted_at
+                FROM prepared_campaign_batch b JOIN campaign c ON c.campaign_id = b.campaign_id
+                WHERE b.campaign_id=? AND b.batch_no=? AND c.start_requested_at IS NOT NULL
+                    AND (c.scheduled_at IS NULL OR c.scheduled_at <= UTC_TIMESTAMP(6))
+                """, (row, index) -> new Batch(new PreparedPushBatch.Plan(key.campaignId(), row.getInt(1),
+                        PreparedPushBatch.PAGE_SIZE), row.getBytes(2), row.getBytes(3), row.getObject(4) != null),
+                key.campaignId().toString(), key.batch()).stream().findFirst()
+                .orElseThrow(() -> new IllegalStateException("No released prepared campaign batch"));
+    }
+
+    @Transactional
+    public void complete(Key key, Instant acceptedAt, byte[] receipt, boolean replayed) {
+        int updated = jdbc.update("""
+                UPDATE prepared_campaign_batch SET receipt=?, accepted_at=?, replayed=?
+                WHERE campaign_id=? AND batch_no=? AND receipt IS NULL
+                """, receipt, LocalDateTime.ofInstant(acceptedAt, ZoneOffset.UTC), replayed,
+                key.campaignId().toString(), key.batch());
+        if (updated == 0) {
+            byte[] recorded = jdbc.queryForObject("""
+                    SELECT receipt FROM prepared_campaign_batch WHERE campaign_id=? AND batch_no=?
+                    """, byte[].class, key.campaignId().toString(), key.batch());
+            if (!Arrays.equals(recorded, receipt)) throw new IllegalStateException("Conflicting prepared campaign receipt");
+        }
+    }
+}

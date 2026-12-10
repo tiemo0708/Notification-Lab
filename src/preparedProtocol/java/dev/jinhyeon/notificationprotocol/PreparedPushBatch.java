@@ -1,4 +1,4 @@
-package dev.jinhyeon.notificationmock;
+package dev.jinhyeon.notificationprotocol;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -10,10 +10,13 @@ import java.util.UUID;
 /** Bounded wire format for a single synthetic campaign with one shared message body. */
 public final class PreparedPushBatch {
     public static final String PATH = "/prepared-campaign/pushes";
+    public static final String TARGET_COUNT_HEADER = "X-Campaign-Target-Count";
+    public static final String REPLAY_HEADER = "X-Idempotent-Replay";
+    public static final int PAGE_SIZE = 1000;
     public static final int MAX_ITEMS = 1024;
-    private static final int CONTENT_LIMIT = 512;
+    private static final int CONTENT_LIMIT = 4096;
     private static final int REQUEST_HEADER = 28;
-    static final int RESPONSE_HEADER = 56;
+    public static final int RESPONSE_HEADER = 56;
     private static final int REQUEST_ITEM = 20;
     private static final int RECEIPT_ITEM = 32;
     public static final int MAX_REQUEST_BYTES = REQUEST_HEADER + CONTENT_LIMIT + MAX_ITEMS * REQUEST_ITEM;
@@ -44,7 +47,7 @@ public final class PreparedPushBatch {
         }
     }
 
-    record Request(int batch, byte[] digest) { }
+    public record Request(int batch, byte[] digest) { }
 
     private PreparedPushBatch() { }
 
@@ -64,7 +67,14 @@ public final class PreparedPushBatch {
         return out.array();
     }
 
-    static Request parse(Plan plan, byte[] request) {
+    public static UUID campaignId(byte[] request) {
+        if (request.length < REQUEST_HEADER || request.length > MAX_REQUEST_BYTES) {
+            throw new IllegalArgumentException("Invalid request length");
+        }
+        return getUuid(ByteBuffer.wrap(request));
+    }
+
+    public static Request parse(Plan plan, byte[] request) {
         if (request.length < REQUEST_HEADER || request.length > MAX_REQUEST_BYTES) {
             throw new IllegalArgumentException("Invalid request length");
         }
@@ -96,7 +106,7 @@ public final class PreparedPushBatch {
         }
     }
 
-    static byte[] receipt(Plan plan, Request request) {
+    public static byte[] receipt(Plan plan, Request request) {
         int batch = request.batch();
         int count = plan.count(batch);
         var data = ByteBuffer.allocate(RESPONSE_HEADER + count * RECEIPT_ITEM);
@@ -127,7 +137,7 @@ public final class PreparedPushBatch {
         return true;
     }
 
-    static byte[] receiptDigest(byte[] response) {
+    public static byte[] receiptDigest(byte[] response) {
         if (response.length < RESPONSE_HEADER) throw new IllegalArgumentException("Incomplete prepared receipt");
         return Arrays.copyOfRange(response, RESPONSE_HEADER - 32, RESPONSE_HEADER);
     }

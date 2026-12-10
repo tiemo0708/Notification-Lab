@@ -1,5 +1,6 @@
 package dev.jinhyeon.notificationlab.worker;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.dockerjava.api.model.PortBinding;
 import com.github.dockerjava.api.model.Ports;
 import dev.jinhyeon.notificationlab.campaign.CampaignChunk;
@@ -7,6 +8,7 @@ import dev.jinhyeon.notificationlab.campaign.CampaignRequest;
 import dev.jinhyeon.notificationlab.campaign.CampaignStore;
 import dev.jinhyeon.notificationlab.campaign.SyntheticCampaignAudience;
 import dev.jinhyeon.notificationlab.campaign.batch.CampaignTargetWriter;
+import dev.jinhyeon.notificationlab.campaign.prepared.PreparedCampaignBatches;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Instant;
@@ -44,11 +46,11 @@ class CampaignTargetPreloaderTest {
         Flyway.configure().dataSource(source).load().migrate();
         var db = new JdbcTemplate(source);
         var transactions = new TransactionTemplate(new JdbcTransactionManager(source));
-        var campaigns = new CampaignStore(db);
+        var campaigns = new CampaignStore(db, new PreparedCampaignBatches(db, new ObjectMapper()));
         int targetCount = 200 * CampaignChunk.SIZE + 1;
         var created = campaigns.create(new CampaignRequest("preload-order", "Synthetic", "Synthetic", targetCount,
                 Instant.now().plusSeconds(140)), "preload-order");
-        var campaign = transactions.execute(status -> campaigns.start(created.campaignId()).campaign());
+        var campaign = transactions.execute(status -> campaigns.start(created.campaignId(), false).campaign());
         var writer = new CampaignTargetWriter(campaign, db, 3, true);
         transactions.executeWithoutResult(status -> {
             for (int after = 0; after < targetCount; after += CampaignChunk.SIZE) {

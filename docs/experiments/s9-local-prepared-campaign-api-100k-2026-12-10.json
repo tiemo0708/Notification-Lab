@@ -1,0 +1,265 @@
+{
+  "scope": "Prepared campaign through the existing API on one Mac. Each case used a distinct 100,000-target normal campaign and 100,000-target crash campaign.",
+  "baselineCommit": "cb00da6",
+  "targetsPerRun": 100000,
+  "batchSize": 1000,
+  "kafkaPartitions": 8,
+  "preparedConsumerConcurrency": 8,
+  "realtimeProbeDelayAfterResponseMs": 25,
+  "lastAcceptanceLimitSeconds": 120,
+  "realtimeP95LimitMs": 50,
+  "runs": [
+    {
+      "condition": "공유 MySQL · 같은 JVM · 8묶음/200ms",
+      "relayBatchesPerPoll": 8,
+      "relayPollDelayMs": 200,
+      "mysqlShared": true,
+      "separateRealtimeAndMockJvm": false,
+      "warmupRealtimeP95Ms": null,
+      "rawReportSha256": "f933044dcbfaa8ecca54425205a761c8aa4e16f0da684cddd75050fbe566f511",
+      "normal": {
+        "triggeredAtUtc": "2026-12-10T07:38:39.849527Z",
+        "lastAcceptanceSeconds": 5.118106,
+        "realtimeP95Ms": 103.658542,
+        "realtimeSamples": 85,
+        "reconciliation": {
+          "uniqueMockAcceptances": 100000,
+          "uniqueProviderReceipts": 100000,
+          "matchedBatchReceipts": 100,
+          "totalCommittedKafkaRecords": 100,
+          "replayedBatches": 0,
+          "lost": 0,
+          "duplicateAcceptances": 0
+        }
+      },
+      "recovery": {
+        "unfinishedAtKill": 93,
+        "affectedOffsetAtKill": 13,
+        "affectedOffsetAfterRecovery": 26,
+        "killedProcessExitCode": 137,
+        "restartThroughVerificationSeconds": 7.263762,
+        "replayedReceiptSha256": "c9d6fd71016faa50777f7f77120d1013df8b774155a9022c30a28c80b17b23d5",
+        "reconciliation": {
+          "uniqueMockAcceptances": 100000,
+          "uniqueProviderReceipts": 100000,
+          "matchedBatchReceipts": 100,
+          "totalCommittedKafkaRecords": 200,
+          "replayedBatches": 7,
+          "lost": 0,
+          "duplicateAcceptances": 0
+        }
+      },
+      "bothLatencyTargetsMet": false
+    },
+    {
+      "condition": "공유 MySQL · 같은 JVM · 2묶음/50ms",
+      "relayBatchesPerPoll": 2,
+      "relayPollDelayMs": 50,
+      "mysqlShared": true,
+      "separateRealtimeAndMockJvm": false,
+      "warmupRealtimeP95Ms": null,
+      "rawReportSha256": "3d6295e1f3f40b90550790ea699e3e70307eb7e4dd6253e723c2dea465f0561b",
+      "normal": {
+        "triggeredAtUtc": "2026-12-10T07:41:00.941699Z",
+        "lastAcceptanceSeconds": 5.069906,
+        "realtimeP95Ms": 73.043125,
+        "realtimeSamples": 91,
+        "reconciliation": {
+          "uniqueMockAcceptances": 100000,
+          "uniqueProviderReceipts": 100000,
+          "matchedBatchReceipts": 100,
+          "totalCommittedKafkaRecords": 100,
+          "replayedBatches": 0,
+          "lost": 0,
+          "duplicateAcceptances": 0
+        }
+      },
+      "recovery": {
+        "unfinishedAtKill": 86,
+        "affectedOffsetAtKill": 13,
+        "affectedOffsetAfterRecovery": 26,
+        "killedProcessExitCode": 137,
+        "restartThroughVerificationSeconds": 9.196843,
+        "replayedReceiptSha256": "f3eef81e29df50b1cc6872da0ec51446eb48d22bac6b8625238841787944ecff",
+        "reconciliation": {
+          "uniqueMockAcceptances": 100000,
+          "uniqueProviderReceipts": 100000,
+          "matchedBatchReceipts": 100,
+          "totalCommittedKafkaRecords": 200,
+          "replayedBatches": 8,
+          "lost": 0,
+          "duplicateAcceptances": 0
+        }
+      },
+      "bothLatencyTargetsMet": false
+    },
+    {
+      "condition": "전용 MySQL · 같은 JVM 1회차",
+      "relayBatchesPerPoll": 2,
+      "relayPollDelayMs": 50,
+      "mysqlShared": false,
+      "separateRealtimeAndMockJvm": false,
+      "warmupRealtimeP95Ms": 25.166291,
+      "rawReportSha256": "7805b8d6314d5673ba955261ee7da1dbc3f20d28d46508fcd1e69da3fd71506e",
+      "normal": {
+        "triggeredAtUtc": "2026-12-10T07:43:17.946340Z",
+        "lastAcceptanceSeconds": 4.369878,
+        "realtimeP95Ms": 46.537084,
+        "realtimeSamples": 92,
+        "reconciliation": {
+          "uniqueMockAcceptances": 100000,
+          "uniqueProviderReceipts": 100000,
+          "matchedBatchReceipts": 100,
+          "totalCommittedKafkaRecords": 100,
+          "replayedBatches": 0,
+          "lost": 0,
+          "duplicateAcceptances": 0
+        }
+      },
+      "recovery": {
+        "unfinishedAtKill": 87,
+        "affectedOffsetAtKill": 13,
+        "affectedOffsetAfterRecovery": 26,
+        "killedProcessExitCode": 137,
+        "restartThroughVerificationSeconds": 7.286938,
+        "replayedReceiptSha256": "1f2fb8d403820a79a8bb4c250f70ca62bcbb8bcc0ec84c55f792f29505331d66",
+        "reconciliation": {
+          "uniqueMockAcceptances": 100000,
+          "uniqueProviderReceipts": 100000,
+          "matchedBatchReceipts": 100,
+          "totalCommittedKafkaRecords": 200,
+          "replayedBatches": 4,
+          "lost": 0,
+          "duplicateAcceptances": 0
+        }
+      },
+      "bothLatencyTargetsMet": true
+    },
+    {
+      "condition": "전용 MySQL · 같은 JVM 2회차",
+      "relayBatchesPerPoll": 2,
+      "relayPollDelayMs": 50,
+      "mysqlShared": false,
+      "separateRealtimeAndMockJvm": false,
+      "warmupRealtimeP95Ms": 42.862042,
+      "rawReportSha256": "2511bd73b78f51858fef4241aff533ea121da2309c649a6b44adeec9e7dd29b9",
+      "normal": {
+        "triggeredAtUtc": "2026-12-10T07:44:23.540506Z",
+        "lastAcceptanceSeconds": 10.298533,
+        "realtimeP95Ms": 390.216375,
+        "realtimeSamples": 83,
+        "reconciliation": {
+          "uniqueMockAcceptances": 100000,
+          "uniqueProviderReceipts": 100000,
+          "matchedBatchReceipts": 100,
+          "totalCommittedKafkaRecords": 100,
+          "replayedBatches": 0,
+          "lost": 0,
+          "duplicateAcceptances": 0
+        }
+      },
+      "recovery": {
+        "unfinishedAtKill": 87,
+        "affectedOffsetAtKill": 13,
+        "affectedOffsetAfterRecovery": 26,
+        "killedProcessExitCode": 137,
+        "restartThroughVerificationSeconds": 7.695982,
+        "replayedReceiptSha256": "df98fbe60332a3fc2a0b5b09a8f202a4310ebc6716a059a44ea81e26d7533a9b",
+        "reconciliation": {
+          "uniqueMockAcceptances": 100000,
+          "uniqueProviderReceipts": 100000,
+          "matchedBatchReceipts": 100,
+          "totalCommittedKafkaRecords": 200,
+          "replayedBatches": 5,
+          "lost": 0,
+          "duplicateAcceptances": 0
+        }
+      },
+      "bothLatencyTargetsMet": false
+    },
+    {
+      "condition": "전용 MySQL · 별도 JVM 1회차",
+      "relayBatchesPerPoll": 2,
+      "relayPollDelayMs": 50,
+      "mysqlShared": false,
+      "separateRealtimeAndMockJvm": true,
+      "warmupRealtimeP95Ms": 18.54025,
+      "rawReportSha256": "499a83380225a02ab1a542e98539740ad015f7abeb209b2c7f7553eec8694b3c",
+      "normal": {
+        "triggeredAtUtc": "2026-12-10T07:47:29.602325Z",
+        "lastAcceptanceSeconds": 4.967692,
+        "realtimeP95Ms": 41.027,
+        "realtimeSamples": 102,
+        "reconciliation": {
+          "uniqueMockAcceptances": 100000,
+          "uniqueProviderReceipts": 100000,
+          "matchedBatchReceipts": 100,
+          "totalCommittedKafkaRecords": 100,
+          "replayedBatches": 0,
+          "lost": 0,
+          "duplicateAcceptances": 0
+        }
+      },
+      "recovery": {
+        "unfinishedAtKill": 82,
+        "affectedOffsetAtKill": 13,
+        "affectedOffsetAfterRecovery": 26,
+        "killedProcessExitCode": 137,
+        "restartThroughVerificationSeconds": 7.554935,
+        "replayedReceiptSha256": "79af11ea38486354eea575fc5a7342d38a840016799a54290371298c350fbbc1",
+        "reconciliation": {
+          "uniqueMockAcceptances": 100000,
+          "uniqueProviderReceipts": 100000,
+          "matchedBatchReceipts": 100,
+          "totalCommittedKafkaRecords": 200,
+          "replayedBatches": 6,
+          "lost": 0,
+          "duplicateAcceptances": 0
+        }
+      },
+      "bothLatencyTargetsMet": true
+    },
+    {
+      "condition": "전용 MySQL · 별도 JVM 2회차",
+      "relayBatchesPerPoll": 2,
+      "relayPollDelayMs": 50,
+      "mysqlShared": false,
+      "separateRealtimeAndMockJvm": true,
+      "warmupRealtimeP95Ms": 30.568,
+      "rawReportSha256": "7f50a0cc53ce64919dfe8844563a91ceed48003b077ecc2a10c904783676a724",
+      "normal": {
+        "triggeredAtUtc": "2026-12-10T07:48:39.985510Z",
+        "lastAcceptanceSeconds": 4.358546,
+        "realtimeP95Ms": 40.629292,
+        "realtimeSamples": 101,
+        "reconciliation": {
+          "uniqueMockAcceptances": 100000,
+          "uniqueProviderReceipts": 100000,
+          "matchedBatchReceipts": 100,
+          "totalCommittedKafkaRecords": 100,
+          "replayedBatches": 0,
+          "lost": 0,
+          "duplicateAcceptances": 0
+        }
+      },
+      "recovery": {
+        "unfinishedAtKill": 83,
+        "affectedOffsetAtKill": 13,
+        "affectedOffsetAfterRecovery": 26,
+        "killedProcessExitCode": 137,
+        "restartThroughVerificationSeconds": 7.573317,
+        "replayedReceiptSha256": "dd07ff3594e0f627c21bddb5e083fae4aacd469edf11abefbcf51eeeeba3778b",
+        "reconciliation": {
+          "uniqueMockAcceptances": 100000,
+          "uniqueProviderReceipts": 100000,
+          "matchedBatchReceipts": 100,
+          "totalCommittedKafkaRecords": 200,
+          "replayedBatches": 3,
+          "lost": 0,
+          "duplicateAcceptances": 0
+        }
+      },
+      "bothLatencyTargetsMet": true
+    }
+  ]
+}

@@ -108,6 +108,7 @@ class CampaignApiTest {
         var draft = json(created);
         assertThat(draft.path("status").asText()).isEqualTo("DRAFT");
         assertThat(draft.path("audience").asText()).isEqualTo("SYNTHETIC_V1");
+        assertThat(draft.path("deliveryMode").asText()).isEqualTo("STANDARD");
         assertThat(draft.path("targetCount").asInt()).isEqualTo(100000);
         assertThat(draft.path("startRequestedAt").isNull()).isTrue();
         assertThat(json(call(second, "GET", location, null, null))).isEqualTo(draft);
@@ -124,6 +125,16 @@ class CampaignApiTest {
         assertThat(json(call(first, "POST", "/campaigns", PAYLOAD, key))).isEqualTo(requested);
         assertThat(json(call(second, "GET", location, null, null))).isEqualTo(requested);
         assertNoDispatch();
+    }
+
+    @Test
+    void disabledPreparedModeDoesNotReserveTheCampaignKey() throws Exception {
+        String key = UUID.randomUUID().toString();
+        var payload = JSON.readValue(PAYLOAD, com.fasterxml.jackson.databind.node.ObjectNode.class);
+        payload.put("deliveryMode", "PREPARED");
+        assertThat(call(first, "POST", "/campaigns", payload.toString(), key).statusCode()).isEqualTo(503);
+        assertThat(jdbc().queryForObject("SELECT COUNT(*) FROM campaign", Integer.class)).isZero();
+        assertThat(call(first, "POST", "/campaigns", PAYLOAD, key).statusCode()).isEqualTo(201);
     }
 
     @Test

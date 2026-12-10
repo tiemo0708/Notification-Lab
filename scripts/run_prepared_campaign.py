@@ -15,11 +15,9 @@ from scripts.run_shared_cpu_comparison import IMAGES, KAFKA_ENV, docker, output,
 
 def build_runtime(root, base, runtime):
     shutil.copytree(base, runtime)
-    mock = root / "src/mockServer/java/dev/jinhyeon/notificationmock"
-    sources = [mock / name for name in ("PreparedPushBatch.java", "PreparedPushEndpoint.java")]
-    sources.append(root / "scripts/experiments/PreparedCampaignTrial.java")
+    source = root / "scripts/experiments/PreparedCampaignTrial.java"
     subprocess.run(["javac", "--release", "21", "-parameters", "-proc:none", "-d", str(runtime / "classes"),
-                    "-cp", f"{runtime}/classes:{runtime}/lib/*", *map(str, sources)], check=True, cwd=root)
+                    "-cp", f"{runtime}/classes:{runtime}/lib/*", str(source)], check=True, cwd=root)
 
 
 def run(directory, base, targets, verify_restart):
