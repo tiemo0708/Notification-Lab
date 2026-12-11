@@ -36,6 +36,8 @@ public class PreparedCampaignBatches {
     record Key(UUID campaignId, int batch) { }
     enum DeliveryStatus { PENDING, ACCEPTED, ACCEPTANCE_UNKNOWN }
     record Batch(PreparedPushBatch.Plan plan, byte[] payload, byte[] digest, DeliveryStatus status) { }
+    record FcmReceipt(UUID notificationId, String providerMessageId) { }
+    enum Reconciliation { RECORDED, ALREADY_RECORDED, NO_UNCONFIRMED_BATCH, CONFLICTING_RECEIPT }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void prepare(Campaign campaign, ProviderProperties.Mode provider) {
@@ -112,6 +114,23 @@ public class PreparedCampaignBatches {
                 WHERE campaign_id=? AND batch_no=? AND provider_kind='FCM'
                     AND accepted_at IS NULL AND fcm_acceptance_unknown_at IS NULL
                 """, key.campaignId().toString(), key.batch());
+    }
+
+    Reconciliation reconcileFcmAcceptance(UUID campaignId, byte[] receipt) {
+        // The command holds this row lock until the receipt transaction commits.
+        var matching = jdbc.query("""
+                SELECT b.receipt FROM prepared_campaign_batch b JOIN campaign c ON c.campaign_id=b.campaign_id
+                WHERE b.campaign_id=? AND b.batch_no=0 AND b.provider_kind='FCM'
+                    AND b.fcm_acceptance_unknown_at IS NOT NULL AND c.delivery_mode='PREPARED' AND c.target_count=1
+                FOR UPDATE OF b
+                """, (row, index) -> row.getBytes("receipt"), campaignId.toString());
+        if (matching.isEmpty()) return Reconciliation.NO_UNCONFIRMED_BATCH;
+        byte[] saved = matching.getFirst();
+        if (saved != null) {
+            return Arrays.equals(saved, receipt) ? Reconciliation.ALREADY_RECORDED : Reconciliation.CONFLICTING_RECEIPT;
+        }
+        complete(new Key(campaignId, 0), Instant.now(), receipt, false);
+        return Reconciliation.RECORDED;
     }
 
     @Transactional

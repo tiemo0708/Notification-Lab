@@ -3,6 +3,7 @@ package dev.jinhyeon.notificationlab.campaign.prepared;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.jinhyeon.notificationlab.campaign.prepared.PreparedCampaignBatches.DeliveryStatus;
+import dev.jinhyeon.notificationlab.campaign.prepared.PreparedCampaignBatches.FcmReceipt;
 import dev.jinhyeon.notificationlab.config.ProviderProperties;
 import dev.jinhyeon.notificationlab.provider.FcmPushProvider;
 import dev.jinhyeon.notificationlab.provider.HttpPushProvider;
@@ -210,6 +211,4 @@ class PreparedCampaignDelivery {
                     mapper.writeValueAsBytes(new FcmReceipt(notificationId, result.providerMessageId())), false);
         }
     }
-
-    record FcmReceipt(UUID notificationId, String providerMessageId) { }
 }

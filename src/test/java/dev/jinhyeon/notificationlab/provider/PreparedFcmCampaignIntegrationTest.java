@@ -9,6 +9,7 @@ import com.github.dockerjava.api.model.PortBinding;
 import com.github.dockerjava.api.model.Ports;
 import com.sun.net.httpserver.HttpServer;
 import dev.jinhyeon.notificationlab.NotificationLabApplication;
+import dev.jinhyeon.notificationlab.campaign.prepared.FcmAcceptanceReconcileCommand;
 import dev.jinhyeon.notificationlab.config.FcmLabProperties;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -171,7 +172,7 @@ class PreparedFcmCampaignIntegrationTest {
     @Test
     void lostFcmResponseRemainsUnknownAfterWorkerProcessRestart() throws Exception {
         var httpCalls = new AtomicInteger();
-        var accepted = new ConcurrentLinkedQueue<String>();
+        var accepted = new ConcurrentLinkedQueue<ProviderAcceptance>();
         var fake = acceptWithoutResponse(httpCalls, accepted);
         int fakePort = fake.getAddress().getPort();
         try (var http = HttpClient.newHttpClient();
@@ -184,7 +185,7 @@ class PreparedFcmCampaignIntegrationTest {
             runWorkerUntilStopped(fakePort, admin, "first-worker.log",
                     "Prepared FCM lab delivery did not return an acceptance (FCM_OUTCOME_UNKNOWN)");
             assertThat(httpCalls.get()).isEqualTo(1);
-            assertThat(accepted).containsExactly(id.toString());
+            assertThat(accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
             assertThat(directory.resolve("sent")).hasContent(id.toString());
             var first = savedBatch(db, id);
             assertUnknownAcceptance(first);
@@ -192,7 +193,7 @@ class PreparedFcmCampaignIntegrationTest {
 
             runWorkerUntilStopped(fakePort, admin, "restarted-worker.log", "Prepared FCM lab acceptance is still unknown");
             assertThat(httpCalls.get()).isEqualTo(1);
-            assertThat(accepted).containsExactly(id.toString());
+            assertThat(accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
             assertThat(directory.resolve("sent")).hasContent(id.toString());
             assertThat(savedBatch(db, id)).isEqualTo(first);
             assertUncommitted(admin);
@@ -202,9 +203,69 @@ class PreparedFcmCampaignIntegrationTest {
     }
 
     @Test
+    void confirmedReceiptResumesTheUncommittedRecordWithoutAnotherSend() throws Exception {
+        var httpCalls = new AtomicInteger();
+        var accepted = new ConcurrentLinkedQueue<ProviderAcceptance>();
+        var fake = acceptWithoutResponse(httpCalls, accepted);
+        int fakePort = fake.getAddress().getPort();
+        try (var http = HttpClient.newHttpClient();
+             var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
+             var api = start("FCM", fakePort, "--app.async.worker-enabled=false")) {
+            var db = api.getBean(JdbcTemplate.class);
+            UUID pending = create(http, api, 1, "fcm-unstarted");
+            UUID id = publishSingleCampaign(http, api, db);
+            runWorkerUntilStopped(fakePort, admin, "unconfirmed-worker.log",
+                    "Prepared FCM lab delivery did not return an acceptance (FCM_OUTCOME_UNKNOWN)");
+            var unknown = savedBatch(db, id);
+            assertUnknownAcceptance(unknown);
+            assertUncommitted(admin);
+            assertThat(accepted).hasSize(1);
+            ProviderAcceptance evidence = accepted.element();
+            assertThat(evidence.notificationId()).isEqualTo(id);
+
+            runReconciliation(PROJECT, id, pending, evidence.messageName(), 1, "INVALID_INPUT");
+            runReconciliation("other-fcm-project", id, id, evidence.messageName(), 1, "INVALID_INPUT");
+            runReconciliation(PROJECT, pending, pending, evidence.messageName(), 1, "NO_UNCONFIRMED_BATCH");
+            assertThat(savedBatch(db, pending).get("delivery_status")).isEqualTo("PENDING");
+            assertThat(savedBatch(db, id)).isEqualTo(unknown);
+            assertUncommitted(admin);
+
+            runReconciliation(PROJECT, id, id, evidence.messageName(), 0, "RECORDED");
+            var reconciled = savedBatch(db, id);
+            assertThat(reconciled.get("delivery_status")).isEqualTo("ACCEPTED");
+            assertThat(reconciled.get("fcm_acceptance_unknown_at")).isEqualTo(unknown.get("fcm_acceptance_unknown_at"));
+            assertThat(reconciled.get("accepted_at")).isNotNull();
+            var receipt = JSON.readTree((byte[]) reconciled.get("receipt"));
+            assertThat(receipt.path("notificationId").asText()).isEqualTo(evidence.notificationId().toString());
+            assertThat(receipt.path("providerMessageId").asText()).isEqualTo(evidence.messageName());
+            assertUncommitted(admin);
+
+            runReconciliation(PROJECT, id, id, evidence.messageName(), 0, "ALREADY_RECORDED");
+            runReconciliation(PROJECT, id, id, evidence.messageName() + "-different", 1, "CONFLICTING_RECEIPT");
+            Process worker = startWorker(fakePort, "reconciled-worker.log");
+            try {
+                await().atMost(WORKER_TIMEOUT).until(() -> committed(admin) == 1);
+                assertThat(endOffset(admin)).isEqualTo(1);
+                assertThat(worker.isAlive()).isTrue();
+            } finally {
+                stopWorker(worker);
+            }
+            var completed = savedBatch(db, id);
+            assertThat(completed.get("accepted_at")).isEqualTo(reconciled.get("accepted_at"));
+            assertThat(completed.get("fcm_acceptance_unknown_at")).isEqualTo(unknown.get("fcm_acceptance_unknown_at"));
+            assertThat(JSON.readTree((byte[]) completed.get("receipt"))).isEqualTo(receipt);
+            assertThat(committed(admin)).isEqualTo(1);
+            assertThat(httpCalls.get()).isEqualTo(1);
+            assertThat(accepted).containsExactly(evidence);
+        } finally {
+            fake.stop(0);
+        }
+    }
+
+    @Test
     void restartRecordsUnknownFromTheMarkerWhenMySqlRejectedTheFirstWrite() throws Exception {
         var httpCalls = new AtomicInteger();
-        var accepted = new ConcurrentLinkedQueue<String>();
+        var accepted = new ConcurrentLinkedQueue<ProviderAcceptance>();
         var fake = acceptWithoutResponse(httpCalls, accepted);
         int fakePort = fake.getAddress().getPort();
         try (var http = HttpClient.newHttpClient();
@@ -229,7 +290,7 @@ class PreparedFcmCampaignIntegrationTest {
                 assertThat(pending.get("receipt")).isNull();
                 assertThat(directory.resolve("sent")).hasContent(id.toString());
                 assertThat(httpCalls.get()).isEqualTo(1);
-                assertThat(accepted).containsExactly(id.toString());
+                assertThat(accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
                 assertUncommitted(admin);
             } finally {
                 mysqlRootStatement("DROP TRIGGER reject_unknown_acceptance");
@@ -239,20 +300,22 @@ class PreparedFcmCampaignIntegrationTest {
                     "Prepared FCM lab delivery did not return an acceptance (FCM_LAB_SEND_LIMIT_REACHED)");
             assertUnknownAcceptance(savedBatch(db, id));
             assertThat(httpCalls.get()).isEqualTo(1);
-            assertThat(accepted).containsExactly(id.toString());
+            assertThat(accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
             assertUncommitted(admin);
         } finally {
             fake.stop(0);
         }
     }
 
-    private static HttpServer acceptWithoutResponse(AtomicInteger httpCalls, Queue<String> accepted) throws IOException {
+    private record ProviderAcceptance(UUID notificationId, String messageName) { }
+
+    private static HttpServer acceptWithoutResponse(AtomicInteger httpCalls, Queue<ProviderAcceptance> accepted) throws IOException {
         var fake = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         fake.createContext("/send", exchange -> {
             try (exchange) {
                 httpCalls.incrementAndGet();
                 var payload = JSON.readTree(exchange.getRequestBody());
-                accepted.add(payload.at("/message/data/smokeId").asText());
+                accepted.add(new ProviderAcceptance(UUID.fromString(payload.at("/message/data/smokeId").asText()), MESSAGE));
                 // The provider accepted the request but the worker gets no status or receipt.
             }
         });
@@ -294,36 +357,72 @@ class PreparedFcmCampaignIntegrationTest {
     }
 
     private static void assertUncommitted(Admin admin) throws Exception {
-        assertThat(admin.listOffsets(Map.of(PARTITION, OffsetSpec.latest())).partitionResult(PARTITION)
-                .get(5, TimeUnit.SECONDS).offset()).isEqualTo(1);
+        assertThat(endOffset(admin)).isEqualTo(1);
         assertThat(admin.listConsumerGroupOffsets(GROUP).partitionsToOffsetAndMetadata().get(5, TimeUnit.SECONDS))
                 .doesNotContainKey(PARTITION);
     }
 
-    private void runWorkerUntilStopped(int fakePort, Admin admin, String logName, String expectedFailure) throws Exception {
-        String classpath = System.getProperty("notificationLab.testClasspath");
-        assertThat(classpath).as("Run through the Gradle test task to supply the child JVM classpath").isNotBlank();
-        var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-Xmx256m", "-cp", classpath, FcmWorkerProcess.class.getName()));
-        command.addAll(applicationArguments("FCM", fakePort));
-        command.add("--app.async.relay-enabled=false");
-        Path log = directory.resolve(logName);
+    private static long endOffset(Admin admin) throws Exception {
+        return admin.listOffsets(Map.of(PARTITION, OffsetSpec.latest())).partitionResult(PARTITION)
+                .get(5, TimeUnit.SECONDS).offset();
+    }
+
+    private void runReconciliation(String project, UUID campaignId, UUID notificationId, String messageName,
+                                   int exitCode, String outcome) throws Exception {
+        var command = javaCommand(FcmAcceptanceReconcileCommand.class);
+        command.addAll(List.of(project, campaignId.toString(), notificationId.toString(), messageName));
+        Path log = Files.createTempFile(directory, "reconciliation-", ".log");
         var builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile());
-        builder.environment().put("SPRING_DATASOURCE_PASSWORD", mysql.getPassword());
-        Process worker = builder.start();
+        builder.environment().put("DB_URL", mysql.getJdbcUrl());
+        builder.environment().put("MYSQL_USER", mysql.getUsername());
+        builder.environment().put("MYSQL_PASSWORD", mysql.getPassword());
+        Process process = builder.start();
+        try {
+            assertThat(process.waitFor(20, TimeUnit.SECONDS)).isTrue();
+            String output = Files.readString(log);
+            assertThat(output).containsPattern("(?m)^PREPARED_FCM_RECONCILIATION " + outcome + "\\b");
+            assertThat(process.exitValue()).isEqualTo(exitCode);
+        } finally {
+            if (process.isAlive()) stopWorker(process);
+        }
+    }
+
+    private void runWorkerUntilStopped(int fakePort, Admin admin, String logName, String expectedFailure) throws Exception {
+        Process worker = startWorker(fakePort, logName);
         try {
             await().atMost(WORKER_TIMEOUT).untilAsserted(() -> {
-                assertThat(Files.readString(log)).contains(expectedFailure);
+                assertThat(Files.readString(directory.resolve(logName))).contains(expectedFailure);
                 assertThat(worker.isAlive()).isTrue();
             });
             await().atMost(TIMEOUT).until(() -> admin.describeConsumerGroups(List.of(GROUP)).all()
                     .get(5, TimeUnit.SECONDS).get(GROUP).members().isEmpty());
         } finally {
-            worker.destroy();
-            if (!worker.waitFor(10, TimeUnit.SECONDS)) {
-                worker.destroyForcibly();
-                assertThat(worker.waitFor(10, TimeUnit.SECONDS)).isTrue();
-            }
+            stopWorker(worker);
+        }
+    }
+
+    private static ArrayList<String> javaCommand(Class<?> entryPoint) {
+        String classpath = System.getProperty("notificationLab.testClasspath");
+        assertThat(classpath).as("Run through the Gradle test task to supply the child JVM classpath").isNotBlank();
+        return new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-Xmx256m", "-cp", classpath, entryPoint.getName()));
+    }
+
+    private Process startWorker(int fakePort, String logName) throws IOException {
+        var command = javaCommand(FcmWorkerProcess.class);
+        command.addAll(applicationArguments("FCM", fakePort));
+        command.add("--app.async.relay-enabled=false");
+        Path log = directory.resolve(logName);
+        var builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile());
+        builder.environment().put("SPRING_DATASOURCE_PASSWORD", mysql.getPassword());
+        return builder.start();
+    }
+
+    private static void stopWorker(Process worker) throws InterruptedException {
+        worker.destroy();
+        if (!worker.waitFor(10, TimeUnit.SECONDS)) {
+            worker.destroyForcibly();
+            assertThat(worker.waitFor(10, TimeUnit.SECONDS)).isTrue();
         }
     }
 

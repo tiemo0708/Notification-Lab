@@ -129,6 +129,37 @@ WHERE delivery_status = 'ACCEPTANCE_UNKNOWN';
 ./gradlew --no-daemon --console=plain test --tests '*PreparedFcmCampaignIntegrationTest'
 ```
 
+### 확인한 FCM 영수증으로 처리 재개
+
+FCM HTTP v1은 전송 성공 응답의 `name`에 공급자 메시지 이름을 반환한다. 공개 `projects.messages` API에는 Notification-Lab 알림 ID로 이 이름을 조회하는 메서드가 없다. 이미 확보한 수락 기록에서 같은 알림 ID와 공급자 메시지 이름을 확인한 경우에만 아래 로컬 명령을 사용한다. 기존 수락 기록을 확보하지 못하면 `ACCEPTANCE_UNKNOWN`과 Kafka 미커밋 상태가 유지된다. 검증 전용 요청(`validate_only`)의 응답과 Android 앱의 `smokeId`는 공급자 수락 영수증과 별도로 관리한다. [FCM 메시지 API](https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages#methods), [전송 응답](https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages/send#response-body)
+
+1. 해당 캠페인의 MySQL을 가리키는 `DB_URL`, `MYSQL_USER`, `MYSQL_PASSWORD`를 환경에 설정한다. `DB_URL`에 연결·읽기 제한 시간과 UTC를 적용하려면 `connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&connectTimeout=3000&socketTimeout=5000`을 붙인다.
+2. `FCM_RECEIPT_PROJECT`에 확인한 프로젝트 ID를 넣는다. 수락 영수증의 `name`에 숫자 프로젝트 번호가 쓰였다면 프로젝트 번호와 발송에 사용한 Firebase 프로젝트가 일치하는지 확인하고 그 번호를 넣는다. `FCM_PROVIDER_MESSAGE_NAME`에는 확인한 `name` 전체를 넣는다. `CAMPAIGN_ID`와 `NOTIFICATION_ID`에는 같은 수락 건의 캠페인과 알림 ID를 넣는다.
+
+   ```bash
+   ./gradlew --no-daemon --console=plain reconcilePreparedFcm \
+     --args="$FCM_RECEIPT_PROJECT $CAMPAIGN_ID $NOTIFICATION_ID $FCM_PROVIDER_MESSAGE_NAME"
+   ```
+
+3. `RECORDED` 또는 `ALREADY_RECORDED`를 확인하고 같은 MySQL·Kafka 및 발송 마커를 사용하는 Worker를 다시 시작한다. Worker가 영수증이 저장된 레코드를 읽으면 공급자를 다시 호출하지 않고 오프셋을 커밋한다.
+
+명령은 MySQL에만 연결한다. `ACCEPTANCE_UNKNOWN`을 거친 준비형 FCM 단건의 행을 잠그고 영수증과 `accepted_at`을 한 트랜잭션에서 저장한다. `accepted_at`은 수락 근거를 로컬에 등록한 UTC 시각이며 최초 감지 시각은 `fcm_acceptance_unknown_at`에 보존한다. 캠페인에 일치하는 알림 ID와 영수증의 프로젝트 표기를 검증하며, 외부 수락 기록의 출처와 실제 발송 프로젝트는 명령 실행 전에 운영자가 대조한다. 동일한 영수증을 다시 등록하면 `ALREADY_RECORDED`, 기존 영수증과 다르면 `CONFLICTING_RECEIPT`, 미확정 이력이 있는 준비형 FCM 단건을 찾지 못하면 `NO_UNCONFIRMED_BATCH`가 반환된다. [MySQL 8.4 행 잠금](https://dev.mysql.com/doc/refman/8.4/en/innodb-locking-reads.html)
+
+2026-12-11 로컬 실험에서 모의 FCM이 합성 알림 한 건의 알림 ID와 메시지 이름을 자체 기록한 뒤 HTTP 응답을 끊었다. 별도 JVM에서 명령을 실행해 이 기록을 등록하고, MySQL 8.4.8·Kafka 4.0.2와 발송 마커를 유지해 Worker JVM을 재시작했다.
+
+| 시점 | MySQL | Kafka 파티션 0 | 모의 FCM 호출 / 수락 |
+| --- | --- | --- | --- |
+| 수락 응답 유실 뒤 | `ACCEPTANCE_UNKNOWN`, 영수증 없음 | 끝 1, 커밋 없음 | 1회 / 1건 |
+| 확인한 영수증 저장 뒤 | `ACCEPTED`, 최초 감지 시각 보존 | 끝 1, 커밋 없음 | 1회 / 1건 |
+| Worker 재시작 뒤 | 같은 알림 ID·메시지 이름과 수락 기록 유지 | 끝 1, 커밋 1, 미처리 0건 | 1회 / 1건 |
+
+다른 알림 ID, 프로젝트 표기 불일치, `PENDING` 행의 입력은 거부됐다. 같은 영수증을 재입력해도 등록 시각이 유지됐고, 내용이 다른 영수증은 기존 값을 덮어쓰지 못했다. 이 실험은 로컬 모의 공급자의 수락과 Kafka 복구를 검증한다.
+
+```bash
+./gradlew --no-daemon --console=plain test \
+  --tests '*PreparedFcmCampaignIntegrationTest.confirmedReceiptResumesTheUncommittedRecordWithoutAnotherSend'
+```
+
 ## 독립 HTTP v1 발송 도구
 
 `FCM_PROJECT_ID`에는 등록 토큰과 같은 프로젝트의 ID를 사용한다. 먼저 `validate_only` 요청을 실행한다.

@@ -32,13 +32,12 @@ public final class FcmPushProvider implements PushProvider, AutoCloseable {
     private static final String OUTCOME_UNKNOWN = "FCM_OUTCOME_UNKNOWN";
     private static final String SEND_LIMIT_REACHED = "FCM_LAB_SEND_LIMIT_REACHED";
     private static final int MAX_RESPONSE = 8192;
-    private static final int MAX_RECEIPT_ID = 255;
     private final ObjectMapper mapper;
     private final URI endpoint;
+    private final String projectId;
     private final String deviceToken;
     private final String accessToken;
     private final Path sendMarker;
-    private final Pattern receiptId;
     private final CloseableHttpClient client;
     private final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1, task -> {
         var thread = new Thread(task, "fcm-lab-deadline");
@@ -53,11 +52,10 @@ public final class FcmPushProvider implements PushProvider, AutoCloseable {
     FcmPushProvider(FcmLabProperties settings, ObjectMapper mapper, URI endpoint) {
         this.mapper = mapper;
         this.endpoint = endpoint;
+        this.projectId = settings.projectId();
         this.deviceToken = readToken(settings.deviceTokenFile(), Pattern.compile("[A-Za-z0-9:_-]{32,4096}"), 4096);
         this.accessToken = readToken(settings.accessTokenFile(), Pattern.compile("[A-Za-z0-9._~+/=-]{20,8192}"), 8192);
         this.sendMarker = settings.sendMarker();
-        this.receiptId = Pattern.compile("projects/(?:" + Pattern.quote(settings.projectId())
-                + "|[0-9]{1,20})/messages/[A-Za-z0-9:%._~-]+");
         var connections = PoolingHttpClientConnectionManagerBuilder.create()
                 .setMaxConnTotal(1).setMaxConnPerRoute(1)
                 .setDefaultConnectionConfig(ConnectionConfig.custom().setConnectTimeout(Timeout.ofSeconds(3))
@@ -119,9 +117,10 @@ public final class FcmPushProvider implements PushProvider, AutoCloseable {
                 if (body.length <= MAX_RESPONSE) {
                     var json = mapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(body);
                     var name = json == null ? null : json.get("name");
-                    if (name != null && name.isTextual() && name.asText().length() <= MAX_RECEIPT_ID
-                            && receiptId.matcher(name.asText()).matches()) {
-                        return new PushResult(PushResult.Outcome.ACCEPTED, name.asText(), null);
+                    String messageId = name != null && name.isTextual() ? name.asText() : null;
+                    String project = FcmMessageName.projectOf(messageId);
+                    if (project != null && (projectId.equals(project) || Character.isDigit(project.charAt(0)))) {
+                        return new PushResult(PushResult.Outcome.ACCEPTED, messageId, null);
                     }
                 }
             }
