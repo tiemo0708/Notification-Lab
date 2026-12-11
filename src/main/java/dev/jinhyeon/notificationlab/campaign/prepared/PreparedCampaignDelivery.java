@@ -2,10 +2,10 @@ package dev.jinhyeon.notificationlab.campaign.prepared;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.jinhyeon.notificationlab.campaign.prepared.PreparedCampaignBatches.DeliveryStatus;
 import dev.jinhyeon.notificationlab.config.ProviderProperties;
 import dev.jinhyeon.notificationlab.provider.FcmPushProvider;
 import dev.jinhyeon.notificationlab.provider.HttpPushProvider;
-import dev.jinhyeon.notificationlab.provider.PushProvider;
 import dev.jinhyeon.notificationlab.provider.PushRequest;
 import dev.jinhyeon.notificationlab.provider.PushResult;
 import dev.jinhyeon.notificationprotocol.PreparedPushBatch;
@@ -160,7 +160,7 @@ class PreparedCampaignDelivery {
         void deliver(@Header(KafkaHeaders.RECEIVED_KEY) String campaign, String batchNumber) {
             var key = new PreparedCampaignBatches.Key(UUID.fromString(campaign), Integer.parseInt(batchNumber));
             var batch = batches.read(key, ProviderProperties.Mode.HTTP);
-            if (batch.completed()) return;
+            if (batch.status() == DeliveryStatus.ACCEPTED) return;
             var accepted = provider.sendPrepared(batch.payload(), batch.plan().targets());
             if (!PreparedPushBatch.validReceipt(batch.plan(), key.batch(), batch.digest(), accepted.receipt())) {
                 throw new IllegalStateException("Prepared Mock returned an invalid receipt");
@@ -171,10 +171,10 @@ class PreparedCampaignDelivery {
 
     static class FcmWorker {
         private final PreparedCampaignBatches batches;
-        private final PushProvider provider;
+        private final FcmPushProvider provider;
         private final ObjectMapper mapper;
 
-        FcmWorker(PreparedCampaignBatches batches, PushProvider provider, ObjectMapper mapper) {
+        FcmWorker(PreparedCampaignBatches batches, FcmPushProvider provider, ObjectMapper mapper) {
             this.batches = batches;
             this.provider = provider;
             this.mapper = mapper;
@@ -185,7 +185,10 @@ class PreparedCampaignDelivery {
         void deliver(@Header(KafkaHeaders.RECEIVED_KEY) String campaign, String batchNumber) throws JsonProcessingException {
             var key = new PreparedCampaignBatches.Key(UUID.fromString(campaign), Integer.parseInt(batchNumber));
             var batch = batches.read(key, ProviderProperties.Mode.FCM);
-            if (batch.completed()) return;
+            if (batch.status() == DeliveryStatus.ACCEPTED) return;
+            if (batch.status() == DeliveryStatus.ACCEPTANCE_UNKNOWN) {
+                throw new IllegalStateException("Prepared FCM lab acceptance is still unknown");
+            }
             if (batch.plan().targets() != 1 || key.batch() != 0) {
                 throw new IllegalStateException("Prepared FCM lab user count must be one");
             }
@@ -197,7 +200,9 @@ class PreparedCampaignDelivery {
             var result = provider.send(new PushRequest(notificationId, FcmPushProvider.LAB_RECIPIENT,
                     "Notification Lab", "Synthetic campaign"));
             if (result.outcome() != PushResult.Outcome.ACCEPTED || result.providerMessageId() == null) {
-                // The provider retains its one-send marker on unknown outcomes and redelivery cannot send again.
+                if (provider.isAcceptanceUnknown(notificationId, result)) {
+                    batches.recordFcmAcceptanceUnknown(key);
+                }
                 throw new IllegalStateException("Prepared FCM lab delivery did not return an acceptance (" + result.errorCode() + ")");
             }
             Instant acceptedAt = Instant.now();

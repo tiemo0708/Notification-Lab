@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
@@ -28,6 +29,8 @@ import org.apache.hc.core5.util.Timeout;
 /** FCM HTTP v1 for one synthetic send in an explicitly armed local lab. */
 public final class FcmPushProvider implements PushProvider, AutoCloseable {
     public static final String LAB_RECIPIENT = "fcm-smoke-emulator";
+    private static final String OUTCOME_UNKNOWN = "FCM_OUTCOME_UNKNOWN";
+    private static final String SEND_LIMIT_REACHED = "FCM_LAB_SEND_LIMIT_REACHED";
     private static final int MAX_RESPONSE = 8192;
     private static final int MAX_RECEIPT_ID = 255;
     private final ObjectMapper mapper;
@@ -81,11 +84,24 @@ public final class FcmPushProvider implements PushProvider, AutoCloseable {
             // Retain the marker even if the response is lost or MySQL fails after FCM accepted.
             Files.writeString(sendMarker, request.notificationId().toString(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
         } catch (FileAlreadyExistsException used) {
-            return permanent("FCM_LAB_SEND_LIMIT_REACHED");
+            return permanent(SEND_LIMIT_REACHED);
         } catch (IOException unavailable) {
             return permanent("FCM_LAB_PREPARATION_FAILED");
         }
         return executeOnce(post);
+    }
+
+    public boolean isAcceptanceUnknown(UUID notificationId, PushResult result) {
+        if (OUTCOME_UNKNOWN.equals(result.errorCode())) return true;
+        if (!SEND_LIMIT_REACHED.equals(result.errorCode())) return false;
+
+        // The marker can outlive a worker that could not commit its result.
+        String id = notificationId.toString();
+        try (var marker = Files.newInputStream(sendMarker)) {
+            return id.equals(new String(marker.readNBytes(id.length() + 1), StandardCharsets.US_ASCII));
+        } catch (IOException unavailable) {
+            return false;
+        }
     }
 
     private PushResult executeOnce(HttpPost post) {
@@ -96,7 +112,7 @@ public final class FcmPushProvider implements PushProvider, AutoCloseable {
                 post.cancel();
                 if (status == 408 || status == 429 || status >= 500) return transientFailure("FCM_HTTP_" + status);
                 if (status >= 400) return permanent("FCM_HTTP_" + status);
-                return transientFailure("FCM_OUTCOME_UNKNOWN");
+                return transientFailure(OUTCOME_UNKNOWN);
             }
             if (response.getEntity() != null) {
                 byte[] body = response.getEntity().getContent().readNBytes(MAX_RESPONSE + 1);
@@ -110,9 +126,9 @@ public final class FcmPushProvider implements PushProvider, AutoCloseable {
                 }
             }
             post.cancel();
-            return transientFailure("FCM_OUTCOME_UNKNOWN");
+            return transientFailure(OUTCOME_UNKNOWN);
         } catch (IOException failure) {
-            return transientFailure("FCM_OUTCOME_UNKNOWN");
+            return transientFailure(OUTCOME_UNKNOWN);
         } finally {
             deadline.cancel(false);
         }

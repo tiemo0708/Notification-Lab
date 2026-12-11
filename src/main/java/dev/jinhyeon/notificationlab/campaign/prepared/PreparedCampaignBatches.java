@@ -34,7 +34,8 @@ public class PreparedCampaignBatches {
     }
 
     record Key(UUID campaignId, int batch) { }
-    record Batch(PreparedPushBatch.Plan plan, byte[] payload, byte[] digest, boolean completed) { }
+    enum DeliveryStatus { PENDING, ACCEPTED, ACCEPTANCE_UNKNOWN }
+    record Batch(PreparedPushBatch.Plan plan, byte[] payload, byte[] digest, DeliveryStatus status) { }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void prepare(Campaign campaign, ProviderProperties.Mode provider) {
@@ -94,14 +95,23 @@ public class PreparedCampaignBatches {
 
     Batch read(Key key, ProviderProperties.Mode provider) {
         return jdbc.query("""
-                SELECT c.target_count, b.payload, b.request_hash, b.accepted_at
+                SELECT c.target_count, b.payload, b.request_hash, b.delivery_status
                 FROM prepared_campaign_batch b JOIN campaign c ON c.campaign_id = b.campaign_id
                 WHERE b.campaign_id=? AND b.batch_no=? AND b.provider_kind=? AND c.start_requested_at IS NOT NULL
                     AND (c.scheduled_at IS NULL OR c.scheduled_at <= UTC_TIMESTAMP(6))
                 """, (row, index) -> new Batch(new PreparedPushBatch.Plan(key.campaignId(), row.getInt(1),
-                        PreparedPushBatch.PAGE_SIZE), row.getBytes(2), row.getBytes(3), row.getObject(4) != null),
+                        PreparedPushBatch.PAGE_SIZE), row.getBytes(2), row.getBytes(3), DeliveryStatus.valueOf(row.getString(4))),
                 key.campaignId().toString(), key.batch(), provider.name()).stream().findFirst()
                 .orElseThrow(() -> new IllegalStateException("No released prepared campaign batch"));
+    }
+
+    @Transactional
+    public void recordFcmAcceptanceUnknown(Key key) {
+        jdbc.update("""
+                UPDATE prepared_campaign_batch SET fcm_acceptance_unknown_at=UTC_TIMESTAMP(6)
+                WHERE campaign_id=? AND batch_no=? AND provider_kind='FCM'
+                    AND accepted_at IS NULL AND fcm_acceptance_unknown_at IS NULL
+                """, key.campaignId().toString(), key.batch());
     }
 
     @Transactional

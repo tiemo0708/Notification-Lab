@@ -70,7 +70,7 @@ java -jar build/libs/notification-lab-0.3.0-SNAPSHOT.jar \
 2. `POST /campaigns`에 `deliveryMode: "PREPARED"`와 `targetCount: 1`을 지정하고 멱등 키를 설정한다. 생성 응답의 캠페인 ID로 `POST /campaigns/{id}/start`를 한 번 호출한다. 준비 묶음의 공급자는 생성 시 DB에 고정되고, 릴레이가 FCM 전용 Kafka 토픽에 발행한다.
 3. 캠페인의 FCM 묶음에서 `accepted_at`과 `receipt`의 `notificationId`, `providerMessageId`를 확인한다. 앱의 `smokeId`가 DB의 `notificationId`와 일치하고, 수신 횟수가 한 번인지 확인한다. 시작 요청, FCM 수락, 앱 수신 시각과 Kafka 끝·커밋 오프셋을 함께 기록한다.
 
-워커는 기존 단건 발송 마커를 사용한다. 수락된 영수증을 DB에 커밋한 뒤 Kafka 오프셋을 확정한다. 호출 결과가 불명확하면 마커와 미커밋 오프셋을 남겨 기존 기록과 앱 수신을 먼저 대조할 수 있다.
+워커는 기존 단건 발송 마커를 사용한다. 수락된 영수증을 DB에 커밋한 뒤 Kafka 오프셋을 확정한다. 호출 결과를 확인할 수 없으면 `ACCEPTANCE_UNKNOWN`을 DB에 남기고 해당 오프셋을 미커밋으로 둔다.
 
 ### 준비형 캠페인 실제 수신 결과
 
@@ -90,7 +90,7 @@ java -jar build/libs/notification-lab-0.3.0-SNAPSHOT.jar \
 
 ### FCM 수락 후 응답 유실과 Worker 재시작
 
-2026-12-11에 로컬 MySQL 8.4.8·Kafka 4.0.2·Redis 7.4.11에서 `PREPARED` 캠페인 한 건을 시작했다. 모의 FCM은 요청의 알림 ID를 수락 목록에 기록한 뒤 HTTP 상태와 영수증을 보내기 전에 연결을 닫았다. MySQL·Kafka와 발송 마커를 둔 채 첫 Worker JVM을 종료하고 새 JVM을 시작했다.
+2026-12-11에 변경 전 코드 `395fc0d`로 로컬 MySQL 8.4.8·Kafka 4.0.2·Redis 7.4.11에서 `PREPARED` 캠페인 한 건을 시작했다. 모의 FCM은 요청의 알림 ID를 수락 목록에 기록한 뒤 HTTP 상태와 영수증을 보내기 전에 연결을 닫았다. MySQL·Kafka와 발송 마커를 둔 채 첫 Worker JVM을 종료하고 새 JVM을 시작했다.
 
 | 확인 항목 | 첫 Worker의 응답 유실 후 | 새 Worker의 재처리 후 |
 | --- | --- | --- |
@@ -99,11 +99,34 @@ java -jar build/libs/notification-lab-0.3.0-SNAPSHOT.jar \
 | Kafka 파티션 0 | 끝 오프셋 1, 컨슈머 커밋 없음 | 끝 오프셋 1, 컨슈머 커밋 없음 |
 | Worker 결과 | `FCM_OUTCOME_UNKNOWN`, 컨슈머 중단 | `FCM_LAB_SEND_LIMIT_REACHED`, 컨슈머 중단 |
 
-모의 FCM 수락 ID와 발송 마커가 같은 알림을 가리켰다. 재시작 후에도 추가 HTTP 호출은 0회였고 캠페인 결과는 미완료로 남았다. 현재 스키마에는 수락 여부를 확인할 수 없는 건을 표시하는 상태가 없다. 검증 범위는 로컬 준비형 캠페인의 모의 FCM 수락과 Worker 재시작이다.
+모의 FCM 수락 ID와 발송 마커가 같은 알림을 가리켰다. 재시작 후에도 추가 HTTP 호출은 0회였고 캠페인 결과는 미완료로 남았다. 변경 전 스키마에는 수락 여부를 확인할 수 없는 건을 표시하는 상태가 없었다. 아래 명령은 변경 전 커밋의 테스트 메서드를 실행한다.
 
 ```bash
 ./gradlew --no-daemon --console=plain test \
   --tests '*PreparedFcmCampaignIntegrationTest.lostFcmResponseLeavesDeliveryPendingAfterWorkerProcessRestart'
+```
+
+### FCM 수락 미확정 상태와 Worker 재시작
+
+`V15`는 `prepared_campaign_batch.fcm_acceptance_unknown_at`에 미확정 상태를 처음 저장한 시각을 남긴다. MySQL이 이 시각과 `accepted_at`을 바탕으로 `delivery_status`를 계산한다. 수락 영수증이 저장된 행은 `ACCEPTED`, 미확정 시각만 있는 행은 `ACCEPTANCE_UNKNOWN`, 두 시각이 비어 있는 행은 `PENDING`으로 조회된다. [MySQL 8.4 생성 열](https://dev.mysql.com/doc/refman/8.4/en/create-table-generated-columns.html)
+
+2026-12-11에 같은 로컬 구성과 모의 FCM으로 각 회차 한 건을 재현했다. 첫 Worker JVM의 종료 전후에 같은 MySQL·Kafka와 발송 마커를 사용했다.
+
+| 장애 조건 | 첫 Worker 이후 MySQL | Worker 재시작 후 MySQL | 모의 FCM 호출 / 수락 | Kafka 파티션 0 |
+| --- | --- | --- | --- | --- |
+| 수락 후 응답 유실 | `ACCEPTANCE_UNKNOWN`, 최초 감지 시각 기록 | 상태와 최초 감지 시각 유지 | 1회 / 1건 | 끝 오프셋 1, 커밋 없음 |
+| 수락 후 응답 유실과 첫 상태 쓰기 거부 | `PENDING`, 최초 감지 시각 없음 | 같은 알림의 마커로 `ACCEPTANCE_UNKNOWN` 기록 | 1회 / 1건 | 끝 오프셋 1, 커밋 없음 |
+
+두 회차에서 새 Worker가 추가 HTTP 요청을 보내지 않았다. 수락 시각과 영수증은 `NULL`이었다. 전용 컨슈머는 수락 여부가 확정되지 않은 레코드에서 중단됐다. 정상 수락과 이미 완료된 레코드의 재전달은 오프셋을 커밋했다. `V14`의 기존 수락 영수증과 대기 행은 `V15` 적용 후 각각 `ACCEPTED`와 `PENDING`으로 조회됐다. [Spring Kafka 3.3 오류 처리](https://docs.spring.io/spring-kafka/reference/3.3/kafka/annotation-error-handling.html#container-stopping-error-handlers)
+
+```sql
+SELECT campaign_id, batch_no, delivery_status, fcm_acceptance_unknown_at
+FROM prepared_campaign_batch
+WHERE delivery_status = 'ACCEPTANCE_UNKNOWN';
+```
+
+```bash
+./gradlew --no-daemon --console=plain test --tests '*PreparedFcmCampaignIntegrationTest'
 ```
 
 ## 독립 HTTP v1 발송 도구

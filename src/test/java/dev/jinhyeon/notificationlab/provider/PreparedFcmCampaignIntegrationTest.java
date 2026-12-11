@@ -19,11 +19,14 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
@@ -94,14 +97,29 @@ class PreparedFcmCampaignIntegrationTest {
              var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()))) {
             UUID mockCampaign;
             UUID queuedMockCampaign;
-            try (var mockApp = start("HTTP", fake.getAddress().getPort())) {
+            UUID legacyAccepted;
+            byte[] legacyReceipt = "synthetic-v14-receipt".getBytes(StandardCharsets.UTF_8);
+            try (var mockApp = start("HTTP", fake.getAddress().getPort(), "--spring.flyway.target=14")) {
                 mockCampaign = create(http, mockApp, 1, "same-key");
                 queuedMockCampaign = create(http, mockApp, 1, "queued-mock");
                 assertThat(post(http, mockApp, "/campaigns/" + queuedMockCampaign + "/start", null, null).statusCode())
                         .isEqualTo(202);
+                legacyAccepted = create(http, mockApp, 1, "legacy-accepted");
+                assertThat(post(http, mockApp, "/campaigns/" + legacyAccepted + "/start", null, null).statusCode())
+                        .isEqualTo(202);
+                assertThat(mockApp.getBean(JdbcTemplate.class).update("""
+                        UPDATE prepared_campaign_batch
+                        SET published_at=UTC_TIMESTAMP(6), accepted_at=UTC_TIMESTAMP(6), receipt=?, replayed=FALSE
+                        WHERE campaign_id=? AND batch_no=0
+                        """, legacyReceipt, legacyAccepted.toString())).isOne();
             }
             try (var app = start("FCM", fake.getAddress().getPort())) {
                 var db = app.getBean(JdbcTemplate.class);
+                var migrated = savedBatch(db, legacyAccepted);
+                assertThat(migrated.get("delivery_status")).isEqualTo("ACCEPTED");
+                assertThat(migrated.get("accepted_at")).isNotNull();
+                assertThat((byte[]) migrated.get("receipt")).isEqualTo(legacyReceipt);
+                assertThat(savedBatch(db, queuedMockCampaign).get("delivery_status")).isEqualTo("PENDING");
                 assertThat(post(http, app, "/campaigns", definition(2), "too-many").statusCode()).isEqualTo(400);
                 assertThat(post(http, app, "/campaigns", definition(1), "same-key").statusCode()).isEqualTo(409);
                 assertThat(post(http, app, "/campaigns/" + mockCampaign + "/start", null, null).statusCode()).isEqualTo(503);
@@ -115,10 +133,10 @@ class PreparedFcmCampaignIntegrationTest {
                 assertThat(attempts.get()).isEqualTo(1);
                 assertThat(payload.get().at("/message/data/smokeId").asText()).isEqualTo(id.toString());
                 assertThat(directory.resolve("sent")).hasContent(id.toString());
-                var stored = db.queryForMap("""
-                        SELECT provider_kind, accepted_at, receipt FROM prepared_campaign_batch WHERE campaign_id=?
-                        """, id.toString());
+                var stored = savedBatch(db, id);
                 assertThat(stored.get("provider_kind")).isEqualTo("FCM");
+                assertThat(stored.get("delivery_status")).isEqualTo("ACCEPTED");
+                assertThat(stored.get("fcm_acceptance_unknown_at")).isNull();
                 assertThat(stored.get("accepted_at")).isNotNull();
                 assertThat(JSON.readTree((byte[]) stored.get("receipt"))).isEqualTo(
                         JSON.valueToTree(Map.of("notificationId", id.toString(), "providerMessageId", MESSAGE)));
@@ -140,9 +158,10 @@ class PreparedFcmCampaignIntegrationTest {
                 await().atMost(TIMEOUT).until(() -> !listeners.getListenerContainer(GROUP).isRunning());
                 assertThat(committed(admin)).isEqualTo(2);
                 assertThat(attempts.get()).isEqualTo(1);
-                assertThat(db.queryForObject("""
-                        SELECT COUNT(*) FROM prepared_campaign_batch WHERE campaign_id=? AND receipt IS NULL
-                        """, Integer.class, blocked.toString())).isEqualTo(1);
+                var blockedBatch = savedBatch(db, blocked);
+                assertThat(blockedBatch.get("delivery_status")).isEqualTo("PENDING");
+                assertThat(blockedBatch.get("fcm_acceptance_unknown_at")).isNull();
+                assertThat(blockedBatch.get("receipt")).isNull();
             }
         } finally {
             fake.stop(0);
@@ -150,9 +169,84 @@ class PreparedFcmCampaignIntegrationTest {
     }
 
     @Test
-    void lostFcmResponseLeavesDeliveryPendingAfterWorkerProcessRestart() throws Exception {
+    void lostFcmResponseRemainsUnknownAfterWorkerProcessRestart() throws Exception {
         var httpCalls = new AtomicInteger();
         var accepted = new ConcurrentLinkedQueue<String>();
+        var fake = acceptWithoutResponse(httpCalls, accepted);
+        int fakePort = fake.getAddress().getPort();
+        try (var http = HttpClient.newHttpClient();
+             var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
+             var api = start("FCM", fakePort, "--app.async.worker-enabled=false")) {
+            var db = api.getBean(JdbcTemplate.class);
+            UUID id = publishSingleCampaign(http, api, db);
+            assertThat(httpCalls.get()).isZero();
+
+            runWorkerUntilStopped(fakePort, admin, "first-worker.log",
+                    "Prepared FCM lab delivery did not return an acceptance (FCM_OUTCOME_UNKNOWN)");
+            assertThat(httpCalls.get()).isEqualTo(1);
+            assertThat(accepted).containsExactly(id.toString());
+            assertThat(directory.resolve("sent")).hasContent(id.toString());
+            var first = savedBatch(db, id);
+            assertUnknownAcceptance(first);
+            assertUncommitted(admin);
+
+            runWorkerUntilStopped(fakePort, admin, "restarted-worker.log", "Prepared FCM lab acceptance is still unknown");
+            assertThat(httpCalls.get()).isEqualTo(1);
+            assertThat(accepted).containsExactly(id.toString());
+            assertThat(directory.resolve("sent")).hasContent(id.toString());
+            assertThat(savedBatch(db, id)).isEqualTo(first);
+            assertUncommitted(admin);
+        } finally {
+            fake.stop(0);
+        }
+    }
+
+    @Test
+    void restartRecordsUnknownFromTheMarkerWhenMySqlRejectedTheFirstWrite() throws Exception {
+        var httpCalls = new AtomicInteger();
+        var accepted = new ConcurrentLinkedQueue<String>();
+        var fake = acceptWithoutResponse(httpCalls, accepted);
+        int fakePort = fake.getAddress().getPort();
+        try (var http = HttpClient.newHttpClient();
+             var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
+             var api = start("FCM", fakePort, "--app.async.worker-enabled=false")) {
+            var db = api.getBean(JdbcTemplate.class);
+            UUID id = publishSingleCampaign(http, api, db);
+            mysqlRootStatement("""
+                    CREATE TRIGGER reject_unknown_acceptance BEFORE UPDATE ON prepared_campaign_batch FOR EACH ROW
+                    BEGIN
+                        IF NEW.fcm_acceptance_unknown_at IS NOT NULL THEN
+                            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Test rejected first unknown acceptance write';
+                        END IF;
+                    END
+                    """);
+            try {
+                runWorkerUntilStopped(fakePort, admin, "rejected-write-worker.log",
+                        "Test rejected first unknown acceptance write");
+                var pending = savedBatch(db, id);
+                assertThat(pending.get("delivery_status")).isEqualTo("PENDING");
+                assertThat(pending.get("fcm_acceptance_unknown_at")).isNull();
+                assertThat(pending.get("receipt")).isNull();
+                assertThat(directory.resolve("sent")).hasContent(id.toString());
+                assertThat(httpCalls.get()).isEqualTo(1);
+                assertThat(accepted).containsExactly(id.toString());
+                assertUncommitted(admin);
+            } finally {
+                mysqlRootStatement("DROP TRIGGER reject_unknown_acceptance");
+            }
+
+            runWorkerUntilStopped(fakePort, admin, "recovered-write-worker.log",
+                    "Prepared FCM lab delivery did not return an acceptance (FCM_LAB_SEND_LIMIT_REACHED)");
+            assertUnknownAcceptance(savedBatch(db, id));
+            assertThat(httpCalls.get()).isEqualTo(1);
+            assertThat(accepted).containsExactly(id.toString());
+            assertUncommitted(admin);
+        } finally {
+            fake.stop(0);
+        }
+    }
+
+    private static HttpServer acceptWithoutResponse(AtomicInteger httpCalls, Queue<String> accepted) throws IOException {
         var fake = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         fake.createContext("/send", exchange -> {
             try (exchange) {
@@ -163,49 +257,50 @@ class PreparedFcmCampaignIntegrationTest {
             }
         });
         fake.start();
-        int fakePort = fake.getAddress().getPort();
-        try (var http = HttpClient.newHttpClient();
-             var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
-             var api = start("FCM", fakePort, "--app.async.worker-enabled=false")) {
-            UUID id = create(http, api, 1, "fcm-lost-response");
-            assertThat(post(http, api, "/campaigns/" + id + "/start", null, null).statusCode()).isEqualTo(202);
-            var db = api.getBean(JdbcTemplate.class);
-            await().atMost(TIMEOUT).until(() -> db.queryForObject("""
-                    SELECT published_at IS NOT NULL FROM prepared_campaign_batch WHERE campaign_id=? AND batch_no=0
-                    """, Boolean.class, id.toString()));
-            assertThat(httpCalls.get()).isZero();
+        return fake;
+    }
 
-            runWorkerUntilStopped(fakePort, admin, "first-worker.log", "FCM_OUTCOME_UNKNOWN");
-            assertThat(httpCalls.get()).isEqualTo(1);
-            assertThat(accepted).containsExactly(id.toString());
-            assertThat(directory.resolve("sent")).hasContent(id.toString());
-            assertPendingDelivery(db, admin, id);
+    private static UUID publishSingleCampaign(HttpClient http, ServletWebServerApplicationContext api, JdbcTemplate db)
+            throws Exception {
+        UUID id = create(http, api, 1, "fcm-lost-response");
+        assertThat(post(http, api, "/campaigns/" + id + "/start", null, null).statusCode()).isEqualTo(202);
+        await().atMost(TIMEOUT).until(() -> db.queryForObject("""
+                SELECT published_at IS NOT NULL FROM prepared_campaign_batch WHERE campaign_id=? AND batch_no=0
+                """, Boolean.class, id.toString()));
+        return id;
+    }
 
-            runWorkerUntilStopped(fakePort, admin, "restarted-worker.log", "FCM_LAB_SEND_LIMIT_REACHED");
-            assertThat(httpCalls.get()).isEqualTo(1);
-            assertThat(accepted).containsExactly(id.toString());
-            assertThat(directory.resolve("sent")).hasContent(id.toString());
-            assertPendingDelivery(db, admin, id);
-        } finally {
-            fake.stop(0);
+    private void mysqlRootStatement(String sql) throws SQLException {
+        try (var connection = DriverManager.getConnection(mysql.getJdbcUrl(), "root", mysql.getPassword());
+             var statement = connection.createStatement()) {
+            statement.execute(sql);
         }
     }
 
-    private static void assertPendingDelivery(JdbcTemplate db, Admin admin, UUID id) throws Exception {
-        var stored = db.queryForMap("""
-                SELECT published_at, accepted_at, receipt FROM prepared_campaign_batch
+    private static Map<String, Object> savedBatch(JdbcTemplate db, UUID id) {
+        return db.queryForMap("""
+                SELECT provider_kind, published_at, accepted_at, receipt, fcm_acceptance_unknown_at, delivery_status
+                FROM prepared_campaign_batch
                 WHERE campaign_id=? AND batch_no=0
                 """, id.toString());
+    }
+
+    private static void assertUnknownAcceptance(Map<String, Object> stored) {
         assertThat(stored.get("published_at")).isNotNull();
+        assertThat(stored.get("delivery_status")).isEqualTo("ACCEPTANCE_UNKNOWN");
+        assertThat(stored.get("fcm_acceptance_unknown_at")).isNotNull();
         assertThat(stored.get("accepted_at")).isNull();
         assertThat(stored.get("receipt")).isNull();
+    }
+
+    private static void assertUncommitted(Admin admin) throws Exception {
         assertThat(admin.listOffsets(Map.of(PARTITION, OffsetSpec.latest())).partitionResult(PARTITION)
                 .get(5, TimeUnit.SECONDS).offset()).isEqualTo(1);
         assertThat(admin.listConsumerGroupOffsets(GROUP).partitionsToOffsetAndMetadata().get(5, TimeUnit.SECONDS))
                 .doesNotContainKey(PARTITION);
     }
 
-    private void runWorkerUntilStopped(int fakePort, Admin admin, String logName, String error) throws Exception {
+    private void runWorkerUntilStopped(int fakePort, Admin admin, String logName, String expectedFailure) throws Exception {
         String classpath = System.getProperty("notificationLab.testClasspath");
         assertThat(classpath).as("Run through the Gradle test task to supply the child JVM classpath").isNotBlank();
         var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
@@ -218,7 +313,7 @@ class PreparedFcmCampaignIntegrationTest {
         Process worker = builder.start();
         try {
             await().atMost(WORKER_TIMEOUT).untilAsserted(() -> {
-                assertThat(Files.readString(log)).contains("Prepared FCM lab delivery did not return an acceptance (" + error + ")");
+                assertThat(Files.readString(log)).contains(expectedFailure);
                 assertThat(worker.isAlive()).isTrue();
             });
             await().atMost(TIMEOUT).until(() -> admin.describeConsumerGroups(List.of(GROUP)).all()
