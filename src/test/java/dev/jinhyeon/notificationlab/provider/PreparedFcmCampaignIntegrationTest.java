@@ -337,9 +337,11 @@ class PreparedFcmCampaignIntegrationTest {
             Process restarted = startWorker(fakePort, logName);
             try {
                 awaitWorkerLog(restarted, logName, "Prepared FCM lab is waiting for a confirmed receipt");
+                var waitingMembers = memberIds(admin);
+                assertThat(waitingMembers).hasSize(1);
                 await().during(Duration.ofSeconds(5)).atMost(TIMEOUT).untilAsserted(() -> {
                     assertThat(restarted.isAlive()).isTrue();
-                    assertThat(memberIds(admin)).hasSize(1);
+                    assertThat(memberIds(admin)).isEqualTo(waitingMembers);
                     assertThat(savedBatch(db, id)).isEqualTo(unknown);
                     assertThat(marker).hasContent(id.toString());
                     assertThat(temporaryReceipt).exists();
@@ -348,6 +350,19 @@ class PreparedFcmCampaignIntegrationTest {
                     assertThat(accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
                     assertUncommitted(admin);
                 });
+
+                ProviderAcceptance evidence = accepted.element();
+                runReconciliation(PROJECT, id, evidence.notificationId(), evidence.messageName(), 0, "RECORDED");
+                assertReconciledReceipt(savedBatch(db, id), unknown, evidence);
+                await().alias("the waiting consumer commits after the simulated FCM receipt is recorded")
+                        .atMost(TIMEOUT).until(() -> committed(admin) == 1);
+                assertThat(endOffset(admin)).isEqualTo(1);
+                assertThat(memberIds(admin)).isEqualTo(waitingMembers);
+                assertThat(restarted.isAlive()).isTrue();
+                assertThat(temporaryReceipt).exists();
+                assertThat(receiptFile).doesNotExist();
+                assertThat(httpCalls.get()).isOne();
+                assertThat(accepted).containsExactly(evidence);
             } finally {
                 stopWorker(restarted);
             }
@@ -443,12 +458,7 @@ class PreparedFcmCampaignIntegrationTest {
 
                 runReconciliation(PROJECT, id, id, evidence.messageName(), 0, "RECORDED");
                 var reconciled = savedBatch(db, id);
-                assertThat(reconciled.get("delivery_status")).isEqualTo("ACCEPTED");
-                assertThat(reconciled.get("fcm_acceptance_unknown_at")).isEqualTo(unknown.get("fcm_acceptance_unknown_at"));
-                assertThat(reconciled.get("accepted_at")).isNotNull();
-                var receipt = JSON.readTree((byte[]) reconciled.get("receipt"));
-                assertThat(receipt.path("notificationId").asText()).isEqualTo(evidence.notificationId().toString());
-                assertThat(receipt.path("providerMessageId").asText()).isEqualTo(evidence.messageName());
+                var receipt = assertReconciledReceipt(reconciled, unknown, evidence);
 
                 await().alias("the original consumer commits both records after receipt registration")
                         .atMost(TIMEOUT).until(() -> committed(admin) == 2);
@@ -581,6 +591,17 @@ class PreparedFcmCampaignIntegrationTest {
         assertThat(stored.get("fcm_acceptance_unknown_at")).isNotNull();
         assertThat(stored.get("accepted_at")).isNull();
         assertThat(stored.get("receipt")).isNull();
+    }
+
+    private static JsonNode assertReconciledReceipt(Map<String, Object> stored, Map<String, Object> unknown,
+                                                   ProviderAcceptance evidence) throws IOException {
+        assertThat(stored.get("delivery_status")).isEqualTo("ACCEPTED");
+        assertThat(stored.get("fcm_acceptance_unknown_at")).isEqualTo(unknown.get("fcm_acceptance_unknown_at"));
+        assertThat(stored.get("accepted_at")).isNotNull();
+        var receipt = JSON.readTree((byte[]) stored.get("receipt"));
+        assertThat(receipt.path("notificationId").asText()).isEqualTo(evidence.notificationId().toString());
+        assertThat(receipt.path("providerMessageId").asText()).isEqualTo(evidence.messageName());
+        return receipt;
     }
 
     private static void assertUncommitted(Admin admin) throws Exception {

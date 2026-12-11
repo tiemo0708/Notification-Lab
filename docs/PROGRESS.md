@@ -3823,3 +3823,9 @@ Mock 직접 발송에서 실패 요청의 묶음 번호·작성자 스레드·�
 - 첫 재시작에서 `PENDING`이 `ACCEPTANCE_UNKNOWN`으로 바뀌었다. 두 번째 재시작 뒤 5초 동안 최초 감지 시각과 미확정 상태가 유지됐다. 최종 파일과 DB 영수증은 없었고, 모의 FCM 호출 1회·고유 수락 1건·재발송과 중복 수락 0건이었다. Kafka 파티션 0은 끝 오프셋 1과 미커밋을 유지했다. [실험 기록](FCM_DEVICE_SMOKE.md#fcm-정상-응답-후-영수증-파일-완성-전-worker-종료)
 - 초기 실행은 Kafka 그룹 상태를 기다리는 테스트 준비 단계에서 멈췄다. 디버거로 JDK 파일 클래스가 준비된 시점을 확인하도록 수정했다. 첫 재시작의 대기 로그는 Kafka 기본 세션 만료 45초 부근에 기록되어 이전 테스트 제한과 겹쳤다. 최종 검증에서는 Worker 관찰 상한을 65초로 설정했다. [Kafka 4.0 컨슈머 세션 시간](https://kafka.apache.org/40/configuration/consumer-configs/)
 - Java 21 격리 소스에서 `./gradlew --offline --no-daemon --console=plain test --tests '*PreparedFcmCampaignIntegrationTest' --tests '*FcmPushProviderTest'`를 새로 실행했다. 새 장애 시나리오를 포함한 통합 테스트 6개와 FCM 공급자 단위 테스트 5개가 통과했다. 실패·오류·스킵은 각각 0개였다.
+
+## 2026-12-11 - 준비형 FCM 영수증 완성 전 장애의 수락 기록 등록
+
+- `968890b`의 로컬 준비형 FCM Worker가 HTTP 200을 받고 임시 영수증을 최종 파일로 옮기기 직전에 강제 종료했다. 같은 조건에서 Worker를 두 번 재기동해 미확정 상태를 재확인했다. 두 번째로 재기동한 Worker가 대기하는 동안 모의 FCM이 자체 기록한 알림 ID·메시지 이름으로 등록 명령을 실행해 `RECORDED`를 받았다.
+- MySQL에서 `ACCEPTANCE_UNKNOWN`이 `ACCEPTED`로 바뀌었고, 저장된 영수증은 모의 FCM 기록과 일치했다. 최초 미확정 감지 시각이 유지됐다. 등록 전후 같은 Worker JVM과 Kafka 그룹 멤버가 유지됐고, Kafka 파티션 0은 끝 1·커밋 1·미처리 0건이었다. 모의 FCM 호출 1회·고유 수락 1건·재발송과 중복 수락 0건을 확인했다. [등록 및 자동 재개 실험](FCM_DEVICE_SMOKE.md#영수증-파일-완성-전-장애-후-수락-기록-등록)
+- Java 21 격리 소스에서 `./gradlew --offline --no-daemon --console=plain test --tests '*PreparedFcmCampaignIntegrationTest' --tests '*FcmPushProviderTest'`를 새로 실행했다. 등록 후 자동 재개를 포함한 통합 테스트 6개와 FCM 공급자 단위 테스트 5개가 통과했다. 실패·오류·스킵은 각각 0개였다.

@@ -211,6 +211,19 @@ FCM HTTP v1은 전송 성공 응답의 `name`에 공급자 메시지 이름을 �
   --tests '*PreparedFcmCampaignIntegrationTest.acceptedFcmResponseRemainsUnknownWhenWorkerDiesBeforeReceiptRename'
 ```
 
+### 영수증 파일 완성 전 장애 후 수락 기록 등록
+
+2026-12-11에 `968890b`의 Worker를 로컬 Java 21·MySQL 8.4.8·Kafka 4.0.2·Redis 7.4.11에서 같은 조건으로 다시 검증했다. 모의 FCM에 합성 알림 한 건을 보내 HTTP 200을 받았고, 임시 영수증을 최종 파일로 옮기기 직전에 Worker를 강제 종료했다. Worker를 다시 띄워 `ACCEPTANCE_UNKNOWN`을 확인하고, 한 번 더 재기동한 Worker에서 미확정 상태와 Kafka 미커밋을 5초간 확인했다.
+
+마지막으로 기동한 Worker가 계속 대기하는 동안 모의 FCM이 자체 기록한 알림 ID와 메시지 이름을 등록했다. Gradle의 `reconcilePreparedFcm` 태스크가 호출하는 등록 명령을 별도 JVM에서 실행해 `RECORDED`를 받았다. MySQL 영수증의 알림 ID와 메시지 이름이 모의 FCM 기록과 일치했고, 최초 미확정 감지 시각도 유지됐다. [영수증 등록 절차](#확인한-fcm-영수증으로-처리-재개)
+
+| 시점 | MySQL | Kafka 파티션 0 | 모의 FCM 누적 호출 / 수락 |
+| --- | --- | --- | --- |
+| 수락 기록 등록 전 | `ACCEPTANCE_UNKNOWN`, 영수증 없음 | 끝 1, 커밋 없음 | 1회 / 1건 |
+| 등록 및 자동 재개 후 | `ACCEPTED`, DB 영수증 저장, 최초 감지 시각 유지 | 끝 1, 커밋 1, 미처리 0건 | 1회 / 1건 |
+
+등록 전후에 같은 Worker JVM이 살아 있었고 Kafka 그룹 멤버 ID도 일치했다. 강제 종료 때 남은 임시 파일은 그대로 있었고 최종 파일은 없었다. 추가 발송과 중복 수락은 각각 0건이었다. 위 테스트에서 등록 전 보류와 등록 후 자동 재개를 연속으로 재현할 수 있다. [실험 재현 명령](#fcm-정상-응답-후-영수증-파일-완성-전-worker-종료)
+
 ## 독립 HTTP v1 발송 도구
 
 `FCM_PROJECT_ID`에는 등록 토큰과 같은 프로젝트의 ID를 사용한다. 먼저 `validate_only` 요청을 실행한다.
