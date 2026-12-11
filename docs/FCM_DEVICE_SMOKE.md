@@ -224,6 +224,41 @@ FCM HTTP v1은 전송 성공 응답의 `name`에 공급자 메시지 이름을 �
 
 등록 전후에 같은 Worker JVM이 살아 있었고 Kafka 그룹 멤버 ID도 일치했다. 강제 종료 때 남은 임시 파일은 그대로 있었고 최종 파일은 없었다. 추가 발송과 중복 수락은 각각 0건이었다. 위 테스트에서 등록 전 보류와 등록 후 자동 재개를 연속으로 재현할 수 있다. [실험 재현 명령](#fcm-정상-응답-후-영수증-파일-완성-전-worker-종료)
 
+### FCM 수락 미확정 지표
+
+`app.traffic.lane=CAMPAIGN`과 `app.campaign.prepared.enabled=true`를 설정한 프로세스에서 `/actuator/prometheus`로 지표를 확인할 수 있다. MySQL의 FCM 묶음 중 현재 `ACCEPTANCE_UNKNOWN`인 행을 조회하고, 조회 완료 후 5초 간격으로 두 값을 갱신한다. 두 지표는 현재 상태를 나타내는 게이지다. [Micrometer 1.15 게이지](https://docs.micrometer.io/micrometer/reference/1.15/concepts/gauges.html)
+
+| 지표 | 값 |
+| --- | --- |
+| `notification_prepared_fcm_acceptance_unknown` | 현재 수락 미확정 알림 건수 |
+| `notification_prepared_fcm_acceptance_unknown_oldest_wait_seconds` | 가장 오래 미확정인 알림의 최초 감지 시각부터 경과한 초 |
+
+미확정 행이 없으면 두 값은 `0`이다. 첫 조회 전과 DB 조회 실패 시 두 값은 `NaN`이다. 캠페인 앱이 로컬 8082 포트에서 실행 중이면 아래 명령으로 확인한다.
+
+```bash
+curl -fsS http://127.0.0.1:8082/actuator/prometheus | rg '^notification_prepared_fcm_acceptance_unknown(_oldest_wait_seconds)? '
+```
+
+같은 MySQL을 조회하는 캠페인 프로세스가 여러 개면 Prometheus에서 `max(notification_prepared_fcm_acceptance_unknown{job="notification-lab",lane="CAMPAIGN"})`으로 관측할 수 있다. 최장 대기 시간에도 같은 집계를 사용한다.
+
+#### 영수증 등록 전후 관측
+
+2026-12-12 로컬 Java 21·MySQL 8.4.8·Kafka 4.0.2·Redis 7.4.11에서 합성 알림 한 건으로 같은 장애를 재현했다. 모의 FCM의 정상 수락 응답 이후 임시 영수증을 최종 파일로 옮기기 전에 Worker를 강제 종료했다. 테스트에서 캠페인 API의 Prometheus 응답을 직접 읽었다.
+
+| 시점 | 미확정 건수 | 최장 대기 시간 |
+| --- | ---: | ---: |
+| 장애 재현 전 | 0 | 0초 |
+| Worker 첫 재시작 후 관측 | 1 | 2.348233초 |
+| 수락 기록 등록 직전 | 1 | 7.352734초 |
+| 수락 기록 등록 후 갱신 | 0 | 0초 |
+
+등록 전에는 MySQL에 `ACCEPTANCE_UNKNOWN`이 남았고 Kafka는 끝 오프셋 1, 미커밋이었다. 등록 뒤 최초 미확정 감지 시각을 보존하면서 `ACCEPTED`로 전환됐다. 같은 Worker JVM과 그룹 멤버에서 Kafka 끝·커밋 오프셋이 각각 1이었고 미처리는 0건이었다. 모의 FCM은 총 호출 1회·고유 수락 1건이었으며 재발송과 중복 수락은 각각 0건이었다.
+
+```bash
+./gradlew --no-daemon --console=plain test \
+  --tests '*PreparedFcmCampaignIntegrationTest.acceptedFcmResponseRemainsUnknownWhenWorkerDiesBeforeReceiptRename'
+```
+
 ## 독립 HTTP v1 발송 도구
 
 `FCM_PROJECT_ID`에는 등록 토큰과 같은 프로젝트의 ID를 사용한다. 먼저 `validate_only` 요청을 실행한다.

@@ -37,6 +37,7 @@ public class PreparedCampaignBatches {
     enum DeliveryStatus { PENDING, ACCEPTED, ACCEPTANCE_UNKNOWN }
     record Batch(PreparedPushBatch.Plan plan, byte[] payload, byte[] digest, DeliveryStatus status) { }
     record FcmReceipt(UUID notificationId, String providerMessageId) { }
+    record FcmAcceptanceBacklog(double count, double oldestWaitSeconds) { }
     enum Reconciliation { RECORDED, ALREADY_RECORDED, NO_UNCONFIRMED_BATCH, CONFLICTING_RECEIPT }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -114,6 +115,17 @@ public class PreparedCampaignBatches {
                 WHERE campaign_id=? AND batch_no=? AND provider_kind='FCM'
                     AND accepted_at IS NULL AND fcm_acceptance_unknown_at IS NULL
                 """, key.campaignId().toString(), key.batch());
+    }
+
+    FcmAcceptanceBacklog fcmAcceptanceBacklog() {
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) AS unresolved_count,
+                    COALESCE(TIMESTAMPDIFF(MICROSECOND, MIN(fcm_acceptance_unknown_at), UTC_TIMESTAMP(6)), 0)
+                        AS oldest_wait_micros
+                FROM prepared_campaign_batch
+                WHERE provider_kind = 'FCM' AND delivery_status = 'ACCEPTANCE_UNKNOWN'
+                """, (row, index) -> new FcmAcceptanceBacklog(row.getLong("unresolved_count"),
+                Math.max(0, row.getLong("oldest_wait_micros")) / 1_000_000.0));
     }
 
     boolean isFcmAccepted(Key key) {

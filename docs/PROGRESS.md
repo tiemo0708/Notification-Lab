@@ -3829,3 +3829,8 @@ Mock 직접 발송에서 실패 요청의 묶음 번호·작성자 스레드·�
 - `968890b`의 로컬 준비형 FCM Worker가 HTTP 200을 받고 임시 영수증을 최종 파일로 옮기기 직전에 강제 종료했다. 같은 조건에서 Worker를 두 번 재기동해 미확정 상태를 재확인했다. 두 번째로 재기동한 Worker가 대기하는 동안 모의 FCM이 자체 기록한 알림 ID·메시지 이름으로 등록 명령을 실행해 `RECORDED`를 받았다.
 - MySQL에서 `ACCEPTANCE_UNKNOWN`이 `ACCEPTED`로 바뀌었고, 저장된 영수증은 모의 FCM 기록과 일치했다. 최초 미확정 감지 시각이 유지됐다. 등록 전후 같은 Worker JVM과 Kafka 그룹 멤버가 유지됐고, Kafka 파티션 0은 끝 1·커밋 1·미처리 0건이었다. 모의 FCM 호출 1회·고유 수락 1건·재발송과 중복 수락 0건을 확인했다. [등록 및 자동 재개 실험](FCM_DEVICE_SMOKE.md#영수증-파일-완성-전-장애-후-수락-기록-등록)
 - Java 21 격리 소스에서 `./gradlew --offline --no-daemon --console=plain test --tests '*PreparedFcmCampaignIntegrationTest' --tests '*FcmPushProviderTest'`를 새로 실행했다. 등록 후 자동 재개를 포함한 통합 테스트 6개와 FCM 공급자 단위 테스트 5개가 통과했다. 실패·오류·스킵은 각각 0개였다.
+
+## 2026-12-12 - 준비형 FCM 수락 미확정 지표
+
+- 캠페인 앱에서 현재 FCM 수락 미확정 건수와 가장 오래된 미확정 건의 대기 시간을 Prometheus 게이지로 공개했다. 로컬에서 영수증 파일 완성 전 Worker 종료를 재현한 뒤 최초 관측은 1건·2.348233초, 등록 직전은 1건·7.352734초, 등록 뒤는 0건·0초였다. 같은 Worker에서 Kafka 미처리 0건과 재발송·중복 수락 0건을 확인했다. [지표 및 실험 기록](FCM_DEVICE_SMOKE.md#fcm-수락-미확정-지표)
+- `09ceb23`에서 이 변경만 적용한 별도 체크아웃에서 `./gradlew --no-daemon --console=plain test --tests '*PreparedFcmCampaignIntegrationTest' --tests '*FcmPushProviderTest' --tests '*MonitoringIntegrationTest'`를 실행했다. 4분 6초에 12개가 새로 통과했고 실패·오류·스킵은 각각 0개였다.

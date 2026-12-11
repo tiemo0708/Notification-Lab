@@ -35,6 +35,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
@@ -269,6 +270,8 @@ class PreparedFcmCampaignIntegrationTest {
              var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
              var api = start("FCM", fakePort, "--app.async.worker-enabled=false")) {
             var db = api.getBean(JdbcTemplate.class);
+            await().alias("no uncertain FCM acceptances before the crash").atMost(TIMEOUT)
+                    .until(() -> acceptanceMetrics(http, api), AcceptanceMetrics::isEmpty);
             Path marker = directory.resolve("sent");
             Path receiptFile = directory.resolve("sent.receipt.json");
             var listener = Bootstrap.virtualMachineManager().listeningConnectors().stream()
@@ -332,6 +335,8 @@ class PreparedFcmCampaignIntegrationTest {
             var unknown = savedBatch(db, id);
             assertUnknownAcceptance(unknown);
             assertThat(httpCalls.get()).isOne();
+            var firstSample = await().alias("one uncertain FCM acceptance after restart").atMost(TIMEOUT)
+                    .until(() -> acceptanceMetrics(http, api), sample -> sample.count() == 1 && sample.oldestWaitSeconds() > 0);
 
             String logName = "restart-with-unfinished-fcm-receipt.log";
             Process restarted = startWorker(fakePort, logName);
@@ -351,9 +356,14 @@ class PreparedFcmCampaignIntegrationTest {
                     assertUncommitted(admin);
                 });
 
+                var before = await().alias("the unresolved FCM wait grows before registration").atMost(TIMEOUT)
+                        .until(() -> acceptanceMetrics(http, api),
+                                sample -> sample.count() == 1 && sample.oldestWaitSeconds() > firstSample.oldestWaitSeconds());
                 ProviderAcceptance evidence = accepted.element();
                 runReconciliation(PROJECT, id, evidence.notificationId(), evidence.messageName(), 0, "RECORDED");
                 assertReconciledReceipt(savedBatch(db, id), unknown, evidence);
+                var after = await().alias("the FCM acceptance backlog clears after registration").atMost(TIMEOUT)
+                        .until(() -> acceptanceMetrics(http, api), AcceptanceMetrics::isEmpty);
                 await().alias("the waiting consumer commits after the simulated FCM receipt is recorded")
                         .atMost(TIMEOUT).until(() -> committed(admin) == 1);
                 assertThat(endOffset(admin)).isEqualTo(1);
@@ -363,6 +373,10 @@ class PreparedFcmCampaignIntegrationTest {
                 assertThat(receiptFile).doesNotExist();
                 assertThat(httpCalls.get()).isOne();
                 assertThat(accepted).containsExactly(evidence);
+                System.out.printf(Locale.ROOT, "PREPARED_FCM_ACCEPTANCE_METRICS first_wait_seconds=%.6f"
+                                + " before_count=%.0f before_wait_seconds=%.6f after_count=%.0f after_wait_seconds=%.6f%n",
+                        firstSample.oldestWaitSeconds(), before.count(), before.oldestWaitSeconds(),
+                        after.count(), after.oldestWaitSeconds());
             } finally {
                 stopWorker(restarted);
             }
@@ -529,6 +543,30 @@ class PreparedFcmCampaignIntegrationTest {
     }
 
     private record ProviderAcceptance(UUID notificationId, String messageName) { }
+
+    private record AcceptanceMetrics(double count, double oldestWaitSeconds) {
+        boolean isEmpty() {
+            return count == 0 && oldestWaitSeconds == 0;
+        }
+    }
+
+    private static AcceptanceMetrics acceptanceMetrics(HttpClient http, ServletWebServerApplicationContext app)
+            throws Exception {
+        URI uri = URI.create("http://127.0.0.1:" + app.getWebServer().getPort() + "/actuator/prometheus");
+        var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(5)).GET().build();
+        var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        String count = "notification_prepared_fcm_acceptance_unknown";
+        return new AcceptanceMetrics(prometheusSample(response.body(), count),
+                prometheusSample(response.body(), count + "_oldest_wait_seconds"));
+    }
+
+    private static double prometheusSample(String body, String metric) {
+        String prefix = metric + " ";
+        return body.lines().filter(line -> line.startsWith(prefix))
+                .mapToDouble(line -> Double.parseDouble(line.substring(prefix.length())))
+                .findFirst().orElseThrow(() -> new AssertionError("Missing Prometheus sample " + metric));
+    }
 
     private static HttpServer startFakeFcm(AtomicInteger httpCalls, Queue<ProviderAcceptance> accepted,
                                            boolean sendReceipt) throws IOException {
