@@ -3802,3 +3802,10 @@ Mock 직접 발송에서 실패 요청의 묶음 번호·작성자 스레드·�
 - 모의 FCM이 한 건을 수락한 뒤 HTTP 응답을 끊었다. 공급자의 별도 수락 기록을 명령에 넣어 `ACCEPTANCE_UNKNOWN`에서 `ACCEPTED`로 바꾼 직후에도 Kafka 끝 오프셋은 1이며 커밋은 없었다. MySQL·Kafka·마커를 유지하고 Worker JVM을 다시 시작한 뒤 커밋 오프셋 1, 미처리 0건을 확인했다. 모의 FCM 총 호출은 1회, 고유 수락 1건, 추가 호출과 중복 수락은 각각 0건이었다. [상태별 실험 기록 및 명령](FCM_DEVICE_SMOKE.md#확인한-fcm-영수증으로-처리-재개)
 - Java 21 격리 소스에서 준비형 FCM 통합 4개, FCM 공급자 단위 5개, 캠페인 API 13개가 새로 통과했다. 실패·오류·스킵 없이 실행 JAR를 빌드했다. 실험 범위는 로컬 모의 FCM과 Docker의 MySQL 8.4.8·Kafka 4.0.2였다.
 - 같은 격리 소스에서 `./gradlew --offline --no-daemon --console=plain build help --task reconcilePreparedFcm`를 실행했다. 기본 테스트 456개가 새로 통과했고 실패·오류·스킵은 각각 0개였다. Gradle에서 복구 명령이 `JavaExec` 태스크로 등록된 것도 확인했다. 전체 실행은 26분 54초였다.
+
+## 2026-12-11 - 준비형 FCM의 수락 확인 후 자동 재개
+
+- 준비형 FCM 전용 리스너를 `ACCEPTANCE_UNKNOWN`에서 일시 정지하고 해당 묶음의 MySQL 상태를 2초 간격으로 확인한다. 영수증이 저장된 `ACCEPTED`를 읽으면 같은 컨슈머를 재개한다. MySQL 조회 오류는 대기를 유지하고, 첫 미확정 상태 쓰기가 실패하면 리스너가 중단된다.
+- `24758b0`에서 모의 FCM 수락 응답을 끊고 같은 알림을 Kafka에 한 번 더 발행했다. `reconcilePreparedFcm`으로 `ACCEPTED`를 확인한 뒤에도 자동 커밋 테스트는 20초 안에 오프셋 2에 도달하지 못해 실패했다. 변경 후 영수증 등록 전까지 커밋은 없었고, 등록 뒤 같은 Worker JVM·Kafka 그룹 멤버에서 끝·커밋 오프셋은 각각 2였다. 고유 수락 1건, 총 모의 FCM 호출 1회, 추가 호출과 중복 수락은 각각 0건이었다. [자동 재개 실험](FCM_DEVICE_SMOKE.md#worker-재시작-없이-확인한-영수증-반영)
+- Java 21 격리 소스에서 준비형 FCM 통합 4개, FCM 공급자 단위 5개, 캠페인 API 13개, 준비형 HTTP Mock 엔드포인트 1개가 새로 통과했다. 실패·오류·스킵은 각각 0개였으며 실행 JAR도 생성했다.
+- 같은 격리 소스에서 `./gradlew --offline --no-daemon --console=plain preparedCampaignApiTrial -PpreparedCampaignTargets=100000`을 새로 실행했다. HTTP Mock 정상 회차는 Kafka 8파티션과 실시간 전용 MySQL에서 마지막 수락 4.252초, 실시간 API p95 41.65ms로 120초·50ms 기준을 충족했다. Worker 강제 종료 회차는 미완료 묶음 84개를 복구했다. 정상·복구 회차 모두 고유 수락 10만 건, 유실·중복 수락 각각 0건이었다.

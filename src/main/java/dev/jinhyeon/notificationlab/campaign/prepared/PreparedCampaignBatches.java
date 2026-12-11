@@ -116,6 +116,13 @@ public class PreparedCampaignBatches {
                 """, key.campaignId().toString(), key.batch());
     }
 
+    boolean isFcmAccepted(Key key) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM prepared_campaign_batch
+                    WHERE campaign_id=? AND batch_no=? AND provider_kind='FCM' AND accepted_at IS NOT NULL)
+                """, Boolean.class, key.campaignId().toString(), key.batch()));
+    }
+
     Reconciliation reconcileFcmAcceptance(UUID campaignId, byte[] receipt) {
         // The command holds this row lock until the receipt transaction commits.
         var matching = jdbc.query("""

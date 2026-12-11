@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.jinhyeon.notificationlab.campaign.prepared.PreparedCampaignBatches.DeliveryStatus;
 import dev.jinhyeon.notificationlab.campaign.prepared.PreparedCampaignBatches.FcmReceipt;
+import dev.jinhyeon.notificationlab.campaign.prepared.PreparedFcmAcceptancePause.AwaitingReceipt;
 import dev.jinhyeon.notificationlab.config.ProviderProperties;
 import dev.jinhyeon.notificationlab.provider.FcmPushProvider;
 import dev.jinhyeon.notificationlab.provider.HttpPushProvider;
@@ -20,6 +21,7 @@ import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.common.KafkaException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.kafka.ConcurrentKafkaListenerContainerFactoryConfigurer;
 import org.springframework.context.annotation.Bean;
@@ -95,13 +97,21 @@ class PreparedCampaignDelivery {
     }
 
     @Bean
+    @ConditionalOnProperty(name = "app.async.worker-enabled", havingValue = "true", matchIfMissing = true)
+    @ConditionalOnProperty(name = "app.provider.mode", havingValue = "FCM")
+    PreparedFcmAcceptancePause preparedFcmAcceptancePause(PreparedCampaignBatches batches) {
+        return new PreparedFcmAcceptancePause(batches);
+    }
+
+    @Bean
     ConcurrentKafkaListenerContainerFactory<Object, Object> preparedCampaignListenerFactory(
-            ConcurrentKafkaListenerContainerFactoryConfigurer configurer, ConsumerFactory<Object, Object> consumers) {
+            ConcurrentKafkaListenerContainerFactoryConfigurer configurer, ConsumerFactory<Object, Object> consumers,
+            ObjectProvider<PreparedFcmAcceptancePause> receiptPause) {
         var factory = new ConcurrentKafkaListenerContainerFactory<Object, Object>();
         configurer.configure(factory, consumers);
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.RECORD);
-        // A failed record stays uncommitted. Resuming the worker starts from the last successful record.
-        factory.setCommonErrorHandler(new CommonContainerStoppingErrorHandler());
+        var pause = receiptPause.getIfAvailable();
+        factory.setCommonErrorHandler(pause == null ? new CommonContainerStoppingErrorHandler() : pause.errorHandler());
         return factory;
     }
 
@@ -188,7 +198,7 @@ class PreparedCampaignDelivery {
             var batch = batches.read(key, ProviderProperties.Mode.FCM);
             if (batch.status() == DeliveryStatus.ACCEPTED) return;
             if (batch.status() == DeliveryStatus.ACCEPTANCE_UNKNOWN) {
-                throw new IllegalStateException("Prepared FCM lab acceptance is still unknown");
+                throw new AwaitingReceipt(key);
             }
             if (batch.plan().targets() != 1 || key.batch() != 0) {
                 throw new IllegalStateException("Prepared FCM lab user count must be one");
@@ -203,6 +213,7 @@ class PreparedCampaignDelivery {
             if (result.outcome() != PushResult.Outcome.ACCEPTED || result.providerMessageId() == null) {
                 if (provider.isAcceptanceUnknown(notificationId, result)) {
                     batches.recordFcmAcceptanceUnknown(key);
+                    throw new AwaitingReceipt(key);
                 }
                 throw new IllegalStateException("Prepared FCM lab delivery did not return an acceptance (" + result.errorCode() + ")");
             }

@@ -34,6 +34,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.MemberDescription;
 import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -146,10 +147,7 @@ class PreparedFcmCampaignIntegrationTest {
                         """, Integer.class, queuedMockCampaign.toString())).isEqualTo(1);
 
                 assertThat(post(http, app, "/campaigns/" + id + "/start", null, null).statusCode()).isEqualTo(200);
-                try (var producer = new KafkaProducer<>(Map.of("bootstrap.servers", kafka.getBootstrapServers()),
-                        new StringSerializer(), new StringSerializer())) {
-                    producer.send(new ProducerRecord<>(TOPIC, 0, id.toString(), "0")).get(5, TimeUnit.SECONDS);
-                }
+                publishReplay(id);
                 await().atMost(TIMEOUT).until(() -> committed(admin) == 2);
                 assertThat(attempts.get()).isEqualTo(1);
 
@@ -182,8 +180,7 @@ class PreparedFcmCampaignIntegrationTest {
             UUID id = publishSingleCampaign(http, api, db);
             assertThat(httpCalls.get()).isZero();
 
-            runWorkerUntilStopped(fakePort, admin, "first-worker.log",
-                    "Prepared FCM lab delivery did not return an acceptance (FCM_OUTCOME_UNKNOWN)");
+            runWorkerUntilPaused(fakePort, admin, "first-worker.log");
             assertThat(httpCalls.get()).isEqualTo(1);
             assertThat(accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
             assertThat(directory.resolve("sent")).hasContent(id.toString());
@@ -191,7 +188,7 @@ class PreparedFcmCampaignIntegrationTest {
             assertUnknownAcceptance(first);
             assertUncommitted(admin);
 
-            runWorkerUntilStopped(fakePort, admin, "restarted-worker.log", "Prepared FCM lab acceptance is still unknown");
+            runWorkerUntilPaused(fakePort, admin, "restarted-worker.log");
             assertThat(httpCalls.get()).isEqualTo(1);
             assertThat(accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
             assertThat(directory.resolve("sent")).hasContent(id.toString());
@@ -203,7 +200,7 @@ class PreparedFcmCampaignIntegrationTest {
     }
 
     @Test
-    void confirmedReceiptResumesTheUncommittedRecordWithoutAnotherSend() throws Exception {
+    void confirmedReceiptResumesTheSameConsumerWithoutAnotherSend() throws Exception {
         var httpCalls = new AtomicInteger();
         var accepted = new ConcurrentLinkedQueue<ProviderAcceptance>();
         var fake = acceptWithoutResponse(httpCalls, accepted);
@@ -213,50 +210,54 @@ class PreparedFcmCampaignIntegrationTest {
              var api = start("FCM", fakePort, "--app.async.worker-enabled=false")) {
             var db = api.getBean(JdbcTemplate.class);
             UUID pending = create(http, api, 1, "fcm-unstarted");
-            UUID id = publishSingleCampaign(http, api, db);
-            runWorkerUntilStopped(fakePort, admin, "unconfirmed-worker.log",
-                    "Prepared FCM lab delivery did not return an acceptance (FCM_OUTCOME_UNKNOWN)");
-            var unknown = savedBatch(db, id);
-            assertUnknownAcceptance(unknown);
-            assertUncommitted(admin);
-            assertThat(accepted).hasSize(1);
-            ProviderAcceptance evidence = accepted.element();
-            assertThat(evidence.notificationId()).isEqualTo(id);
-
-            runReconciliation(PROJECT, id, pending, evidence.messageName(), 1, "INVALID_INPUT");
-            runReconciliation("other-fcm-project", id, id, evidence.messageName(), 1, "INVALID_INPUT");
-            runReconciliation(PROJECT, pending, pending, evidence.messageName(), 1, "NO_UNCONFIRMED_BATCH");
-            assertThat(savedBatch(db, pending).get("delivery_status")).isEqualTo("PENDING");
-            assertThat(savedBatch(db, id)).isEqualTo(unknown);
-            assertUncommitted(admin);
-
-            runReconciliation(PROJECT, id, id, evidence.messageName(), 0, "RECORDED");
-            var reconciled = savedBatch(db, id);
-            assertThat(reconciled.get("delivery_status")).isEqualTo("ACCEPTED");
-            assertThat(reconciled.get("fcm_acceptance_unknown_at")).isEqualTo(unknown.get("fcm_acceptance_unknown_at"));
-            assertThat(reconciled.get("accepted_at")).isNotNull();
-            var receipt = JSON.readTree((byte[]) reconciled.get("receipt"));
-            assertThat(receipt.path("notificationId").asText()).isEqualTo(evidence.notificationId().toString());
-            assertThat(receipt.path("providerMessageId").asText()).isEqualTo(evidence.messageName());
-            assertUncommitted(admin);
-
-            runReconciliation(PROJECT, id, id, evidence.messageName(), 0, "ALREADY_RECORDED");
-            runReconciliation(PROJECT, id, id, evidence.messageName() + "-different", 1, "CONFLICTING_RECEIPT");
-            Process worker = startWorker(fakePort, "reconciled-worker.log");
+            Process worker = startWorker(fakePort, "automatic-reconciliation-worker.log");
             try {
-                await().atMost(WORKER_TIMEOUT).until(() -> committed(admin) == 1);
-                assertThat(endOffset(admin)).isEqualTo(1);
+                List<String> originalMembers = await().ignoreExceptions().atMost(WORKER_TIMEOUT)
+                        .until(() -> memberIds(admin), members -> members.size() == 1);
+                UUID id = publishSingleCampaign(http, api, db);
+                publishReplay(id);
+                await().atMost(TIMEOUT).untilAsserted(() -> assertUnknownAcceptance(savedBatch(db, id)));
+                var unknown = savedBatch(db, id);
+                assertThat(accepted).hasSize(1);
+                ProviderAcceptance evidence = accepted.element();
+                assertThat(evidence.notificationId()).isEqualTo(id);
+
+                runReconciliation(PROJECT, id, pending, evidence.messageName(), 1, "INVALID_INPUT");
+                runReconciliation("other-fcm-project", id, id, evidence.messageName(), 1, "INVALID_INPUT");
+                runReconciliation(PROJECT, pending, pending, evidence.messageName(), 1, "NO_UNCONFIRMED_BATCH");
+                assertThat(savedBatch(db, pending).get("delivery_status")).isEqualTo("PENDING");
+                assertThat(savedBatch(db, id)).isEqualTo(unknown);
+                await().during(Duration.ofSeconds(3)).atMost(TIMEOUT).untilAsserted(() -> assertUncommitted(admin, 2));
+                var membersWhileUnknown = memberIds(admin);
+
+                runReconciliation(PROJECT, id, id, evidence.messageName(), 0, "RECORDED");
+                var reconciled = savedBatch(db, id);
+                assertThat(reconciled.get("delivery_status")).isEqualTo("ACCEPTED");
+                assertThat(reconciled.get("fcm_acceptance_unknown_at")).isEqualTo(unknown.get("fcm_acceptance_unknown_at"));
+                assertThat(reconciled.get("accepted_at")).isNotNull();
+                var receipt = JSON.readTree((byte[]) reconciled.get("receipt"));
+                assertThat(receipt.path("notificationId").asText()).isEqualTo(evidence.notificationId().toString());
+                assertThat(receipt.path("providerMessageId").asText()).isEqualTo(evidence.messageName());
+
+                await().alias("the original consumer commits both records after receipt registration")
+                        .atMost(TIMEOUT).until(() -> committed(admin) == 2);
+                assertThat(endOffset(admin)).isEqualTo(2);
+                assertThat(membersWhileUnknown).isEqualTo(originalMembers);
+                assertThat(memberIds(admin)).isEqualTo(originalMembers);
                 assertThat(worker.isAlive()).isTrue();
+
+                runReconciliation(PROJECT, id, id, evidence.messageName(), 0, "ALREADY_RECORDED");
+                runReconciliation(PROJECT, id, id, evidence.messageName() + "-different", 1, "CONFLICTING_RECEIPT");
+                var completed = savedBatch(db, id);
+                assertThat(completed.get("accepted_at")).isEqualTo(reconciled.get("accepted_at"));
+                assertThat(completed.get("fcm_acceptance_unknown_at")).isEqualTo(unknown.get("fcm_acceptance_unknown_at"));
+                assertThat(JSON.readTree((byte[]) completed.get("receipt"))).isEqualTo(receipt);
+                assertThat(committed(admin)).isEqualTo(2);
+                assertThat(httpCalls.get()).isEqualTo(1);
+                assertThat(accepted).containsExactly(evidence);
             } finally {
                 stopWorker(worker);
             }
-            var completed = savedBatch(db, id);
-            assertThat(completed.get("accepted_at")).isEqualTo(reconciled.get("accepted_at"));
-            assertThat(completed.get("fcm_acceptance_unknown_at")).isEqualTo(unknown.get("fcm_acceptance_unknown_at"));
-            assertThat(JSON.readTree((byte[]) completed.get("receipt"))).isEqualTo(receipt);
-            assertThat(committed(admin)).isEqualTo(1);
-            assertThat(httpCalls.get()).isEqualTo(1);
-            assertThat(accepted).containsExactly(evidence);
         } finally {
             fake.stop(0);
         }
@@ -296,8 +297,7 @@ class PreparedFcmCampaignIntegrationTest {
                 mysqlRootStatement("DROP TRIGGER reject_unknown_acceptance");
             }
 
-            runWorkerUntilStopped(fakePort, admin, "recovered-write-worker.log",
-                    "Prepared FCM lab delivery did not return an acceptance (FCM_LAB_SEND_LIMIT_REACHED)");
+            runWorkerUntilPaused(fakePort, admin, "recovered-write-worker.log");
             assertUnknownAcceptance(savedBatch(db, id));
             assertThat(httpCalls.get()).isEqualTo(1);
             assertThat(accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
@@ -357,9 +357,25 @@ class PreparedFcmCampaignIntegrationTest {
     }
 
     private static void assertUncommitted(Admin admin) throws Exception {
-        assertThat(endOffset(admin)).isEqualTo(1);
+        assertUncommitted(admin, 1);
+    }
+
+    private static void assertUncommitted(Admin admin, long end) throws Exception {
+        assertThat(endOffset(admin)).isEqualTo(end);
         assertThat(admin.listConsumerGroupOffsets(GROUP).partitionsToOffsetAndMetadata().get(5, TimeUnit.SECONDS))
                 .doesNotContainKey(PARTITION);
+    }
+
+    private static List<String> memberIds(Admin admin) throws Exception {
+        return admin.describeConsumerGroups(List.of(GROUP)).all().get(5, TimeUnit.SECONDS)
+                .get(GROUP).members().stream().map(MemberDescription::consumerId).toList();
+    }
+
+    private void publishReplay(UUID id) throws Exception {
+        try (var producer = new KafkaProducer<>(Map.of("bootstrap.servers", kafka.getBootstrapServers()),
+                new StringSerializer(), new StringSerializer())) {
+            producer.send(new ProducerRecord<>(TOPIC, 0, id.toString(), "0")).get(5, TimeUnit.SECONDS);
+        }
     }
 
     private static long endOffset(Admin admin) throws Exception {
@@ -390,15 +406,29 @@ class PreparedFcmCampaignIntegrationTest {
     private void runWorkerUntilStopped(int fakePort, Admin admin, String logName, String expectedFailure) throws Exception {
         Process worker = startWorker(fakePort, logName);
         try {
-            await().atMost(WORKER_TIMEOUT).untilAsserted(() -> {
-                assertThat(Files.readString(directory.resolve(logName))).contains(expectedFailure);
-                assertThat(worker.isAlive()).isTrue();
-            });
-            await().atMost(TIMEOUT).until(() -> admin.describeConsumerGroups(List.of(GROUP)).all()
-                    .get(5, TimeUnit.SECONDS).get(GROUP).members().isEmpty());
+            awaitWorkerLog(worker, logName, expectedFailure);
+            await().atMost(TIMEOUT).until(() -> memberIds(admin).isEmpty());
         } finally {
             stopWorker(worker);
         }
+    }
+
+    private void runWorkerUntilPaused(int fakePort, Admin admin, String logName) throws Exception {
+        Process worker = startWorker(fakePort, logName);
+        try {
+            awaitWorkerLog(worker, logName, "Prepared FCM lab is waiting for a confirmed receipt");
+            assertThat(memberIds(admin)).hasSize(1);
+            assertUncommitted(admin);
+        } finally {
+            stopWorker(worker);
+        }
+    }
+
+    private void awaitWorkerLog(Process worker, String logName, String message) {
+        await().atMost(WORKER_TIMEOUT).untilAsserted(() -> {
+            assertThat(Files.readString(directory.resolve(logName))).contains(message);
+            assertThat(worker.isAlive()).isTrue();
+        });
     }
 
     private static ArrayList<String> javaCommand(Class<?> entryPoint) {

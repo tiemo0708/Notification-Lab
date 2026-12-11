@@ -141,7 +141,7 @@ FCM HTTP v1은 전송 성공 응답의 `name`에 공급자 메시지 이름을 �
      --args="$FCM_RECEIPT_PROJECT $CAMPAIGN_ID $NOTIFICATION_ID $FCM_PROVIDER_MESSAGE_NAME"
    ```
 
-3. `RECORDED` 또는 `ALREADY_RECORDED`를 확인하고 같은 MySQL·Kafka 및 발송 마커를 사용하는 Worker를 다시 시작한다. Worker가 영수증이 저장된 레코드를 읽으면 공급자를 다시 호출하지 않고 오프셋을 커밋한다.
+3. `RECORDED` 또는 `ALREADY_RECORDED`를 확인한다. 수락 미확정 상태로 대기 중인 Worker는 MySQL에서 저장을 확인하면 같은 Kafka 컨슈머에서 처리를 이어간다. Worker가 꺼져 있으면 같은 MySQL·Kafka와 발송 마커를 사용해 기동한다. 저장된 영수증을 읽은 Worker는 공급자 호출 없이 오프셋을 커밋한다.
 
 명령은 MySQL에만 연결한다. `ACCEPTANCE_UNKNOWN`을 거친 준비형 FCM 단건의 행을 잠그고 영수증과 `accepted_at`을 한 트랜잭션에서 저장한다. `accepted_at`은 수락 근거를 로컬에 등록한 UTC 시각이며 최초 감지 시각은 `fcm_acceptance_unknown_at`에 보존한다. 캠페인에 일치하는 알림 ID와 영수증의 프로젝트 표기를 검증하며, 외부 수락 기록의 출처와 실제 발송 프로젝트는 명령 실행 전에 운영자가 대조한다. 동일한 영수증을 다시 등록하면 `ALREADY_RECORDED`, 기존 영수증과 다르면 `CONFLICTING_RECEIPT`, 미확정 이력이 있는 준비형 FCM 단건을 찾지 못하면 `NO_UNCONFIRMED_BATCH`가 반환된다. [MySQL 8.4 행 잠금](https://dev.mysql.com/doc/refman/8.4/en/innodb-locking-reads.html)
 
@@ -155,9 +155,24 @@ FCM HTTP v1은 전송 성공 응답의 `name`에 공급자 메시지 이름을 �
 
 다른 알림 ID, 프로젝트 표기 불일치, `PENDING` 행의 입력은 거부됐다. 같은 영수증을 재입력해도 등록 시각이 유지됐고, 내용이 다른 영수증은 기존 값을 덮어쓰지 못했다. 이 실험은 로컬 모의 공급자의 수락과 Kafka 복구를 검증한다.
 
+이 실험은 `24758b0`의 `PreparedFcmCampaignIntegrationTest.confirmedReceiptResumesTheUncommittedRecordWithoutAnotherSend`에서 재현할 수 있다.
+
+### Worker 재시작 없이 확인한 영수증 반영
+
+준비형 FCM이 `ACCEPTANCE_UNKNOWN`을 읽거나 새로 기록하면 전용 Kafka 컨슈머를 일시 정지한다. Spring Kafka는 실패 레코드를 보관하고 대기 중에도 `poll()`을 계속한다. Worker는 현재 대기 중인 묶음 하나를 MySQL에서 2초 간격으로 조회한다. 영수증이 커밋된 `ACCEPTED` 상태를 읽으면 같은 컨슈머를 재개한다. MySQL 조회에 실패하거나 수락 증거를 확보하지 못하면 대기 상태가 유지된다. 첫 미확정 상태 저장에 실패하면 리스너가 중단되며, DB 복구 후 기존 마커를 보존해 다시 시작한다. [Spring Kafka 3.3.16 컨슈머 일시 정지](https://docs.spring.io/spring-kafka/reference/3.3/kafka/pause-resume.html), [실패 레코드 보관 방식](https://docs.spring.io/spring-kafka/reference/3.3/kafka/annotation-error-handling.html#default-error-handler)
+
+2026-12-11 로컬에서 모의 FCM이 합성 알림 한 건을 수락한 직후 응답을 끊고 같은 알림의 Kafka 레코드를 한 번 더 발행했다. 기존 코드에서는 확인한 영수증을 등록해 MySQL의 `ACCEPTED`를 확인한 뒤에도 20초 안에 Kafka 커밋 오프셋 2에 도달하지 못했다.
+
+| 시점 | MySQL | Kafka 파티션 0 | 모의 FCM 호출 / 고유 수락 |
+| --- | --- | --- | --- |
+| 응답 유실 뒤, 영수증 등록 전 | `ACCEPTANCE_UNKNOWN`, 영수증 없음 | 끝 2, 커밋 없음 | 1회 / 1건 |
+| 영수증 등록과 자동 재개 뒤 | `ACCEPTED`, 최초 감지 시각 보존 | 끝 2, 커밋 2, 미처리 0건 | 1회 / 1건 |
+
+영수증 등록 전후에 Worker JVM과 Kafka 그룹 멤버 ID가 같았다. 뒤에 들어간 중복 레코드도 앞선 미확정 건의 영수증이 저장될 때까지 미커밋 상태를 유지했다. 다른 알림 ID·프로젝트·아직 발송을 시작하지 않은 행을 지정한 등록은 거부됐고, 동일한 영수증을 다시 등록해도 기존 수락 기록이 유지됐다.
+
 ```bash
 ./gradlew --no-daemon --console=plain test \
-  --tests '*PreparedFcmCampaignIntegrationTest.confirmedReceiptResumesTheUncommittedRecordWithoutAnotherSend'
+  --tests '*PreparedFcmCampaignIntegrationTest.confirmedReceiptResumesTheSameConsumerWithoutAnotherSend'
 ```
 
 ## 독립 HTTP v1 발송 도구
