@@ -88,6 +88,24 @@ java -jar build/libs/notification-lab-0.3.0-SNAPSHOT.jar \
 - 에뮬레이터 원시 수신 시각은 `09:35:19.578`이었다. 발송 전후 `adb` 왕복 측정으로 파악한 시계 차이 약 794ms를 보정했다. FCM 수락부터 앱 콜백까지 약 327ms였다. 검증 범위는 포그라운드 앱의 데이터 메시지 수신이다.
 - 검증 후 전용 계정에 임시 부여한 FCM 프로젝트 역할과 이번에 발급한 JSON 키 한 개를 회수했다. 로컬 키와 토큰 파일, 실험용 컨테이너와 볼륨을 정리했다.
 
+### FCM 수락 후 응답 유실과 Worker 재시작
+
+2026-12-11에 로컬 MySQL 8.4.8·Kafka 4.0.2·Redis 7.4.11에서 `PREPARED` 캠페인 한 건을 시작했다. 모의 FCM은 요청의 알림 ID를 수락 목록에 기록한 뒤 HTTP 상태와 영수증을 보내기 전에 연결을 닫았다. MySQL·Kafka와 발송 마커를 둔 채 첫 Worker JVM을 종료하고 새 JVM을 시작했다.
+
+| 확인 항목 | 첫 Worker의 응답 유실 후 | 새 Worker의 재처리 후 |
+| --- | --- | --- |
+| 모의 FCM 누적 HTTP 호출 / 수락 | 1회 / 1건 | 1회 / 1건 |
+| MySQL `prepared_campaign_batch` | `published_at` 기록, `accepted_at`·`receipt`는 `NULL` | 동일 |
+| Kafka 파티션 0 | 끝 오프셋 1, 컨슈머 커밋 없음 | 끝 오프셋 1, 컨슈머 커밋 없음 |
+| Worker 결과 | `FCM_OUTCOME_UNKNOWN`, 컨슈머 중단 | `FCM_LAB_SEND_LIMIT_REACHED`, 컨슈머 중단 |
+
+모의 FCM 수락 ID와 발송 마커가 같은 알림을 가리켰다. 재시작 후에도 추가 HTTP 호출은 0회였고 캠페인 결과는 미완료로 남았다. 현재 스키마에는 수락 여부를 확인할 수 없는 건을 표시하는 상태가 없다. 검증 범위는 로컬 준비형 캠페인의 모의 FCM 수락과 Worker 재시작이다.
+
+```bash
+./gradlew --no-daemon --console=plain test \
+  --tests '*PreparedFcmCampaignIntegrationTest.lostFcmResponseLeavesDeliveryPendingAfterWorkerProcessRestart'
+```
+
 ## 독립 HTTP v1 발송 도구
 
 `FCM_PROJECT_ID`에는 등록 토큰과 같은 프로젝트의 ID를 사용한다. 먼저 `validate_only` 요청을 실행한다.

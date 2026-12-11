@@ -10,6 +10,7 @@ import com.github.dockerjava.api.model.Ports;
 import com.sun.net.httpserver.HttpServer;
 import dev.jinhyeon.notificationlab.NotificationLabApplication;
 import dev.jinhyeon.notificationlab.config.FcmLabProperties;
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -24,10 +25,12 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.TopicPartition;
@@ -54,18 +57,21 @@ class PreparedFcmCampaignIntegrationTest {
     private static final String MESSAGE = "projects/" + PROJECT + "/messages/0:123456%campaign";
     private static final String TOPIC = "notification.campaign.prepared.fcm-lab.v1";
     private static final String GROUP = "notification-campaign-prepared-fcm-lab-v1";
+    private static final TopicPartition PARTITION = new TopicPartition(TOPIC, 0);
     private static final Duration TIMEOUT = Duration.ofSeconds(20);
+    private static final Duration WORKER_TIMEOUT = Duration.ofSeconds(45);
     private static final ObjectMapper JSON = new ObjectMapper();
 
+    // Each test owns its consumer group and topic because failures leave records uncommitted.
     @Container
-    static final MySQLContainer<?> MYSQL = loopback(new MySQLContainer<>("mysql:8.4.8")
+    private final MySQLContainer<?> mysql = loopback(new MySQLContainer<>("mysql:8.4.8")
             .withDatabaseName("notification_lab").withUsername("notification_test")
             .withPassword(UUID.randomUUID().toString()).withCommand("--default-time-zone=+00:00"));
     @Container
-    static final KafkaContainer KAFKA = loopback(new KafkaContainer("apache/kafka:4.0.2")
+    private final KafkaContainer kafka = loopback(new KafkaContainer("apache/kafka:4.0.2")
             .withEnv("KAFKA_HEAP_OPTS", "-Xms256m -Xmx512m"));
     @Container
-    static final GenericContainer<?> REDIS = loopback(new GenericContainer<>("redis:7.4.11-alpine").withExposedPorts(6379));
+    private final GenericContainer<?> redis = loopback(new GenericContainer<>("redis:7.4.11-alpine").withExposedPorts(6379));
 
     @TempDir Path directory;
 
@@ -85,7 +91,7 @@ class PreparedFcmCampaignIntegrationTest {
         });
         fake.start();
         try (var http = HttpClient.newHttpClient();
-             var admin = Admin.create(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()))) {
+             var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()))) {
             UUID mockCampaign;
             UUID queuedMockCampaign;
             try (var mockApp = start("HTTP", fake.getAddress().getPort())) {
@@ -121,7 +127,7 @@ class PreparedFcmCampaignIntegrationTest {
                         """, Integer.class, queuedMockCampaign.toString())).isEqualTo(1);
 
                 assertThat(post(http, app, "/campaigns/" + id + "/start", null, null).statusCode()).isEqualTo(200);
-                try (var producer = new KafkaProducer<>(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()),
+                try (var producer = new KafkaProducer<>(Map.of("bootstrap.servers", kafka.getBootstrapServers()),
                         new StringSerializer(), new StringSerializer())) {
                     producer.send(new ProducerRecord<>(TOPIC, 0, id.toString(), "0")).get(5, TimeUnit.SECONDS);
                 }
@@ -143,25 +149,121 @@ class PreparedFcmCampaignIntegrationTest {
         }
     }
 
-    private ServletWebServerApplicationContext start(String provider, int fakePort) throws Exception {
-        var args = new ArrayList<>(List.of("--server.port=0", "--server.address=127.0.0.1",
-                "--spring.datasource.url=" + MYSQL.getJdbcUrl(), "--spring.datasource.username=" + MYSQL.getUsername(),
-                "--spring.datasource.password=" + MYSQL.getPassword(), "--spring.kafka.bootstrap-servers=" + KAFKA.getBootstrapServers(),
-                "--app.traffic.lane=CAMPAIGN", "--app.traffic.split-enabled=true", "--app.campaign.prepared.enabled=true",
-                "--app.rate-limit.client-enabled=true", "--app.rate-limit.port=" + REDIS.getFirstMappedPort(),
-                "--app.provider.mode=" + provider, "--logging.level.root=WARN", "--spring.main.banner-mode=off"));
+    @Test
+    void lostFcmResponseLeavesDeliveryPendingAfterWorkerProcessRestart() throws Exception {
+        var httpCalls = new AtomicInteger();
+        var accepted = new ConcurrentLinkedQueue<String>();
+        var fake = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        fake.createContext("/send", exchange -> {
+            try (exchange) {
+                httpCalls.incrementAndGet();
+                var payload = JSON.readTree(exchange.getRequestBody());
+                accepted.add(payload.at("/message/data/smokeId").asText());
+                // The provider accepted the request but the worker gets no status or receipt.
+            }
+        });
+        fake.start();
+        int fakePort = fake.getAddress().getPort();
+        try (var http = HttpClient.newHttpClient();
+             var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
+             var api = start("FCM", fakePort, "--app.async.worker-enabled=false")) {
+            UUID id = create(http, api, 1, "fcm-lost-response");
+            assertThat(post(http, api, "/campaigns/" + id + "/start", null, null).statusCode()).isEqualTo(202);
+            var db = api.getBean(JdbcTemplate.class);
+            await().atMost(TIMEOUT).until(() -> db.queryForObject("""
+                    SELECT published_at IS NOT NULL FROM prepared_campaign_batch WHERE campaign_id=? AND batch_no=0
+                    """, Boolean.class, id.toString()));
+            assertThat(httpCalls.get()).isZero();
+
+            runWorkerUntilStopped(fakePort, admin, "first-worker.log", "FCM_OUTCOME_UNKNOWN");
+            assertThat(httpCalls.get()).isEqualTo(1);
+            assertThat(accepted).containsExactly(id.toString());
+            assertThat(directory.resolve("sent")).hasContent(id.toString());
+            assertPendingDelivery(db, admin, id);
+
+            runWorkerUntilStopped(fakePort, admin, "restarted-worker.log", "FCM_LAB_SEND_LIMIT_REACHED");
+            assertThat(httpCalls.get()).isEqualTo(1);
+            assertThat(accepted).containsExactly(id.toString());
+            assertThat(directory.resolve("sent")).hasContent(id.toString());
+            assertPendingDelivery(db, admin, id);
+        } finally {
+            fake.stop(0);
+        }
+    }
+
+    private static void assertPendingDelivery(JdbcTemplate db, Admin admin, UUID id) throws Exception {
+        var stored = db.queryForMap("""
+                SELECT published_at, accepted_at, receipt FROM prepared_campaign_batch
+                WHERE campaign_id=? AND batch_no=0
+                """, id.toString());
+        assertThat(stored.get("published_at")).isNotNull();
+        assertThat(stored.get("accepted_at")).isNull();
+        assertThat(stored.get("receipt")).isNull();
+        assertThat(admin.listOffsets(Map.of(PARTITION, OffsetSpec.latest())).partitionResult(PARTITION)
+                .get(5, TimeUnit.SECONDS).offset()).isEqualTo(1);
+        assertThat(admin.listConsumerGroupOffsets(GROUP).partitionsToOffsetAndMetadata().get(5, TimeUnit.SECONDS))
+                .doesNotContainKey(PARTITION);
+    }
+
+    private void runWorkerUntilStopped(int fakePort, Admin admin, String logName, String error) throws Exception {
+        String classpath = System.getProperty("notificationLab.testClasspath");
+        assertThat(classpath).as("Run through the Gradle test task to supply the child JVM classpath").isNotBlank();
+        var command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-Xmx256m", "-cp", classpath, FcmWorkerProcess.class.getName()));
+        command.addAll(applicationArguments("FCM", fakePort));
+        command.add("--app.async.relay-enabled=false");
+        Path log = directory.resolve(logName);
+        var builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile());
+        builder.environment().put("SPRING_DATASOURCE_PASSWORD", mysql.getPassword());
+        Process worker = builder.start();
+        try {
+            await().atMost(WORKER_TIMEOUT).untilAsserted(() -> {
+                assertThat(Files.readString(log)).contains("Prepared FCM lab delivery did not return an acceptance (" + error + ")");
+                assertThat(worker.isAlive()).isTrue();
+            });
+            await().atMost(TIMEOUT).until(() -> admin.describeConsumerGroups(List.of(GROUP)).all()
+                    .get(5, TimeUnit.SECONDS).get(GROUP).members().isEmpty());
+        } finally {
+            worker.destroy();
+            if (!worker.waitFor(10, TimeUnit.SECONDS)) {
+                worker.destroyForcibly();
+                assertThat(worker.waitFor(10, TimeUnit.SECONDS)).isTrue();
+            }
+        }
+    }
+
+    public static class FcmWorkerProcess {
+        public static void main(String[] args) {
+            new SpringApplicationBuilder(NotificationLabApplication.class, FakeEndpoint.class).run(args);
+        }
+    }
+
+    private ServletWebServerApplicationContext start(String provider, int fakePort, String... overrides) throws IOException {
+        var args = applicationArguments(provider, fakePort);
+        args.add("--spring.datasource.password=" + mysql.getPassword());
+        args.addAll(List.of(overrides));
         var builder = new SpringApplicationBuilder(NotificationLabApplication.class);
+        if (provider.equals("FCM")) builder.sources(FakeEndpoint.class);
+        return (ServletWebServerApplicationContext) builder.run(args.toArray(String[]::new));
+    }
+
+    private List<String> applicationArguments(String provider, int fakePort) throws IOException {
+        var args = new ArrayList<>(List.of("--server.port=0", "--server.address=127.0.0.1",
+                "--spring.datasource.url=" + mysql.getJdbcUrl(), "--spring.datasource.username=" + mysql.getUsername(),
+                "--spring.kafka.bootstrap-servers=" + kafka.getBootstrapServers(),
+                "--app.traffic.lane=CAMPAIGN", "--app.traffic.split-enabled=true", "--app.campaign.prepared.enabled=true",
+                "--app.rate-limit.client-enabled=true", "--app.rate-limit.port=" + redis.getFirstMappedPort(),
+                "--app.provider.mode=" + provider, "--logging.level.root=WARN", "--spring.main.banner-mode=off"));
         if (provider.equals("FCM")) {
             args.addAll(List.of("--app.delivery.max-attempts=1", "--app.provider.fcm.project-id=" + PROJECT,
                     "--app.provider.fcm.device-token-file=" + Files.writeString(directory.resolve("device"), "synthetic_emulator_registration_token"),
                     "--app.provider.fcm.access-token-file=" + Files.writeString(directory.resolve("access"), "synthetic.oauth.access.token"),
                     "--app.provider.fcm.send-marker=" + directory.resolve("sent"),
                     "--test.fcm.endpoint=http://127.0.0.1:" + fakePort + "/send"));
-            builder.sources(FakeEndpoint.class);
         } else {
             args.addAll(List.of("--app.async.worker-enabled=false", "--app.async.relay-enabled=false"));
         }
-        return (ServletWebServerApplicationContext) builder.run(args.toArray(String[]::new));
+        return args;
     }
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -183,7 +285,7 @@ class PreparedFcmCampaignIntegrationTest {
 
     private static long committed(Admin admin) throws Exception {
         var offsets = admin.listConsumerGroupOffsets(GROUP).partitionsToOffsetAndMetadata().get(5, TimeUnit.SECONDS);
-        var offset = offsets.get(new TopicPartition(TOPIC, 0));
+        var offset = offsets.get(PARTITION);
         return offset == null ? 0 : offset.offset();
     }
 
