@@ -57,7 +57,7 @@ java -jar build/libs/notification-lab-0.3.0-SNAPSHOT.jar \
 
 ## 준비형 캠페인에서 FCM 한 건 보내기
 
-앞 절의 비공개 토큰 파일과 새 발송 마커 경로를 사용한다. 시험 전용 MySQL·Kafka·Redis를 기동한다. 루프백 앱을 `app.provider.mode=FCM` 및 `app.delivery.max-attempts=1`로 실행할 때 다음 캠페인 설정을 추가한다.
+앞 절의 비공개 토큰 파일을 사용한다. 새 실험에는 발송 마커와 영수증 파일이 모두 없는 경로를 지정한다. 같은 실험을 복구할 때는 기존 경로와 파일을 보존한다. 시험 전용 MySQL·Kafka·Redis를 기동한다. 루프백 앱을 `app.provider.mode=FCM` 및 `app.delivery.max-attempts=1`로 실행할 때 다음 캠페인 설정을 추가한다.
 
 ```text
 --app.traffic.lane=CAMPAIGN
@@ -70,7 +70,7 @@ java -jar build/libs/notification-lab-0.3.0-SNAPSHOT.jar \
 2. `POST /campaigns`에 `deliveryMode: "PREPARED"`와 `targetCount: 1`을 지정하고 멱등 키를 설정한다. 생성 응답의 캠페인 ID로 `POST /campaigns/{id}/start`를 한 번 호출한다. 준비 묶음의 공급자는 생성 시 DB에 고정되고, 릴레이가 FCM 전용 Kafka 토픽에 발행한다.
 3. 캠페인의 FCM 묶음에서 `accepted_at`과 `receipt`의 `notificationId`, `providerMessageId`를 확인한다. 앱의 `smokeId`가 DB의 `notificationId`와 일치하고, 수신 횟수가 한 번인지 확인한다. 시작 요청, FCM 수락, 앱 수신 시각과 Kafka 끝·커밋 오프셋을 함께 기록한다.
 
-워커는 기존 단건 발송 마커를 사용한다. 수락된 영수증을 DB에 커밋한 뒤 Kafka 오프셋을 확정한다. 호출 결과를 확인할 수 없으면 `ACCEPTANCE_UNKNOWN`을 DB에 남기고 해당 오프셋을 미커밋으로 둔다.
+Worker는 기존 단건 발송 마커를 사용한다. 정상 수락을 확인하면 `${FCM_SEND_MARKER}.receipt.json`에 영수증을 저장하고 MySQL에 커밋한 뒤 Kafka 오프셋을 확정한다. Worker가 종료되면 같은 경로의 영수증으로 미처리 Kafka 레코드를 복구한다. 호출 결과를 확인할 수 없고 영수증도 없으면 `ACCEPTANCE_UNKNOWN`을 DB에 남기고 해당 오프셋을 미커밋으로 둔다.
 
 ### 준비형 캠페인 실제 수신 결과
 
@@ -173,6 +173,25 @@ FCM HTTP v1은 전송 성공 응답의 `name`에 공급자 메시지 이름을 �
 ```bash
 ./gradlew --no-daemon --console=plain test \
   --tests '*PreparedFcmCampaignIntegrationTest.confirmedReceiptResumesTheSameConsumerWithoutAnotherSend'
+```
+
+### FCM 정상 수락 후 MySQL 저장 전 Worker 종료
+
+준비형 FCM Worker는 HTTP 200 응답의 메시지 이름을 검증한 뒤 `${FCM_SEND_MARKER}.receipt.json`에 프로젝트 ID, 알림 ID, 공급자 메시지 이름, 응답을 확인한 UTC 시각을 저장한다. 같은 디렉터리의 임시 파일을 동기 쓰기(`SYNC`)로 기록하고 원자적 이동(`ATOMIC_MOVE`)으로 완성된 영수증을 공개한다. 재시작한 Worker는 프로젝트와 알림 ID가 일치하는 영수증을 사용해 MySQL 저장을 마친다. `AckMode.RECORD`는 MySQL 커밋 후 리스너가 정상 반환했을 때 Kafka 오프셋을 커밋한다. [Java 21 동기 쓰기](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/StandardOpenOption.html#SYNC), [원자적 파일 이동](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Files.html#move(java.nio.file.Path,java.nio.file.Path,java.nio.file.CopyOption...)), [Spring Kafka 3.3 오프셋 커밋](https://docs.spring.io/spring-kafka/reference/3.3/kafka/receiving-messages/message-listener-container.html#committing-offsets)
+
+2026-12-11 로컬 Java 21과 MySQL 8.4.8·Kafka 4.0.2·Redis 7.4.11에서 `PREPARED` 캠페인 한 건으로 재현했다. 모의 FCM은 유효한 메시지 이름이 담긴 HTTP 200을 응답했다. MySQL의 `performance_schema.data_lock_waits`에서 Worker의 영수증 `UPDATE`가 행 잠금에 걸린 것을 확인했다. 잠금을 풀기 전에 Worker JVM을 강제 종료하고 같은 MySQL·Kafka·발송 마커 경로로 새 Worker JVM을 시작했다. 변경 전 코드 `9cf1ffd`는 같은 장애와 재시작 뒤 45초 안에 오프셋 1을 커밋하지 못했다. [MySQL 8.4 잠금 대기 조회](https://dev.mysql.com/doc/refman/8.4/en/performance-schema-data-lock-waits-table.html)
+
+| 시점 | 영수증과 MySQL 상태 | Kafka 파티션 0 | 모의 FCM 호출 / 수락 |
+| --- | --- | --- | --- |
+| MySQL 쓰기 잠금 대기 | 파일 저장 완료, MySQL 영수증 없음 | 끝 1, 커밋 없음 | 1회 / 1건 |
+| Worker 강제 종료 뒤 | `PENDING`, MySQL 영수증 없음 | 끝 1, 커밋 없음 | 1회 / 1건 |
+| 새 Worker로 복구 뒤 | `ACCEPTED`, 파일과 MySQL의 알림 ID·메시지 이름·수락 시각 일치 | 끝 1, 커밋 1, 미처리 0건 | 1회 / 1건 |
+
+종료 전 수락한 한 건을 복구했고 재시작 후 추가 HTTP 요청과 중복 수락은 각각 0건이었다. 영수증 파일이 완성되기 전 종료돼 수락 증거를 확보하지 못하면 발송 마커가 같은 알림의 재발송을 막고 기존 `ACCEPTANCE_UNKNOWN` 절차가 적용된다. 검증 범위는 동일한 파일을 보존한 로컬 Worker의 프로세스 재시작과 모의 FCM 수락이다.
+
+```bash
+./gradlew --no-daemon --console=plain test \
+  --tests '*PreparedFcmCampaignIntegrationTest.acceptedFcmResponseSurvivesWorkerKillBeforeMysqlReceiptCommit'
 ```
 
 ## 독립 HTTP v1 발송 도구

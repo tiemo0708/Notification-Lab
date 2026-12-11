@@ -23,6 +23,9 @@ import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -49,6 +52,7 @@ import org.springframework.boot.web.servlet.context.ServletWebServerApplicationC
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.MySQLContainer;
@@ -168,10 +172,91 @@ class PreparedFcmCampaignIntegrationTest {
     }
 
     @Test
+    void acceptedFcmResponseSurvivesWorkerKillBeforeMysqlReceiptCommit() throws Exception {
+        var httpCalls = new AtomicInteger();
+        var accepted = new ConcurrentLinkedQueue<ProviderAcceptance>();
+        var fake = startFakeFcm(httpCalls, accepted, true);
+        int fakePort = fake.getAddress().getPort();
+        try (var http = HttpClient.newHttpClient();
+             var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
+             var api = start("FCM", fakePort, "--app.async.worker-enabled=false")) {
+            var db = api.getBean(JdbcTemplate.class);
+            var observer = new JdbcTemplate(new DriverManagerDataSource(mysql.getJdbcUrl(), "root", mysql.getPassword()));
+            UUID id = publishSingleCampaign(http, api, db);
+            Path receiptFile = directory.resolve("sent.receipt.json");
+            JsonNode savedAcceptance;
+            Process interrupted;
+            try (var lock = DriverManager.getConnection(mysql.getJdbcUrl(), mysql.getUsername(), mysql.getPassword())) {
+                long blocker;
+                try (var statement = lock.createStatement(); var row = statement.executeQuery("SELECT CONNECTION_ID()")) {
+                    assertThat(row.next()).isTrue();
+                    blocker = row.getLong(1);
+                }
+                lock.setAutoCommit(false);
+                try (var statement = lock.prepareStatement("""
+                        SELECT batch_no FROM prepared_campaign_batch WHERE campaign_id=? AND batch_no=0 FOR UPDATE
+                        """)) {
+                    statement.setString(1, id.toString());
+                    try (var row = statement.executeQuery()) { assertThat(row.next()).isTrue(); }
+                }
+                interrupted = startWorker(fakePort, "before-fcm-receipt-commit.log");
+                try {
+                    await().alias("the accepted FCM receipt write waits for the MySQL row lock").atMost(WORKER_TIMEOUT)
+                            .until(() -> waitingForReceiptWrite(observer, blocker));
+                    assertThat(accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
+                    assertThat(httpCalls.get()).isEqualTo(1);
+                    assertThat(directory.resolve("sent")).hasContent(id.toString());
+                    savedAcceptance = JSON.readTree(Files.readAllBytes(receiptFile));
+                    assertThat(savedAcceptance.path("projectId").asText()).isEqualTo(PROJECT);
+                    assertThat(savedAcceptance.at("/receipt/notificationId").asText()).isEqualTo(id.toString());
+                    assertThat(savedAcceptance.at("/receipt/providerMessageId").asText()).isEqualTo(MESSAGE);
+                    assertThat(savedBatch(db, id).get("receipt")).isNull();
+                    assertUncommitted(admin);
+                } finally {
+                    interrupted.destroyForcibly();
+                    assertThat(interrupted.waitFor(10, TimeUnit.SECONDS)).isTrue();
+                    lock.rollback();
+                }
+            }
+            var interruptedBatch = savedBatch(db, id);
+            assertThat(interruptedBatch.get("delivery_status")).isEqualTo("PENDING");
+            assertThat(interruptedBatch.get("receipt")).isNull();
+            assertUncommitted(admin);
+
+            Process recovery = startWorker(fakePort, "recover-fcm-receipt.log");
+            try {
+                assertThat(recovery.pid()).isNotEqualTo(interrupted.pid());
+                await().alias("a new worker commits the known FCM receipt without sending again").atMost(WORKER_TIMEOUT)
+                        .until(() -> committed(admin) == 1);
+                var recovered = savedBatch(db, id);
+                assertThat(recovered.get("delivery_status")).isEqualTo("ACCEPTED");
+                assertThat(recovered.get("fcm_acceptance_unknown_at")).isNull();
+                var acceptedAt = db.queryForObject("""
+                        SELECT accepted_at FROM prepared_campaign_batch WHERE campaign_id=? AND batch_no=0
+                        """, (row, index) -> row.getObject(1, LocalDateTime.class), id.toString());
+                assertThat(acceptedAt).isNotNull();
+                assertThat(acceptedAt.toInstant(ZoneOffset.UTC))
+                        .isEqualTo(Instant.parse(savedAcceptance.path("acceptedAt").asText()));
+                assertThat(JSON.readTree(Files.readAllBytes(receiptFile))).isEqualTo(savedAcceptance);
+                var receipt = JSON.readTree((byte[]) recovered.get("receipt"));
+                assertThat(receipt.path("notificationId").asText()).isEqualTo(id.toString());
+                assertThat(receipt.path("providerMessageId").asText()).isEqualTo(MESSAGE);
+                assertThat(endOffset(admin)).isEqualTo(1);
+                assertThat(httpCalls.get()).isEqualTo(1);
+                assertThat(accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
+            } finally {
+                stopWorker(recovery);
+            }
+        } finally {
+            fake.stop(0);
+        }
+    }
+
+    @Test
     void lostFcmResponseRemainsUnknownAfterWorkerProcessRestart() throws Exception {
         var httpCalls = new AtomicInteger();
         var accepted = new ConcurrentLinkedQueue<ProviderAcceptance>();
-        var fake = acceptWithoutResponse(httpCalls, accepted);
+        var fake = startFakeFcm(httpCalls, accepted, false);
         int fakePort = fake.getAddress().getPort();
         try (var http = HttpClient.newHttpClient();
              var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
@@ -193,6 +278,7 @@ class PreparedFcmCampaignIntegrationTest {
             assertThat(accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
             assertThat(directory.resolve("sent")).hasContent(id.toString());
             assertThat(savedBatch(db, id)).isEqualTo(first);
+            assertThat(directory.resolve("sent.receipt.json")).doesNotExist();
             assertUncommitted(admin);
         } finally {
             fake.stop(0);
@@ -203,7 +289,7 @@ class PreparedFcmCampaignIntegrationTest {
     void confirmedReceiptResumesTheSameConsumerWithoutAnotherSend() throws Exception {
         var httpCalls = new AtomicInteger();
         var accepted = new ConcurrentLinkedQueue<ProviderAcceptance>();
-        var fake = acceptWithoutResponse(httpCalls, accepted);
+        var fake = startFakeFcm(httpCalls, accepted, false);
         int fakePort = fake.getAddress().getPort();
         try (var http = HttpClient.newHttpClient();
              var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
@@ -267,7 +353,7 @@ class PreparedFcmCampaignIntegrationTest {
     void restartRecordsUnknownFromTheMarkerWhenMySqlRejectedTheFirstWrite() throws Exception {
         var httpCalls = new AtomicInteger();
         var accepted = new ConcurrentLinkedQueue<ProviderAcceptance>();
-        var fake = acceptWithoutResponse(httpCalls, accepted);
+        var fake = startFakeFcm(httpCalls, accepted, false);
         int fakePort = fake.getAddress().getPort();
         try (var http = HttpClient.newHttpClient();
              var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
@@ -309,14 +395,19 @@ class PreparedFcmCampaignIntegrationTest {
 
     private record ProviderAcceptance(UUID notificationId, String messageName) { }
 
-    private static HttpServer acceptWithoutResponse(AtomicInteger httpCalls, Queue<ProviderAcceptance> accepted) throws IOException {
+    private static HttpServer startFakeFcm(AtomicInteger httpCalls, Queue<ProviderAcceptance> accepted,
+                                           boolean sendReceipt) throws IOException {
         var fake = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         fake.createContext("/send", exchange -> {
             try (exchange) {
                 httpCalls.incrementAndGet();
                 var payload = JSON.readTree(exchange.getRequestBody());
                 accepted.add(new ProviderAcceptance(UUID.fromString(payload.at("/message/data/smokeId").asText()), MESSAGE));
-                // The provider accepted the request but the worker gets no status or receipt.
+                if (sendReceipt) {
+                    byte[] reply = JSON.writeValueAsBytes(Map.of("name", MESSAGE));
+                    exchange.sendResponseHeaders(200, reply.length);
+                    exchange.getResponseBody().write(reply);
+                }
             }
         });
         fake.start();
@@ -338,6 +429,17 @@ class PreparedFcmCampaignIntegrationTest {
              var statement = connection.createStatement()) {
             statement.execute(sql);
         }
+    }
+
+    private static boolean waitingForReceiptWrite(JdbcTemplate observer, long blocker) {
+        return Boolean.TRUE.equals(observer.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM performance_schema.data_lock_waits w
+                    JOIN performance_schema.threads holder ON holder.THREAD_ID=w.BLOCKING_THREAD_ID
+                    JOIN performance_schema.threads writer ON writer.THREAD_ID=w.REQUESTING_THREAD_ID
+                    WHERE holder.PROCESSLIST_ID=?
+                        AND writer.PROCESSLIST_INFO LIKE 'UPDATE prepared_campaign_batch SET receipt=%')
+                """, Boolean.class, blocker));
     }
 
     private static Map<String, Object> savedBatch(JdbcTemplate db, UUID id) {

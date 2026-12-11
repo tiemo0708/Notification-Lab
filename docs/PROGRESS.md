@@ -3809,3 +3809,10 @@ Mock 직접 발송에서 실패 요청의 묶음 번호·작성자 스레드·�
 - `24758b0`에서 모의 FCM 수락 응답을 끊고 같은 알림을 Kafka에 한 번 더 발행했다. `reconcilePreparedFcm`으로 `ACCEPTED`를 확인한 뒤에도 자동 커밋 테스트는 20초 안에 오프셋 2에 도달하지 못해 실패했다. 변경 후 영수증 등록 전까지 커밋은 없었고, 등록 뒤 같은 Worker JVM·Kafka 그룹 멤버에서 끝·커밋 오프셋은 각각 2였다. 고유 수락 1건, 총 모의 FCM 호출 1회, 추가 호출과 중복 수락은 각각 0건이었다. [자동 재개 실험](FCM_DEVICE_SMOKE.md#worker-재시작-없이-확인한-영수증-반영)
 - Java 21 격리 소스에서 준비형 FCM 통합 4개, FCM 공급자 단위 5개, 캠페인 API 13개, 준비형 HTTP Mock 엔드포인트 1개가 새로 통과했다. 실패·오류·스킵은 각각 0개였으며 실행 JAR도 생성했다.
 - 같은 격리 소스에서 `./gradlew --offline --no-daemon --console=plain preparedCampaignApiTrial -PpreparedCampaignTargets=100000`을 새로 실행했다. HTTP Mock 정상 회차는 Kafka 8파티션과 실시간 전용 MySQL에서 마지막 수락 4.252초, 실시간 API p95 41.65ms로 120초·50ms 기준을 충족했다. Worker 강제 종료 회차는 미완료 묶음 84개를 복구했다. 정상·복구 회차 모두 고유 수락 10만 건, 유실·중복 수락 각각 0건이었다.
+
+## 2026-12-11 - 준비형 FCM 정상 수락 뒤 Worker 강제 종료 복구
+
+- 준비형 FCM의 정상 수락 영수증을 발송 마커 옆 파일에 동기 저장한 뒤 MySQL에 커밋한다. Worker가 재시작하면 같은 프로젝트·알림 ID의 영수증이 있는지 확인하고, 있으면 추가 발송 없이 DB에 반영한다. Kafka 오프셋은 MySQL 커밋 뒤에 확정한다.
+- 로컬 모의 FCM이 HTTP 200을 응답한 뒤 MySQL 영수증 `UPDATE`가 행 잠금에 걸린 것을 확인하고 Worker JVM을 강제 종료했다. 변경 전 `9cf1ffd`는 재시작 뒤 45초 안에 오프셋 1에 도달하지 못했다. 변경 후에는 종료 상태 `PENDING`과 미커밋에서 `ACCEPTED`, Kafka 끝·커밋 오프셋 각각 1, 미처리 0건으로 복구했다. 같은 알림 ID·메시지 이름·수락 시각이 저장됐고, 총 모의 FCM 호출 1회, 고유 수락 1건, 유실·추가 호출·중복 수락 0건이었다. [실험 기록](FCM_DEVICE_SMOKE.md#fcm-정상-수락-후-mysql-저장-전-worker-종료)
+- Java 21 격리 소스에서 준비형 FCM 통합 5개, FCM 공급자 단위 5개, 캠페인 API 13개, 준비형 HTTP Mock 엔드포인트 1개를 새로 실행했다. 24개 모두 통과했고 실패·오류·스킵은 각각 0개였다. 실행 JAR에도 새 영수증 처리 코드가 포함됐다. 검증 범위는 로컬 재시작과 모의 FCM 수락이며, 파일이 완성되기 전에 종료돼 수락 증거가 없으면 기존 미확정 절차가 적용된다.
+- `./gradlew --offline --no-daemon --console=plain preparedCampaignApiTrial -PpreparedCampaignTargets=100000`도 새로 실행했다. HTTP Mock 정상 회차의 마지막 수락은 4.034초, 실시간 API p95는 27.23ms였다. Worker 강제 종료 회차는 미완료 묶음 93개를 복구했다. 두 회차 모두 고유 수락은 각각 10만 건이고 유실·중복 수락은 각각 0건이었다.

@@ -118,8 +118,7 @@ public final class FcmPushProvider implements PushProvider, AutoCloseable {
                     var json = mapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(body);
                     var name = json == null ? null : json.get("name");
                     String messageId = name != null && name.isTextual() ? name.asText() : null;
-                    String project = FcmMessageName.projectOf(messageId);
-                    if (project != null && (projectId.equals(project) || Character.isDigit(project.charAt(0)))) {
+                    if (FcmMessageName.matchesProject(messageId, projectId)) {
                         return new PushResult(PushResult.Outcome.ACCEPTED, messageId, null);
                     }
                 }

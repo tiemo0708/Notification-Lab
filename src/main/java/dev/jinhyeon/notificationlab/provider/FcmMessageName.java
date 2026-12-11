@@ -15,4 +15,9 @@ public final class FcmMessageName {
         var parts = FORMAT.matcher(name);
         return parts.matches() ? parts.group(1) : null;
     }
+
+    public static boolean matchesProject(String name, String projectId) {
+        String project = projectOf(name);
+        return project != null && (project.equals(projectId) || Character.isDigit(project.charAt(0)));
+    }
 }
