@@ -194,6 +194,23 @@ FCM HTTP v1은 전송 성공 응답의 `name`에 공급자 메시지 이름을 �
   --tests '*PreparedFcmCampaignIntegrationTest.acceptedFcmResponseSurvivesWorkerKillBeforeMysqlReceiptCommit'
 ```
 
+### FCM 정상 응답 후 영수증 파일 완성 전 Worker 종료
+
+2026-12-11에 `4839c43`의 준비형 FCM Worker를 Java 21과 로컬 MySQL 8.4.8·Kafka 4.0.2·Redis 7.4.11에서 검증했다. 모의 FCM에 합성 알림 한 건을 보내 유효한 메시지 이름을 담은 HTTP 200을 받았다. Java 디버거로 Worker의 동기 쓰기가 끝난 뒤 `Files.move`에 진입하는 지점을 잡고, 최종 영수증 경로로 옮기기 전에 Worker를 강제 종료했다. 멈춘 시점에 임시 파일의 알림 ID와 메시지 이름이 모의 FCM 기록과 일치했고, 최종 영수증 파일은 없었다. [Java 21 중단점](https://docs.oracle.com/en/java/javase/21/docs/api/jdk.jdi/com/sun/jdi/request/BreakpointRequest.html)
+
+| 시점 | MySQL | Kafka 파티션 0 | 모의 FCM 누적 호출 / 수락 |
+| --- | --- | --- | --- |
+| Worker 강제 종료 직후 | `PENDING`, 영수증 없음 | 끝 1, 커밋 없음 | 1회 / 1건 |
+| 첫 재시작 후 | `ACCEPTANCE_UNKNOWN`, 최초 감지 시각 기록, 수락 시각과 영수증은 `NULL` | 끝 1, 커밋 없음 | 1회 / 1건 |
+| 두 번째 재시작 후 5초 관찰 | `ACCEPTANCE_UNKNOWN`과 최초 감지 시각 유지 | 끝 1, 커밋 없음 | 1회 / 1건 |
+
+두 재시작에서 같은 MySQL·Kafka와 발송 마커 경로를 사용했다. 마지막 관찰 시에도 강제 종료 전에 확인한 임시 파일이 남았고 최종 파일은 없었다. Worker는 발송 마커로 같은 알림의 재발송을 막고 검증된 영수증을 기다렸다. 추가 HTTP 요청과 중복 수락은 각각 0건이었다. 이 결과는 로컬 모의 공급자 수락과 Worker 프로세스 복구에 해당한다. [확인한 영수증 등록 절차](#확인한-fcm-영수증으로-처리-재개)
+
+```bash
+./gradlew --no-daemon --console=plain test \
+  --tests '*PreparedFcmCampaignIntegrationTest.acceptedFcmResponseRemainsUnknownWhenWorkerDiesBeforeReceiptRename'
+```
+
 ## 독립 HTTP v1 발송 도구
 
 `FCM_PROJECT_ID`에는 등록 토큰과 같은 프로젝트의 ID를 사용한다. 먼저 `validate_only` 요청을 실행한다.

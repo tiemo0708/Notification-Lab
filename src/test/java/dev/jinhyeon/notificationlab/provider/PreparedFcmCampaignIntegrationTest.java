@@ -7,6 +7,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.dockerjava.api.model.PortBinding;
 import com.github.dockerjava.api.model.Ports;
+import com.sun.jdi.Bootstrap;
+import com.sun.jdi.IncompatibleThreadStateException;
+import com.sun.jdi.VirtualMachine;
+import com.sun.jdi.event.BreakpointEvent;
+import com.sun.jdi.event.VMStartEvent;
+import com.sun.jdi.request.EventRequest;
 import com.sun.net.httpserver.HttpServer;
 import dev.jinhyeon.notificationlab.NotificationLabApplication;
 import dev.jinhyeon.notificationlab.campaign.prepared.FcmAcceptanceReconcileCommand;
@@ -68,7 +74,8 @@ class PreparedFcmCampaignIntegrationTest {
     private static final String GROUP = "notification-campaign-prepared-fcm-lab-v1";
     private static final TopicPartition PARTITION = new TopicPartition(TOPIC, 0);
     private static final Duration TIMEOUT = Duration.ofSeconds(20);
-    private static final Duration WORKER_TIMEOUT = Duration.ofSeconds(45);
+    // A forced kill can leave the old consumer in its group for the default 45-second Kafka session timeout.
+    private static final Duration WORKER_TIMEOUT = Duration.ofSeconds(65);
     private static final ObjectMapper JSON = new ObjectMapper();
 
     // Each test owns its consumer group and topic because failures leave records uncommitted.
@@ -250,6 +257,124 @@ class PreparedFcmCampaignIntegrationTest {
         } finally {
             fake.stop(0);
         }
+    }
+
+    @Test
+    void acceptedFcmResponseRemainsUnknownWhenWorkerDiesBeforeReceiptRename() throws Exception {
+        var httpCalls = new AtomicInteger();
+        var accepted = new ConcurrentLinkedQueue<ProviderAcceptance>();
+        var fake = startFakeFcm(httpCalls, accepted, true);
+        int fakePort = fake.getAddress().getPort();
+        try (var http = HttpClient.newHttpClient();
+             var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
+             var api = start("FCM", fakePort, "--app.async.worker-enabled=false")) {
+            var db = api.getBean(JdbcTemplate.class);
+            Path marker = directory.resolve("sent");
+            Path receiptFile = directory.resolve("sent.receipt.json");
+            var listener = Bootstrap.virtualMachineManager().listeningConnectors().stream()
+                    .filter(connector -> connector.name().equals("com.sun.jdi.SocketListen")).findFirst().orElseThrow();
+            var arguments = listener.defaultArguments();
+            arguments.get("localAddress").setValue("127.0.0.1");
+            arguments.get("timeout").setValue(Long.toString(TIMEOUT.toMillis()));
+            String address = listener.startListening(arguments);
+            Process interrupted = null;
+            UUID id;
+            Path temporaryReceipt;
+            try {
+                interrupted = startWorker(fakePort, "before-fcm-receipt-rename.log",
+                        "-agentlib:jdwp=transport=dt_socket,server=n,suspend=y,address=" + address);
+                var vm = listener.accept(arguments);
+                var startup = vm.eventQueue().remove(TIMEOUT.toMillis());
+                assertThat(startup).anyMatch(VMStartEvent.class::isInstance);
+                startup.resume();
+                var filesType = await().alias("JDK Files class loaded in the Worker").atMost(WORKER_TIMEOUT)
+                        .until(() -> vm.classesByName(Files.class.getName()).stream().filter(type -> type.isPrepared())
+                                .findFirst().orElse(null), type -> type != null);
+                var move = filesType.methodsByName("move").getFirst();
+                var breakpoint = vm.eventRequestManager().createBreakpointRequest(move.location());
+                breakpoint.setSuspendPolicy(EventRequest.SUSPEND_EVENT_THREAD);
+                breakpoint.enable();
+
+                id = publishSingleCampaign(http, api, db);
+                awaitReceiptRename(vm);
+                try (var files = Files.newDirectoryStream(directory, ".prepared-fcm-receipt-*.tmp")) {
+                    var temporaryFiles = new ArrayList<Path>();
+                    files.forEach(temporaryFiles::add);
+                    assertThat(temporaryFiles).hasSize(1);
+                    temporaryReceipt = temporaryFiles.getFirst();
+                }
+                var temporaryAcceptance = JSON.readTree(Files.readAllBytes(temporaryReceipt));
+                assertThat(temporaryAcceptance.at("/receipt/notificationId").asText()).isEqualTo(id.toString());
+                assertThat(temporaryAcceptance.at("/receipt/providerMessageId").asText()).isEqualTo(MESSAGE);
+                assertThat(marker).hasContent(id.toString());
+                assertThat(receiptFile).doesNotExist();
+                assertThat(httpCalls.get()).isOne();
+                assertThat(accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
+            } finally {
+                try {
+                    if (interrupted != null) {
+                        interrupted.destroyForcibly();
+                        assertThat(interrupted.waitFor(10, TimeUnit.SECONDS)).isTrue();
+                    }
+                } finally {
+                    listener.stopListening(arguments);
+                }
+            }
+
+            var beforeRestart = savedBatch(db, id);
+            assertThat(beforeRestart.get("delivery_status")).isEqualTo("PENDING");
+            assertThat(beforeRestart.get("receipt")).isNull();
+            assertThat(receiptFile).doesNotExist();
+            assertThat(temporaryReceipt).exists();
+            assertUncommitted(admin);
+
+            runWorkerUntilPaused(fakePort, admin, "first-restart-after-receipt-crash.log");
+            var unknown = savedBatch(db, id);
+            assertUnknownAcceptance(unknown);
+            assertThat(httpCalls.get()).isOne();
+
+            String logName = "restart-with-unfinished-fcm-receipt.log";
+            Process restarted = startWorker(fakePort, logName);
+            try {
+                awaitWorkerLog(restarted, logName, "Prepared FCM lab is waiting for a confirmed receipt");
+                await().during(Duration.ofSeconds(5)).atMost(TIMEOUT).untilAsserted(() -> {
+                    assertThat(restarted.isAlive()).isTrue();
+                    assertThat(memberIds(admin)).hasSize(1);
+                    assertThat(savedBatch(db, id)).isEqualTo(unknown);
+                    assertThat(marker).hasContent(id.toString());
+                    assertThat(temporaryReceipt).exists();
+                    assertThat(receiptFile).doesNotExist();
+                    assertThat(httpCalls.get()).isOne();
+                    assertThat(accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
+                    assertUncommitted(admin);
+                });
+            } finally {
+                stopWorker(restarted);
+            }
+        } finally {
+            fake.stop(0);
+        }
+    }
+
+    private static void awaitReceiptRename(VirtualMachine vm) throws InterruptedException, IncompatibleThreadStateException {
+        long deadline = System.nanoTime() + WORKER_TIMEOUT.toNanos();
+        long remaining = deadline - System.nanoTime();
+        while (remaining > 0) {
+            var events = vm.eventQueue().remove(TimeUnit.NANOSECONDS.toMillis(remaining) + 1);
+            if (events == null) break;
+            for (var event : events) {
+                if (event instanceof BreakpointEvent breakpoint) {
+                    var caller = breakpoint.thread().frame(1).location().method();
+                    if (caller.name().equals("save") && caller.declaringType().name().equals(
+                            "dev.jinhyeon.notificationlab.campaign.prepared.PreparedFcmReceiptFile")) {
+                        return; // Leave the Worker suspended before the atomic move until it is killed.
+                    }
+                }
+            }
+            events.resume();
+            remaining = deadline - System.nanoTime();
+        }
+        throw new AssertionError("Worker did not reach the prepared FCM receipt rename");
     }
 
     @Test
@@ -540,8 +665,9 @@ class PreparedFcmCampaignIntegrationTest {
                 "-Xmx256m", "-cp", classpath, entryPoint.getName()));
     }
 
-    private Process startWorker(int fakePort, String logName) throws IOException {
+    private Process startWorker(int fakePort, String logName, String... vmOptions) throws IOException {
         var command = javaCommand(FcmWorkerProcess.class);
+        command.addAll(1, List.of(vmOptions));
         command.addAll(applicationArguments("FCM", fakePort));
         command.add("--app.async.relay-enabled=false");
         Path log = directory.resolve(logName);

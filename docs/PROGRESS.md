@@ -3816,3 +3816,10 @@ Mock 직접 발송에서 실패 요청의 묶음 번호·작성자 스레드·�
 - 로컬 모의 FCM이 HTTP 200을 응답한 뒤 MySQL 영수증 `UPDATE`가 행 잠금에 걸린 것을 확인하고 Worker JVM을 강제 종료했다. 변경 전 `9cf1ffd`는 재시작 뒤 45초 안에 오프셋 1에 도달하지 못했다. 변경 후에는 종료 상태 `PENDING`과 미커밋에서 `ACCEPTED`, Kafka 끝·커밋 오프셋 각각 1, 미처리 0건으로 복구했다. 같은 알림 ID·메시지 이름·수락 시각이 저장됐고, 총 모의 FCM 호출 1회, 고유 수락 1건, 유실·추가 호출·중복 수락 0건이었다. [실험 기록](FCM_DEVICE_SMOKE.md#fcm-정상-수락-후-mysql-저장-전-worker-종료)
 - Java 21 격리 소스에서 준비형 FCM 통합 5개, FCM 공급자 단위 5개, 캠페인 API 13개, 준비형 HTTP Mock 엔드포인트 1개를 새로 실행했다. 24개 모두 통과했고 실패·오류·스킵은 각각 0개였다. 실행 JAR에도 새 영수증 처리 코드가 포함됐다. 검증 범위는 로컬 재시작과 모의 FCM 수락이며, 파일이 완성되기 전에 종료돼 수락 증거가 없으면 기존 미확정 절차가 적용된다.
 - `./gradlew --offline --no-daemon --console=plain preparedCampaignApiTrial -PpreparedCampaignTargets=100000`도 새로 실행했다. HTTP Mock 정상 회차의 마지막 수락은 4.034초, 실시간 API p95는 27.23ms였다. Worker 강제 종료 회차는 미완료 묶음 93개를 복구했다. 두 회차 모두 고유 수락은 각각 10만 건이고 유실·중복 수락은 각각 0건이었다.
+
+## 2026-12-11 - 준비형 FCM 영수증 파일 완성 전 Worker 강제 종료 검증
+
+- 로컬 Java 21과 MySQL 8.4.8·Kafka 4.0.2·Redis 7.4.11에서 모의 FCM의 HTTP 200 응답을 받았다. 임시 영수증을 동기 저장한 뒤 최종 경로로 옮기는 시점에 Java 디버거로 멈추고 Worker를 강제 종료했다. 임시 파일의 알림 ID와 메시지 이름이 모의 응답과 일치했다.
+- 첫 재시작에서 `PENDING`이 `ACCEPTANCE_UNKNOWN`으로 바뀌었다. 두 번째 재시작 뒤 5초 동안 최초 감지 시각과 미확정 상태가 유지됐다. 최종 파일과 DB 영수증은 없었고, 모의 FCM 호출 1회·고유 수락 1건·재발송과 중복 수락 0건이었다. Kafka 파티션 0은 끝 오프셋 1과 미커밋을 유지했다. [실험 기록](FCM_DEVICE_SMOKE.md#fcm-정상-응답-후-영수증-파일-완성-전-worker-종료)
+- 초기 실행은 Kafka 그룹 상태를 기다리는 테스트 준비 단계에서 멈췄다. 디버거로 JDK 파일 클래스가 준비된 시점을 확인하도록 수정했다. 첫 재시작의 대기 로그는 Kafka 기본 세션 만료 45초 부근에 기록되어 이전 테스트 제한과 겹쳤다. 최종 검증에서는 Worker 관찰 상한을 65초로 설정했다. [Kafka 4.0 컨슈머 세션 시간](https://kafka.apache.org/40/configuration/consumer-configs/)
+- Java 21 격리 소스에서 `./gradlew --offline --no-daemon --console=plain test --tests '*PreparedFcmCampaignIntegrationTest' --tests '*FcmPushProviderTest'`를 새로 실행했다. 새 장애 시나리오를 포함한 통합 테스트 6개와 FCM 공급자 단위 테스트 5개가 통과했다. 실패·오류·스킵은 각각 0개였다.
