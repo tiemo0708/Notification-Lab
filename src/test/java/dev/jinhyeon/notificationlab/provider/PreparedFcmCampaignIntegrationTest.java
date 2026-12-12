@@ -17,9 +17,11 @@ import com.sun.net.httpserver.HttpServer;
 import dev.jinhyeon.notificationlab.NotificationLabApplication;
 import dev.jinhyeon.notificationlab.campaign.prepared.FcmAcceptanceReconcileCommand;
 import dev.jinhyeon.notificationlab.config.FcmLabProperties;
+import dev.jinhyeon.notificationlab.monitoring.MonitoringStack;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -268,10 +270,13 @@ class PreparedFcmCampaignIntegrationTest {
         int fakePort = fake.getAddress().getPort();
         try (var http = HttpClient.newHttpClient();
              var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
-             var api = start("FCM", fakePort, "--app.async.worker-enabled=false")) {
+             var api = start("FCM", fakePort, "--app.async.worker-enabled=false");
+             var monitoring = new MonitoringStack()) {
+            monitoring.start(directory, Map.of("CAMPAIGN", api.getWebServer().getPort()));
             var db = api.getBean(JdbcTemplate.class);
             await().alias("no uncertain FCM acceptances before the crash").atMost(TIMEOUT)
                     .until(() -> acceptanceMetrics(http, api), AcceptanceMetrics::isEmpty);
+            awaitFcmAlert(http, monitoring, "inactive", 0, TIMEOUT);
             Path marker = directory.resolve("sent");
             Path receiptFile = directory.resolve("sent.receipt.json");
             var listener = Bootstrap.virtualMachineManager().listeningConnectors().stream()
@@ -337,6 +342,7 @@ class PreparedFcmCampaignIntegrationTest {
             assertThat(httpCalls.get()).isOne();
             var firstSample = await().alias("one uncertain FCM acceptance after restart").atMost(TIMEOUT)
                     .until(() -> acceptanceMetrics(http, api), sample -> sample.count() == 1 && sample.oldestWaitSeconds() > 0);
+            awaitFcmAlert(http, monitoring, "inactive", 1, TIMEOUT);
 
             String logName = "restart-with-unfinished-fcm-receipt.log";
             Process restarted = startWorker(fakePort, logName);
@@ -356,16 +362,22 @@ class PreparedFcmCampaignIntegrationTest {
                     assertUncommitted(admin);
                 });
 
+                awaitFcmAlert(http, monitoring, "firing", 1, Duration.ofSeconds(90));
+                assertUncommitted(admin);
+                assertThat(httpCalls.get()).isOne();
+                assertThat(savedBatch(db, id)).isEqualTo(unknown);
                 var before = await().alias("the unresolved FCM wait grows before registration").atMost(TIMEOUT)
                         .until(() -> acceptanceMetrics(http, api),
                                 sample -> sample.count() == 1 && sample.oldestWaitSeconds() > firstSample.oldestWaitSeconds());
                 ProviderAcceptance evidence = accepted.element();
                 runReconciliation(PROJECT, id, evidence.notificationId(), evidence.messageName(), 0, "RECORDED");
+                Instant recorded = Instant.now();
                 assertReconciledReceipt(savedBatch(db, id), unknown, evidence);
                 var after = await().alias("the FCM acceptance backlog clears after registration").atMost(TIMEOUT)
                         .until(() -> acceptanceMetrics(http, api), AcceptanceMetrics::isEmpty);
                 await().alias("the waiting consumer commits after the simulated FCM receipt is recorded")
                         .atMost(TIMEOUT).until(() -> committed(admin) == 1);
+                awaitFcmAlert(http, monitoring, "inactive", 0, TIMEOUT);
                 assertThat(endOffset(admin)).isEqualTo(1);
                 assertThat(memberIds(admin)).isEqualTo(waitingMembers);
                 assertThat(restarted.isAlive()).isTrue();
@@ -373,6 +385,8 @@ class PreparedFcmCampaignIntegrationTest {
                 assertThat(receiptFile).doesNotExist();
                 assertThat(httpCalls.get()).isOne();
                 assertThat(accepted).containsExactly(evidence);
+                System.out.printf("FCM_RECOVERY recorded_at=%s calls=%d accepted=%d end_offset=%d committed_offset=%d%n",
+                        recorded, httpCalls.get(), accepted.size(), endOffset(admin), committed(admin));
                 System.out.printf(Locale.ROOT, "PREPARED_FCM_ACCEPTANCE_METRICS first_wait_seconds=%.6f"
                                 + " before_count=%.0f before_wait_seconds=%.6f after_count=%.0f after_wait_seconds=%.6f%n",
                         firstSample.oldestWaitSeconds(), before.count(), before.oldestWaitSeconds(),
@@ -383,6 +397,45 @@ class PreparedFcmCampaignIntegrationTest {
         } finally {
             fake.stop(0);
         }
+    }
+
+    private static void awaitFcmAlert(HttpClient http, MonitoringStack monitoring, String state, int count,
+                                      Duration timeout) {
+        boolean expectFiring = state.equals("firing");
+        await().alias("Prometheus and Grafana FCM alert " + state + " with backlog " + count)
+                .atMost(timeout).pollInterval(Duration.ofSeconds(1)).untilAsserted(() -> {
+                    var rules = MonitoringStack.get(http, monitoring.prometheusUrl() + "/api/v1/rules?type=alert");
+                    var alert = rules.at("/data/groups").valueStream().flatMap(group -> group.path("rules").valueStream())
+                            .filter(rule -> "NotificationFcmAcceptanceUnknown".equals(rule.path("name").asText()))
+                            .findFirst().orElseThrow();
+                    assertThat(alert.path("health").asText()).isEqualTo("ok");
+                    assertThat(alert.path("state").asText()).isEqualTo(state);
+                    assertThat(alert.required("alerts").size()).isEqualTo(expectFiring ? 1 : 0);
+                    var panels = MonitoringStack.get(http, monitoring.grafanaUrl() + "/api/dashboards/uid/notification-lab-s8")
+                            .at("/dashboard/panels");
+                    double backlog = dashboardValue(http, monitoring, panels, 23);
+                    double seconds = dashboardValue(http, monitoring, panels, 24);
+                    double firing = dashboardValue(http, monitoring, panels, 25);
+                    assertThat(backlog).isEqualTo(count);
+                    assertThat(firing).isEqualTo(expectFiring ? 1.0 : 0.0);
+                    if (count == 0) assertThat(seconds).isZero();
+                    else if (expectFiring) assertThat(seconds).isGreaterThanOrEqualTo(60);
+                    else assertThat(seconds).isGreaterThanOrEqualTo(0).isLessThan(60);
+                    System.out.printf(Locale.ROOT, "FCM_ALERT observed_at=%s state=%s count=%.0f oldest_seconds=%.6f"
+                            + " grafana_firing=%.0f%n", Instant.now(), state, backlog, seconds, firing);
+                });
+    }
+
+    private static double dashboardValue(HttpClient http, MonitoringStack monitoring, JsonNode panels, int panelId)
+            throws Exception {
+        var panel = panels.valueStream().filter(node -> node.path("id").asInt() == panelId).findFirst().orElseThrow();
+        String expression = panel.at("/targets/0/expr").asText().replace("$lane", "CAMPAIGN");
+        var query = MonitoringStack.get(http, monitoring.grafanaUrl()
+                + "/api/datasources/proxy/uid/nl-prometheus/api/v1/query?query="
+                + URLEncoder.encode(expression, StandardCharsets.UTF_8));
+        var results = query.at("/data/result");
+        assertThat(results.size()).as(panel.path("title").asText()).isOne();
+        return Double.parseDouble(results.at("/0/value/1").asText());
     }
 
     private static void awaitReceiptRename(VirtualMachine vm) throws InterruptedException, IncompatibleThreadStateException {

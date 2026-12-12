@@ -259,6 +259,50 @@ curl -fsS http://127.0.0.1:8082/actuator/prometheus | rg '^notification_prepared
   --tests '*PreparedFcmCampaignIntegrationTest.acceptedFcmResponseRemainsUnknownWhenWorkerDiesBeforeReceiptRename'
 ```
 
+### FCM 수락 미확정 60초 경보
+
+캠페인 앱에서 준비형 발송을 활성화하고 [로컬 모니터링](S8_MONITORING.md#로컬-실행)을 실행한다.
+Grafana의 **파이프라인 관찰**에서 역할을 `CAMPAIGN` 또는 전체로 선택하면 표본 경과 아래에 **FCM 수락 미확정 건수**, **FCM 최장 대기 시간**, **FCM 수락 미확정 경보**가 표시된다.
+Prometheus의 경보 이름은 `NotificationFcmAcceptanceUnknown`이다. [경보 규칙](../monitoring/prometheus/rules.yml) · [대시보드](../monitoring/grafana/dashboards/notification-lab.json)
+
+MySQL의 최초 미확정 감지 시각부터 계산한 최장 대기가 **60초 이상**이고 미확정 건수가 양수인 첫 평가에서 경보가 발생한다.
+같은 앱에서 수집한 두 지표를 먼저 대조한 뒤 같은 DB를 보는 앱들을 역할별 최대값으로 묶어 한 번만 경보를 낸다.
+앱 갱신·Prometheus 수집·규칙 평가는 각각 약 5초 간격이므로 실제 관측 시각에는 차이가 있다.
+영수증을 등록해 60초 이상 된 건이 모두 해소되면 다음 유효 표본을 평가할 때 경보가 해제된다.
+조회 오류로 두 값이 `NaN`이면 Grafana는 데이터 없음으로 표시하고, 조회 불가 상태가 30초간 지속되면 별도 경보 `NotificationFcmAcceptanceSampleUnavailable`이 발생한다.
+[Prometheus 경보 평가](https://prometheus.io/docs/prometheus/3.13/configuration/alerting_rules/)
+
+#### 2026-12-12 로컬 장애 재현
+
+Java 21과 Testcontainers의 MySQL 8.4.8·Kafka 4.0.2·Redis 7.4.11·Prometheus 3.13.5·Grafana 13.3.0을 사용했다.
+합성 알림 한 건을 모의 FCM이 정상 수락하고 Worker가 임시 영수증을 기록한 뒤, 최종 파일로 옮기기 직전에 Worker JVM을 강제 종료했다.
+첫 재시작에서 `ACCEPTANCE_UNKNOWN`을 기록하고 한 번 더 재시작해 미확정 상태가 유지되는지 확인했다.
+실제로 60초가 경과할 때까지 기다렸다. Prometheus 규칙 API와 Grafana에 등록된 세 패널의 쿼리를 Grafana 데이터 소스 프록시로 대조했다.
+
+| 관측 시각(UTC) | 단계 | Grafana 건수 / 최장 대기 | Prometheus / Grafana 경보 | Kafka 파티션 0 |
+| --- | --- | --- | --- | --- |
+| 13:44:18.780 | 캠페인 시작 전 | 0건 / 0초 | inactive / 비활성 | 발행 전 |
+| 13:45:13.988 | 첫 재시작 후 | 1건 / 3.737180초 | inactive / 비활성 | 끝 1, 커밋 없음 |
+| 13:46:17.032 | 영수증 등록 전 | 1건 / 63.804578초 | firing / 발생 중 | 끝 1, 커밋 없음 |
+| 13:46:26.153 | 등록 후 | 0건 / 0초 | inactive / 비활성 | 끝 1, 커밋 1 |
+
+등록 직전 앱에서 직접 읽은 대기는 68.809253초였다. Grafana는 직전에 수집한 63.804578초 표본을 표시했다.
+모의 FCM의 수락 기록과 대조해 [영수증 등록 명령](#확인한-fcm-영수증으로-처리-재개)을 실행했다.
+명령 성공 확인 후 약 8.49초에 두 시스템의 경보 해제를 관측했다. 같은 Worker JVM과 Kafka 그룹 멤버가 처리를 재개했다.
+MySQL은 최초 미확정 시각을 유지하며 `ACCEPTED`로 바뀌었고 영수증의 알림 ID와 공급자 메시지 이름이 일치했다.
+모의 FCM 호출은 총 1회, 고유 수락 1건, 재발송·중복 수락·Kafka 미처리 모두 0건이었다.
+
+전체 빌드에서 같은 장애를 한 번 더 재현했다. Grafana의 최장 대기가 0.021491초일 때는 비활성이었고 60.084508초일 때 경보가 발생했다.
+영수증 등록 명령 성공 확인 후 약 8.90초에 0건·0초로 돌아오며 해제됐다. 두 번째 실험에서도 모의 FCM 호출과 고유 수락은 각각 1회였고, Kafka 끝 오프셋은 1로 유지되며 커밋은 없음에서 1로 바뀌었다.
+
+```bash
+./gradlew --offline --no-daemon --console=plain test \
+  --tests '*PreparedFcmCampaignIntegrationTest.acceptedFcmResponseRemainsUnknownWhenWorkerDiesBeforeReceiptRename' --rerun
+```
+
+테스트 결과 XML의 `FCM_ALERT`는 경보와 Grafana 표본, `FCM_RECOVERY`는 등록 명령 성공 확인 시각과 호출·오프셋을 남긴다.
+60초 경계값과 같은 DB를 조회하는 여러 인스턴스의 동작은 [promtool 규칙 테스트](../monitoring/prometheus/rules-test.yml)에서도 확인한다.
+
 ## 독립 HTTP v1 발송 도구
 
 `FCM_PROJECT_ID`에는 등록 토큰과 같은 프로젝트의 ID를 사용한다. 먼저 `validate_only` 요청을 실행한다.

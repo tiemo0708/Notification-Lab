@@ -29,3 +29,29 @@ groups:
           severity: warning
         annotations:
           summary: "Worker 컨테이너 정지"
+      # The gauge already measures time since the oldest unresolved row was first detected.
+      - alert: NotificationFcmAcceptanceUnknown
+        expr: |
+          max by (job, lane) (
+            (notification_prepared_fcm_acceptance_unknown_oldest_wait_seconds{job="notification-lab",lane="CAMPAIGN"} >= 60)
+            and (notification_prepared_fcm_acceptance_unknown{job="notification-lab",lane="CAMPAIGN"} > 0)
+          )
+        labels:
+          severity: warning
+        annotations:
+          summary: "준비형 FCM 수락 미확정이 60초 이상 지속됨"
+      # Both gauges are absent when prepared delivery is disabled. A failed DB read returns NaN.
+      - alert: NotificationFcmAcceptanceSampleUnavailable
+        expr: |
+          (
+            notification_prepared_fcm_acceptance_unknown{job="notification-lab",lane="CAMPAIGN"}
+            or notification_prepared_fcm_acceptance_unknown_oldest_wait_seconds{job="notification-lab",lane="CAMPAIGN"}
+          ) unless (
+            (notification_prepared_fcm_acceptance_unknown{job="notification-lab",lane="CAMPAIGN"} >= 0)
+            and (notification_prepared_fcm_acceptance_unknown_oldest_wait_seconds{job="notification-lab",lane="CAMPAIGN"} >= 0)
+          )
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "준비형 FCM 수락 미확정 지표를 조회할 수 없음"

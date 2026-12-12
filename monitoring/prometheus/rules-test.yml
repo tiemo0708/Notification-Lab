@@ -465,6 +465,155 @@
           "exp_alerts": []
         }
       ]
+    },
+    {
+      "name": "prepared-fcm-age-at-threshold-and-after-receipt",
+      "interval": "5s",
+      "input_series": [
+        {
+          "series": "notification_prepared_fcm_acceptance_unknown{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "2 2 1 0"
+        },
+        {
+          "series": "notification_prepared_fcm_acceptance_unknown_oldest_wait_seconds{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "59 60 5 0"
+        },
+        {
+          "series": "notification_prepared_fcm_acceptance_unknown{job=\"notification-lab\",instance=\"two\",lane=\"CAMPAIGN\"}",
+          "values": "2 2 1 0"
+        },
+        {
+          "series": "notification_prepared_fcm_acceptance_unknown_oldest_wait_seconds{job=\"notification-lab\",instance=\"two\",lane=\"CAMPAIGN\"}",
+          "values": "58 60 4 0"
+        },
+        {
+          "series": "notification_prepared_fcm_acceptance_unknown{job=\"notification-lab\",instance=\"other\",lane=\"REALTIME\"}",
+          "values": "1x3"
+        },
+        {
+          "series": "notification_prepared_fcm_acceptance_unknown_oldest_wait_seconds{job=\"notification-lab\",instance=\"other\",lane=\"REALTIME\"}",
+          "values": "65x3"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "0s",
+          "alertname": "NotificationFcmAcceptanceUnknown",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "5s",
+          "alertname": "NotificationFcmAcceptanceUnknown",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "job": "notification-lab",
+                "lane": "CAMPAIGN",
+                "severity": "warning"
+              },
+              "exp_annotations": {
+                "summary": "준비형 FCM 수락 미확정이 60초 이상 지속됨"
+              }
+            }
+          ]
+        },
+        {
+          "eval_time": "10s",
+          "alertname": "NotificationFcmAcceptanceUnknown",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "15s",
+          "alertname": "NotificationFcmAcceptanceUnknown",
+          "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "prepared-fcm-does-not-combine-different-instances-or-alert-when-disabled",
+      "interval": "5s",
+      "input_series": [
+        {
+          "series": "notification_prepared_fcm_acceptance_unknown{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "0x8"
+        },
+        {
+          "series": "notification_prepared_fcm_acceptance_unknown_oldest_wait_seconds{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "65x8"
+        },
+        {
+          "series": "notification_prepared_fcm_acceptance_unknown{job=\"notification-lab\",instance=\"two\",lane=\"CAMPAIGN\"}",
+          "values": "1x8"
+        },
+        {
+          "series": "notification_prepared_fcm_acceptance_unknown_oldest_wait_seconds{job=\"notification-lab\",instance=\"two\",lane=\"CAMPAIGN\"}",
+          "values": "20x8"
+        },
+        {
+          "series": "up{job=\"notification-lab\",instance=\"disabled\",lane=\"CAMPAIGN\"}",
+          "values": "1x8"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "40s",
+          "alertname": "NotificationFcmAcceptanceUnknown",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "40s",
+          "alertname": "NotificationFcmAcceptanceSampleUnavailable",
+          "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "prepared-fcm-invalid-samples-and-recovery",
+      "interval": "5s",
+      "input_series": [
+        {
+          "series": "notification_prepared_fcm_acceptance_unknown{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "NaN NaN NaN NaN NaN NaN NaN 0"
+        },
+        {
+          "series": "notification_prepared_fcm_acceptance_unknown_oldest_wait_seconds{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "NaN NaN NaN NaN NaN NaN NaN 0"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "25s",
+          "alertname": "NotificationFcmAcceptanceSampleUnavailable",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "30s",
+          "alertname": "NotificationFcmAcceptanceSampleUnavailable",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "job": "notification-lab",
+                "lane": "CAMPAIGN",
+                "instance": "one",
+                "severity": "warning"
+              },
+              "exp_annotations": {
+                "summary": "준비형 FCM 수락 미확정 지표를 조회할 수 없음"
+              }
+            }
+          ]
+        },
+        {
+          "eval_time": "30s",
+          "alertname": "NotificationFcmAcceptanceUnknown",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "35s",
+          "alertname": "NotificationFcmAcceptanceSampleUnavailable",
+          "exp_alerts": []
+        }
+      ]
     }
   ]
 }

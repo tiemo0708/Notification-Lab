@@ -66,7 +66,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "역할별 프로세스의 **관찰 화면**입니다. `up=1`은 메트릭 HTTP 연결 성공이며 Worker 정상·발송 성공을 뜻하지 않습니다. DB/Kafka **표본 경과가 15초 초과하거나 데이터 없음이면 적체 0으로 판단하지 마세요.** lag/Outbox는 같은 그룹·DB의 중복 관찰을 합산하지 않고 역할별 최댓값으로 표시합니다. 수락은 HTTP Mock 기준이며 단말 도착이 아닙니다. 선택 기능·아직 발생하지 않은 카운터는 데이터가 없을 수 있습니다. 경고는 Prometheus `/alerts`에서만 평가하며 외부 알림은 연결하지 않습니다."
+        "content": "역할별 프로세스의 **관찰 화면**입니다. `up=1`은 메트릭 HTTP 연결 성공이며 Worker 정상·발송 성공을 뜻하지 않습니다. DB/Kafka **표본 경과가 15초 초과하거나 데이터 없음이면 적체 0으로 판단하지 마세요.** lag/Outbox는 같은 그룹·DB의 중복 관찰을 합산하지 않고 역할별 최댓값으로 표시합니다. FCM 패널은 준비형 캠페인의 수락 상태를 표시합니다. 단말 도착은 별도로 확인하세요. 선택 기능·아직 발생하지 않은 카운터는 데이터가 없을 수 있습니다. 경고는 Prometheus `/alerts`에서만 평가하며 외부 알림은 연결하지 않습니다."
       }
     },
     {
@@ -342,6 +342,227 @@
       }
     },
     {
+      "id": 23,
+      "title": "FCM 수락 미확정 건수",
+      "description": "준비형 캠페인에서 수락 여부를 확인 중인 건수입니다. 같은 DB를 조회하는 앱 중 최댓값을 표시합니다.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "nl-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 0,
+        "y": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (job, lane) (notification_prepared_fcm_acceptance_unknown{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\"$lane\"} >= 0)",
+          "legendFormat": "{{lane}}",
+          "range": false,
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "nl-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "text": {
+          "titleSize": 14,
+          "valueSize": 28
+        }
+      }
+    },
+    {
+      "id": 24,
+      "title": "FCM 최장 대기 시간",
+      "description": "가장 오래된 미확정 건을 처음 감지한 시점부터 계산합니다. 60초 이상이면 경보 대상입니다.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "nl-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 8,
+        "y": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (job, lane) (notification_prepared_fcm_acceptance_unknown_oldest_wait_seconds{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\"$lane\"} >= 0)",
+          "legendFormat": "{{lane}}",
+          "range": false,
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "nl-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "데이터 없음",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 60
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "text": {
+          "titleSize": 14,
+          "valueSize": 28
+        }
+      }
+    },
+    {
+      "id": 25,
+      "title": "FCM 수락 미확정 경보",
+      "description": "Prometheus가 60초 이상 미확정인 건을 감지하면 경보가 발생합니다. 수락 기록을 확인한 뒤 영수증을 등록하세요.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "nl-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 16,
+        "y": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (job, lane) (ALERTS{alertname=\"NotificationFcmAcceptanceUnknown\",alertstate=\"firing\",job=\"notification-lab\",lane=~\"$lane\"}) or (0 * max by (job, lane) ((notification_prepared_fcm_acceptance_unknown{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\"$lane\"} >= 0) and (notification_prepared_fcm_acceptance_unknown_oldest_wait_seconds{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\"$lane\"} >= 0)))",
+          "legendFormat": "{{lane}}",
+          "range": false,
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "nl-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "green",
+                  "text": "비활성",
+                  "index": 0
+                },
+                "1": {
+                  "color": "red",
+                  "text": "발생 중",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "text": {
+          "titleSize": 14,
+          "valueSize": 28
+        }
+      }
+    },
+    {
       "id": 6,
       "title": "Consumer lag (역할별 최대)",
       "description": "요청+Retry의 end−committed 합계. DLQ 제외. 같은 그룹을 보는 replica를 합산하지 않습니다. Offset이 없는 신규 파티션의 시작 가정은 별도 확인해야 합니다.",
@@ -354,7 +575,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 12
+        "y": 16
       },
       "targets": [
         {
@@ -401,7 +622,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 12
+        "y": 16
       },
       "targets": [
         {
@@ -448,7 +669,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 20
+        "y": 24
       },
       "targets": [
         {
@@ -495,7 +716,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 20
+        "y": 24
       },
       "targets": [
         {
@@ -542,7 +763,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 28
+        "y": 32
       },
       "targets": [
         {
@@ -589,7 +810,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 28
+        "y": 32
       },
       "targets": [
         {
@@ -636,7 +857,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 36
+        "y": 40
       },
       "targets": [
         {
@@ -694,7 +915,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 36
+        "y": 40
       },
       "targets": [
         {
@@ -741,7 +962,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 44
+        "y": 48
       },
       "targets": [
         {
@@ -810,7 +1031,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 44
+        "y": 48
       },
       "targets": [
         {
@@ -879,7 +1100,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 52
+        "y": 56
       },
       "targets": [
         {
@@ -926,7 +1147,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 52
+        "y": 56
       },
       "targets": [
         {
@@ -973,7 +1194,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 60
+        "y": 64
       },
       "targets": [
         {
@@ -1020,7 +1241,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 60
+        "y": 64
       },
       "targets": [
         {
@@ -1067,7 +1288,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 68
+        "y": 72
       },
       "targets": [
         {
@@ -1114,7 +1335,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 68
+        "y": 72
       },
       "targets": [
         {
@@ -1161,7 +1382,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 76
+        "y": 80
       },
       "targets": [
         {

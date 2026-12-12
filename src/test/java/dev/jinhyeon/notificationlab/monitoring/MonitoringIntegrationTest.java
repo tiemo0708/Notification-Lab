@@ -35,16 +35,14 @@ import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.containers.Network;
-import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.utility.DockerImageName;
-import org.testcontainers.utility.MountableFile;
-import org.yaml.snakeyaml.Yaml;
 import redis.clients.jedis.Jedis;
 
+import static dev.jinhyeon.notificationlab.monitoring.MonitoringStack.get;
+import static dev.jinhyeon.notificationlab.monitoring.MonitoringStack.localContainer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -84,14 +82,9 @@ class MonitoringIntegrationTest {
         evidence.put("startedAtUtc", Instant.now().toString());
         evidence.put("phases", phases);
         evidence.put("scope", "eight synthetic HTTP Mock acceptances; not a performance or physical-device experiment");
-        JsonNode services = mapper.valueToTree(new Yaml().load(Files.readString(Path.of("compose.monitoring.yml"))));
-        var prometheusSettings = services.path("services").path("prometheus");
-        var grafanaSettings = services.path("services").path("grafana");
         Throwable primaryFailure = null;
         try (var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
-             var network = Network.newNetwork();
-             var prometheus = localContainer(prometheusSettings.path("image").asText(), 9090, memoryMiB(prometheusSettings));
-             var grafana = localContainer(grafanaSettings.path("image").asText(), 3000, memoryMiB(grafanaSettings))) {
+             var monitoring = new MonitoringStack()) {
             mock = MockServerApplication.start(
                     "--server.port=0", "--mock.http.response-delay-ms=1", "--logging.level.root=WARN", "--spring.main.banner-mode=off");
             try (var redis = new Jedis("127.0.0.1", REDIS.getMappedPort(6379), 3000)) {
@@ -103,46 +96,27 @@ class MonitoringIntegrationTest {
             await().atMost(Duration.ofSeconds(20)).until(() -> assigned(realtime) == 6 && assigned(campaign) == 6);
             assertThat(realtime.getBean(TrafficProperties.class).lane()).isEqualTo(TrafficProperties.Lane.REALTIME);
             assertThat(campaign.getBean(TrafficProperties.class).lane()).isEqualTo(TrafficProperties.Lane.CAMPAIGN);
-            org.testcontainers.Testcontainers.exposeHostPorts(port(realtime), port(campaign));
-            String config = Files.readString(Path.of("monitoring/prometheus/prometheus.yml"))
-                    .replace("host.docker.internal:8080", "host.testcontainers.internal:" + port(realtime))
-                    .replace("host.docker.internal:8082", "host.testcontainers.internal:" + port(campaign));
-            Files.writeString(output.resolve("prometheus.yml"), config);
-            var commands = new ArrayList<String>();
-            prometheusSettings.path("command").forEach(command -> commands.add(command.asText()));
-            prometheusSettings.path("environment").properties().forEach(entry -> prometheus.withEnv(entry.getKey(), entry.getValue().asText()));
-            prometheus.withNetwork(network).withNetworkAliases("prometheus").withWorkingDirectory("/etc/prometheus")
-                    .withCopyFileToContainer(MountableFile.forHostPath(output.resolve("prometheus.yml")), "/etc/prometheus/prometheus.yml")
-                    .withCopyFileToContainer(MountableFile.forHostPath("monitoring/prometheus/rules.yml"), "/etc/prometheus/rules.yml")
-                    .withCopyFileToContainer(MountableFile.forHostPath("monitoring/prometheus/rules-test.yml"), "/etc/prometheus/rules-test.yml")
-                    .withCommand(commands.toArray(String[]::new))
-                    .waitingFor(Wait.forHttp("/-/ready").forPort(9090)).start();
-            prometheusUrl = "http://" + prometheus.getHost() + ":" + prometheus.getMappedPort(9090);
-            var check = prometheus.execInContainer("/bin/promtool", "check", "config", "/etc/prometheus/prometheus.yml");
-            assertThat(check.getExitCode()).as(check.getStdout() + check.getStderr()).isZero();
-            var rules = prometheus.execInContainer("/bin/promtool", "test", "rules", "/etc/prometheus/rules-test.yml");
-            assertThat(rules.getExitCode()).as(rules.getStdout() + rules.getStderr()).isZero();
-            evidence.put("promtoolRuleCases", 8);
-            grafanaSettings.path("environment").properties().forEach(entry -> grafana.withEnv(entry.getKey(), entry.getValue().asText()));
-            grafana.withNetwork(network)
-                    .withCopyFileToContainer(MountableFile.forHostPath("monitoring/grafana/provisioning"), "/etc/grafana/provisioning")
-                    .withCopyFileToContainer(MountableFile.forHostPath("monitoring/grafana/dashboards"), "/var/lib/grafana/dashboards")
-                    .waitingFor(Wait.forHttp("/api/health").forPort(3000)).start();
-            String grafanaUrl = "http://" + grafana.getHost() + ":" + grafana.getMappedPort(3000);
+            monitoring.start(output, Map.of("REALTIME", port(realtime), "CAMPAIGN", port(campaign)));
+            prometheusUrl = monitoring.prometheusUrl();
+            String grafanaUrl = monitoring.grafanaUrl();
+            int ruleCases = monitoring.checkRules();
+            evidence.put("promtoolRuleCases", ruleCases);
             var expected = mapper.readTree(Files.readString(Path.of("monitoring/grafana/dashboards/notification-lab.json")));
+            int panelCount = expected.required("panels").size();
+            assertThat(panelCount).isEqualTo(25);
             await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
                 var actual = get(http, grafanaUrl + "/api/dashboards/uid/notification-lab-s8").path("dashboard");
                 assertThat(actual.path("title")).isEqualTo(expected.path("title"));
-                assertThat(actual.path("panels").size()).isEqualTo(22);
-                for (int i = 0; i < 22; i++) {
-                    assertThat(actual.path("panels").get(i).path("targets")).isEqualTo(expected.path("panels").get(i).path("targets"));
-                    assertThat(actual.path("panels").get(i).path("description")).isEqualTo(expected.path("panels").get(i).path("description"));
-                    assertThat(actual.path("panels").get(i).path("gridPos")).isEqualTo(expected.path("panels").get(i).path("gridPos"));
-                    assertThat(actual.path("panels").get(i).path("options")).isEqualTo(expected.path("panels").get(i).path("options"));
+                assertThat(actual.path("panels").size()).isEqualTo(panelCount);
+                for (int i = 0; i < panelCount; i++) {
+                    for (String field : List.of("id", "title", "targets", "description", "gridPos", "options")) {
+                        assertThat(actual.path("panels").get(i).path(field)).as("panel %s %s", i, field)
+                                .isEqualTo(expected.path("panels").get(i).path(field));
+                    }
                 }
             });
             assertThat(get(http, grafanaUrl + "/api/datasources/uid/nl-prometheus").path("url").asText()).isEqualTo("http://prometheus:9090");
-            evidence.put("dashboardPanels", 22);
+            evidence.put("dashboardPanels", panelCount);
             // Introduce counter series before the following scrapes so rate() has an actual baseline.
             create(http, realtime); create(http, campaign);
             await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
@@ -195,7 +169,8 @@ class MonitoringIntegrationTest {
             evidence.put("httpAccepted", 8); evidence.put("logicalTasks", 8);
             evidence.put("dashboardQueriesExecuted", expected.path("panels").findValues("expr").size());
             evidence.put("result", "PASS");
-            System.out.println("MONITORING panels=22 rules=8 httpAccepted=8 pausedCampaignLag=3 recoveredLag=0 lostTargetUp=0 lostTargetLag=absent");
+            System.out.printf("MONITORING panels=%d rules=%d httpAccepted=8 pausedCampaignLag=3 recoveredLag=0"
+                    + " lostTargetUp=0 lostTargetLag=absent%n", panelCount, ruleCases);
         } catch (Exception | AssertionError failure) {
             primaryFailure = failure; evidence.put("result", "FAIL");
             evidence.put("failureType", failure.getClass().getSimpleName());
@@ -224,20 +199,6 @@ class MonitoringIntegrationTest {
         }
     }
 
-    private static GenericContainer<?> localContainer(String image, int port, int memoryMiB) {
-        return new GenericContainer<>(image).withExposedPorts(port)
-                .withCreateContainerCmdModifier(cmd -> cmd.getHostConfig().withMemory(memoryMiB * 1024L * 1024)
-                        .withPortBindings(new PortBinding(Ports.Binding.bindIpAndPort("127.0.0.1", 0), new com.github.dockerjava.api.model.ExposedPort(port))));
-    }
-
-    private int memoryMiB(JsonNode service) {
-        String limit = service.path("mem_limit").asText();
-        assertThat(limit).matches("[0-9]+m");
-        int value = Integer.parseInt(limit.substring(0, limit.length() - 1));
-        assertThat(value).isBetween(128, 512);
-        return value;
-    }
-
     private ServletWebServerApplicationContext application(String lane) {
         return (ServletWebServerApplicationContext) new SpringApplicationBuilder(NotificationLabApplication.class).run(
                 "--server.port=0", "--app.provider.mode=HTTP", "--app.traffic.split-enabled=true", "--app.traffic.lane=" + lane,
@@ -247,12 +208,6 @@ class MonitoringIntegrationTest {
                 "--app.async.topic=" + topic, "--app.async.group=" + topic,
                 "--app.rate-limit.client-enabled=true", "--app.rate-limit.port=" + REDIS.getMappedPort(6379), "--app.rate-limit.key=" + quotaKey,
                 "--logging.level.root=WARN", "--spring.main.banner-mode=off");
-    }
-
-    private JsonNode get(HttpClient http, String url) throws Exception {
-        var response = http.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(5)).GET().build(), HttpResponse.BodyHandlers.ofString());
-        assertThat(response.statusCode()).as("GET %s", URI.create(url).getPath()).isEqualTo(200);
-        return mapper.readTree(response.body());
     }
 
     private JsonNode query(HttpClient http, String expression) throws Exception {

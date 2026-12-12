@@ -3843,3 +3843,10 @@ Mock 직접 발송에서 실패 요청의 묶음 번호·작성자 스레드·�
 - 회귀 테스트는 별도 세션이 번호 할당을 잡아 두 앱의 인스턴스 조회 시점을 맞춘다. 수정 전 5회 모두 두 공유 잠금과 교착 상태를 확인했다. 캠페인 전용 `JobRepository`의 생성·마지막 실행 조회에 `REPEATABLE_READ`를 적용한 뒤 같은 시점의 공유 잠금이 10회 모두 0개였다. 기존 순서 20회, 동시 출발 10회, 조회 직후 동기화 10회 모두 성공했다. 회차별로 알림·작업·대상·Outbox 각 12행, 대상별 ID와 소유권 해제를 대조했다. [SQL과 재현 명령](S7_CAMPAIGN_RECOVERY.md#서로-다른-캠페인의-동시-시작과-mysql-교착-상태)
 - 임시 반복·수집 코드를 제거하고 `4d06bbb`에 이번 Java 변경만 적용한 격리본에서 `./gradlew --offline --no-daemon --console=plain build --rerun-tasks`를 실행했다. 26분 39초에 Gradle 작업 10개 실행, `CampaignBatchTest` 34개를 포함한 전체 458개 통과, 실패·오류·스킵 각 0개를 확인했다.
 - 기존 로컬 변경이 있는 작업 폴더에서도 `./gradlew --offline --no-daemon --console=plain test --tests '*CampaignBatchTest.differentCampaignSessionsCanRunConcurrentlyWithoutSharingOwnership' --tests '*CampaignBatchTest.repositoryRejectsSecondApplicationWhileSameInstanceIsRunning' --rerun`으로 서로 다른 캠페인 동시 처리와 같은 캠페인 중복 시작 거절을 다시 검증했다. 두 테스트 모두 통과했다.
+
+## 2026-12-12 - FCM 수락 미확정 60초 경보와 영수증 등록 후 해제
+
+- 캠페인 앱의 미확정 건수와 최초 감지 시각 기준 최장 대기를 대조해 60초 이상이면 Prometheus에서 경보를 낸다. 조회 불가 상태는 30초 기준으로 별도 감지한다. Grafana에 건수·대기 시간·실제 경보 상태 패널을 추가했다. [경보 설정과 해석](S8_MONITORING.md#화면-읽는-순서)
+- `f4df2df` 격리본에 이번 변경을 적용했다. `./gradlew --offline --no-daemon --console=plain test --tests '*MonitoringIntegrationTest' --rerun`이 1분 4초에 통과했다. Prometheus 3.13.5의 promtool 11개 사례와 Grafana 13.3.0의 패널 25개·쿼리 30개를 검증했다.
+- 모의 FCM 수락 후 영수증 파일 완성 직전에 Worker를 강제 종료했다. 실제 60초 경과를 포함한 집중 테스트 1개가 2분 46초에 통과했다. 미확정 1건·3.737180초에 비활성, 1건·63.804578초에 경보 발생, 영수증 등록 후 0건·0초에 해제됐다. 모의 FCM 호출 1회, 고유 수락 1건, 재발송과 중복 수락 0건이었다. 같은 Worker에서 Kafka 끝 오프셋 1, 커밋 없음에서 커밋 1로 복구했다. [재현 명령과 시점별 기록](FCM_DEVICE_SMOKE.md#fcm-수락-미확정-60초-경보)
+- 같은 격리본에서 `./gradlew --offline --no-daemon --console=plain build --rerun-tasks`로 31분 39초 동안 Gradle 작업 10개를 모두 새로 실행했다. 전체 458개 통과, 실패·오류·스킵 각 0개였다. 두 번째 장애 재현에서도 60.084508초에 경보가 발생했고 등록 후 약 8.90초에 해제됐다. 모의 FCM 호출은 1회였고 Kafka 끝·커밋 오프셋은 각각 1이었다.
