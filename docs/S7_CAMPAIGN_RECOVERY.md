@@ -95,3 +95,39 @@ Windows에서 같은 기본 테스트를 실행하려면 이 신호 실험을 �
 
 이는 작은 실패 실험이다. 10만/100만 건 DB·발송 부하는 다음 단계다.
 실행 명령과 실제 테스트 수/결과는 [PROGRESS](PROGRESS.md)에 기록한다.
+
+## 서로 다른 캠페인의 동시 시작과 MySQL 교착 상태
+
+2026-12-12에 `4d06bbb`의 두 앱이 같은 MySQL 8.4.8에서 서로 다른 캠페인을 처음 실행하는 상황을 재현했다.
+각 캠페인은 합성 대상 6명, 청크 크기 3으로 설정했다. CI 첫 실행에는 `CannotAcquireLockException`이 남았고, 같은 커밋의 재실행은 통과했다.
+아래 SQL과 잠금은 로컬의 `performance_schema.data_locks`, `events_statements_history`, `events_transactions_current`와
+`SHOW ENGINE INNODB STATUS`에서 확인했다. [CI 첫 실행](https://github.com/tiemo0708/Notification-Lab/actions/runs/48920428847/job/150457990426) · [재실행](https://github.com/tiemo0708/Notification-Lab/actions/runs/48920428847/job/150468895293)
+
+```sql
+SELECT JOB_INSTANCE_ID, JOB_NAME FROM BATCH_JOB_INSTANCE
+WHERE JOB_NAME = ? AND JOB_KEY = ?
+
+INSERT INTO BATCH_JOB_INSTANCE(JOB_INSTANCE_ID, JOB_NAME, JOB_KEY, VERSION)
+VALUES (?, ?, ?, ?)
+```
+
+1. 각 앱이 자기 캠페인의 `GET_LOCK`을 얻었다. 두 앱의 `JOB_NAME`은 `campaign-expand-v1`이고 `JOB_KEY`는 서로 달랐다.
+2. Spring Batch 5.2.6의 실행 생성 트랜잭션은 기본 `SERIALIZABLE`이다. MySQL은 이 트랜잭션의 일반 조회를 공유 잠금 조회로 처리했다.
+   첫 실행이라 두 키 모두 없었다. 두 세션 모두 비어 있는 유니크 인덱스 `JOB_INST_UN(JOB_NAME, JOB_KEY)`의 마지막 구간(`supremum`)에 공유 잠금 `S`를 잡았다.
+3. 두 세션이 각각 새 행을 넣으면서 상대의 공유 잠금 때문에 `X insert intention waiting`에 들어갔다. InnoDB가 한쪽 트랜잭션을 롤백했다.
+   [MySQL 8.4 격리 수준](https://dev.mysql.com/doc/refman/8.4/en/innodb-transaction-isolation-levels.html) · [인덱스 구간과 삽입 의도 잠금](https://dev.mysql.com/doc/refman/8.4/en/innodb-locking.html)
+
+`CampaignBatchSession`의 전용 `JobRepository`에서 `setIsolationLevelForCreateEnum(Isolation.REPEATABLE_READ)`를 설정했다.
+Spring Batch 5.2.6은 이 값을 `create*`와 `getLastJobExecution*`에 적용한다. 일반 조회는 트랜잭션의 일관된 스냅샷을 읽는다.
+같은 캠페인의 중복 실행은 DB 이름과 캠페인 ID로 만든 세션 잠금이 차단하고, 인스턴스 중복 생성은 `JOB_INST_UN`이 차단한다.
+청크와 체크포인트는 기존 전용 세션의 같은 트랜잭션에서 커밋한다.
+[Spring Batch 5.2.6 저장소 설정](https://github.com/spring-projects/spring-batch/blob/v5.2.6/spring-batch-core/src/main/java/org/springframework/batch/core/repository/support/AbstractJobRepositoryFactoryBean.java) · [MySQL 일관된 읽기](https://dev.mysql.com/doc/refman/8.4/en/innodb-consistent-read.html)
+
+회귀 테스트는 별도 연결에서 `SELECT ID FROM BATCH_JOB_SEQ FOR UPDATE`로 번호 할당을 잠시 보류한다.
+두 앱이 모두 기존 인스턴스 조회를 끝내고 시퀀스 행을 기다리는 동안 서로 다른 두 소유 세션을 확인한 후 잠금을 해제한다.
+이렇게 하면 실제 충돌 구간을 매번 겹치게 할 수 있다. 수정 전 5회 모두 조회 직후 공유 잠금 2개가 있었고, 수정 후 10회 모두 0개였다.
+성공 시 인스턴스와 실행은 각각 2개이고 대상·알림·발송 작업·Outbox는 각각 12행이다. 대상별 ID 매핑과 두 세션의 잠금 반환도 검사한다.
+
+```sh
+./gradlew --no-daemon --console=plain test --tests '*CampaignBatchTest.differentCampaignSessionsCanRunConcurrentlyWithoutSharingOwnership' --rerun
+```

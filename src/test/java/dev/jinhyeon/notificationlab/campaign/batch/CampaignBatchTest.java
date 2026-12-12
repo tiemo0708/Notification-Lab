@@ -65,6 +65,7 @@ import org.springframework.boot.web.servlet.context.ServletWebServerApplicationC
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.support.SendResult;
@@ -1059,18 +1060,31 @@ class CampaignBatchTest {
         var first = requested(6);
         var second = requested(6);
         var other = application(false);
-        root("CREATE TRIGGER slow_target BEFORE INSERT ON campaign_target FOR EACH ROW DO SLEEP(0.2)");
-        try (var executor = Executors.newFixedThreadPool(2)) {
+        try (var executor = Executors.newFixedThreadPool(2);
+             var gate = DriverManager.getConnection(url, "root", MYSQL.getPassword())) {
+            // Both launchers must finish the missing-instance lookup before either can allocate an ID.
+            gate.setAutoCommit(false);
+            var observer = new JdbcTemplate(new SingleConnectionDataSource(gate, true));
+            observer.queryForObject("SELECT ID FROM BATCH_JOB_SEQ FOR UPDATE", Long.class);
             var firstRun = executor.submit(() -> run(first));
-            await().atMost(Duration.ofSeconds(5)).until(() -> owner(first) != null);
             var secondRun = executor.submit(() -> other.getBean(CampaignBatchService.class).execute(second.campaignId()));
+            await().atMost(Duration.ofSeconds(10)).until(() -> observer.queryForObject("""
+                    SELECT COUNT(DISTINCT THREAD_ID) FROM performance_schema.data_locks
+                    WHERE OBJECT_SCHEMA = DATABASE() AND OBJECT_NAME = 'BATCH_JOB_SEQ' AND LOCK_STATUS = 'WAITING'
+                    """, Integer.class) == 2);
+            Long firstOwner = owner(first);
+            assertThat(firstOwner).isNotNull();
+            assertThat(owner(second)).isNotNull().isNotEqualTo(firstOwner);
+            gate.rollback();
+
             assertThat(firstRun.get(15, TimeUnit.SECONDS).getStatus()).isEqualTo(BatchStatus.COMPLETED);
             assertThat(secondRun.get(15, TimeUnit.SECONDS).getStatus()).isEqualTo(BatchStatus.COMPLETED);
-        } finally { root("DROP TRIGGER slow_target"); }
+        }
         assertRows(12);
         assertIdentities(first);
         assertIdentities(second);
-        assertThat(db().queryForObject("SELECT COUNT(*) FROM BATCH_JOB_INSTANCE", Integer.class)).isEqualTo(2);
+        assertThat(count("SELECT COUNT(*) FROM BATCH_JOB_INSTANCE")).isEqualTo(2);
+        assertThat(count("SELECT COUNT(*) FROM BATCH_JOB_EXECUTION")).isEqualTo(2);
         assertThat(owner(first)).isNull();
         assertThat(owner(second)).isNull();
     }

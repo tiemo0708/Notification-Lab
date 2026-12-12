@@ -18,6 +18,7 @@ import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.transaction.annotation.Isolation;
 
 /** One synchronous run, one non-reconnecting physical session for ownership and all durable work. */
 final class CampaignBatchSession implements AutoCloseable {
@@ -49,6 +50,9 @@ final class CampaignBatchSession implements AutoCloseable {
         factory.setDataSource(source);
         factory.setTransactionManager(transactions);
         factory.setDatabaseType("MYSQL");
+        // GET_LOCK already excludes a second launcher for this campaign. Use snapshot reads so
+        // missing job keys for different campaigns don't share a SERIALIZABLE gap lock on JOB_INST_UN.
+        factory.setIsolationLevelForCreateEnum(Isolation.REPEATABLE_READ);
         // MySQL's incrementer commits its own transaction. Never let it commit the run's connection.
         // Only sequence numbers use the pool; no business rows or execution metadata use it.
         factory.setIncrementerFactory(new DefaultDataFieldMaxValueIncrementerFactory(sequences));

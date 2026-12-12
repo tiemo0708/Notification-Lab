@@ -3834,3 +3834,12 @@ Mock 직접 발송에서 실패 요청의 묶음 번호·작성자 스레드·�
 
 - 캠페인 앱에서 현재 FCM 수락 미확정 건수와 가장 오래된 미확정 건의 대기 시간을 Prometheus 게이지로 공개했다. 로컬에서 영수증 파일 완성 전 Worker 종료를 재현한 뒤 최초 관측은 1건·2.348233초, 등록 직전은 1건·7.352734초, 등록 뒤는 0건·0초였다. 같은 Worker에서 Kafka 미처리 0건과 재발송·중복 수락 0건을 확인했다. [지표 및 실험 기록](FCM_DEVICE_SMOKE.md#fcm-수락-미확정-지표)
 - `09ceb23`에서 이 변경만 적용한 별도 체크아웃에서 `./gradlew --no-daemon --console=plain test --tests '*PreparedFcmCampaignIntegrationTest' --tests '*FcmPushProviderTest' --tests '*MonitoringIntegrationTest'`를 실행했다. 4분 6초에 12개가 새로 통과했고 실패·오류·스킵은 각각 0개였다.
+- `4d06bbb`를 main에 푸시한 뒤 Tests #18의 첫 실행에서 458개 중 캠페인 동시 실행 테스트 1개가 `CannotAcquireLockException`으로 실패했다. FCM 영수증 파일 완성 전 종료 테스트는 통과했다. 같은 커밋으로 실패 작업을 재실행한 결과 Gradle 빌드는 34분 48초에 성공했고 458개 통과, 실패·스킵 각각 0개를 확인했다. [첫 실행](https://github.com/tiemo0708/Notification-Lab/actions/runs/48920428847/job/150457990426) · [재실행](https://github.com/tiemo0708/Notification-Lab/actions/runs/48920428847/job/150468895293)
+
+## 2026-12-12 - 서로 다른 캠페인의 동시 시작 교착 상태 재현과 수정
+
+- `4d06bbb` 격리본에서 Java 21과 Testcontainers의 MySQL 8.4.8·Kafka 4.0.2·Redis 7.4.11을 사용했다. 두 앱이 새 DB에 각각 합성 대상 6명씩 청크 3건으로 인계했다. JUnit 반복과 잠금 수집은 임시 사본에서 실행했다.
+- 첫 소유권 확인 뒤 두 번째를 시작한 기존 순서에서는 수정 전 20회 모두 성공했다. 두 스레드를 `CyclicBarrier`로 동시 출발시키면 10회 모두 `CannotAcquireLockException`이 발생했다. 각 회차에서 서로 다른 키의 두 `BATCH_JOB_INSTANCE` 삽입이 `JOB_INST_UN`의 같은 구간에서 교착 상태에 빠졌다.
+- 회귀 테스트는 별도 세션이 번호 할당을 잡아 두 앱의 인스턴스 조회 시점을 맞춘다. 수정 전 5회 모두 두 공유 잠금과 교착 상태를 확인했다. 캠페인 전용 `JobRepository`의 생성·마지막 실행 조회에 `REPEATABLE_READ`를 적용한 뒤 같은 시점의 공유 잠금이 10회 모두 0개였다. 기존 순서 20회, 동시 출발 10회, 조회 직후 동기화 10회 모두 성공했다. 회차별로 알림·작업·대상·Outbox 각 12행, 대상별 ID와 소유권 해제를 대조했다. [SQL과 재현 명령](S7_CAMPAIGN_RECOVERY.md#서로-다른-캠페인의-동시-시작과-mysql-교착-상태)
+- 임시 반복·수집 코드를 제거하고 `4d06bbb`에 이번 Java 변경만 적용한 격리본에서 `./gradlew --offline --no-daemon --console=plain build --rerun-tasks`를 실행했다. 26분 39초에 Gradle 작업 10개 실행, `CampaignBatchTest` 34개를 포함한 전체 458개 통과, 실패·오류·스킵 각 0개를 확인했다.
+- 기존 로컬 변경이 있는 작업 폴더에서도 `./gradlew --offline --no-daemon --console=plain test --tests '*CampaignBatchTest.differentCampaignSessionsCanRunConcurrentlyWithoutSharingOwnership' --tests '*CampaignBatchTest.repositoryRejectsSecondApplicationWhileSameInstanceIsRunning' --rerun`으로 서로 다른 캠페인 동시 처리와 같은 캠페인 중복 시작 거절을 다시 검증했다. 두 테스트 모두 통과했다.
