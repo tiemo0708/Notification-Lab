@@ -54,6 +54,8 @@ import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -79,6 +81,7 @@ class PreparedFcmCampaignIntegrationTest {
     private static final Duration TIMEOUT = Duration.ofSeconds(20);
     // A forced kill can leave the old consumer in its group for the default 45-second Kafka session timeout.
     private static final Duration WORKER_TIMEOUT = Duration.ofSeconds(65);
+    private static final boolean RETRY_TIMING = Boolean.getBoolean("preparedFcm.retryTiming");
     private static final ObjectMapper JSON = new ObjectMapper();
 
     // Each test owns its consumer group and topic because failures leave records uncommitted.
@@ -459,6 +462,196 @@ class PreparedFcmCampaignIntegrationTest {
         throw new AssertionError("Worker did not reach the prepared FCM receipt rename");
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {429, 503})
+    void rejectedRequestResumesOnSameConsumerAndCommitsOnlyAfterAcceptance(int status) throws Exception {
+        try (var fake = new RejectingFcm(status, 1, true);
+             var http = HttpClient.newHttpClient();
+             var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
+             var app = start("FCM", fake.port())) {
+            var db = app.getBean(JdbcTemplate.class);
+            UUID id = publishSingleCampaign(http, app, db);
+            awaitRejection(db, id, 1, status);
+            var original = memberIds(admin);
+            assertThat(original).hasSize(1);
+            assertUncommitted(admin);
+            assertThat(fake.calls).hasSize(1);
+            assertThat(fake.accepted).isEmpty();
+            assertThat(db.queryForObject("""
+                    SELECT fcm_retry_at > UTC_TIMESTAMP(6) FROM prepared_campaign_batch WHERE campaign_id=?
+                    """, Boolean.class, id.toString())).isTrue();
+            if (!RETRY_TIMING) advanceRetry(db, id);
+            await().atMost(Duration.ofSeconds(90)).pollInterval(Duration.ofMillis(500))
+                    .until(() -> committed(admin) == 1);
+            var stored = savedBatch(db, id);
+            assertThat(stored.get("delivery_status")).isEqualTo("ACCEPTED");
+            assertThat(stored.get("fcm_acceptance_unknown_at")).isNull();
+            assertThat(stored.get("fcm_retry_at")).isNull();
+            assertThat(stored.get("fcm_rejections")).isEqualTo(1);
+            var receipt = JSON.readTree((byte[]) stored.get("receipt"));
+            assertThat(receipt.path("providerMessageId").asText()).isEqualTo(MESSAGE);
+            assertThat(receipt.path("notificationId").asText()).isEqualTo(id.toString());
+            assertThat(endOffset(admin)).isOne();
+            assertThat(memberIds(admin)).isEqualTo(original);
+            assertThat(fake.calls).hasSize(2);
+            assertThat(fake.accepted).containsExactly(id);
+            if (RETRY_TIMING) assertThat(fake.intervalMillis(1)).isGreaterThanOrEqualTo(60_000);
+            System.out.printf("FCM_RETRY status=%d real_wait=%b interval_ms=%d calls=%d accepted=%d end=%d committed=%d%n",
+                    status, RETRY_TIMING, fake.intervalMillis(1), fake.calls.size(), fake.accepted.size(),
+                    endOffset(admin), committed(admin));
+            publishReplay(id);
+            await().atMost(TIMEOUT).until(() -> committed(admin) == 2);
+            assertThat(fake.calls).hasSize(2);
+            assertThat(fake.accepted).containsExactly(id);
+        }
+    }
+
+    @Test
+    void repeatedUnavailableStopsAtThreeAndStaysRejectedAcrossRestart() throws Exception {
+        try (var fake = new RejectingFcm(503, 3, true);
+             var http = HttpClient.newHttpClient();
+             var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
+             var app = start("FCM", fake.port(), "--app.async.worker-enabled=false")) {
+            var db = app.getBean(JdbcTemplate.class);
+            UUID id = publishSingleCampaign(http, app, db);
+            var worker = startWorker(fake.port(), "unavailable.log");
+            try {
+                for (int attempt = 1; attempt <= 2; attempt++) {
+                    awaitRejection(db, id, attempt, 503);
+                    assertUncommitted(admin);
+                    if (!RETRY_TIMING) advanceRetry(db, id);
+                }
+                awaitWorkerLog(worker, "unavailable.log", "rejection has no remaining attempts");
+                await().atMost(TIMEOUT).until(() -> memberIds(admin).isEmpty());
+            } finally {
+                stopWorker(worker);
+            }
+            var rejected = savedBatch(db, id);
+            assertThat(rejected.get("delivery_status")).isEqualTo("REJECTED");
+            assertThat(rejected.get("fcm_last_rejection")).isEqualTo(503);
+            assertThat(rejected.get("fcm_rejections")).isEqualTo(3);
+            assertThat(rejected.get("fcm_retry_at")).isNull();
+            assertThat(rejected.get("fcm_acceptance_unknown_at")).isNull();
+            assertThat(rejected.get("receipt")).isNull();
+            assertUncommitted(admin);
+            runWorkerUntilStopped(fake.port(), admin, "exhausted.log", "rejection has no remaining attempts");
+            assertThat(savedBatch(db, id)).isEqualTo(rejected);
+            assertThat(fake.calls).hasSize(3);
+            assertThat(fake.accepted).isEmpty();
+            assertUncommitted(admin);
+            if (RETRY_TIMING) {
+                assertThat(fake.intervalMillis(1)).isGreaterThanOrEqualTo(10_000);
+                assertThat(fake.intervalMillis(2)).isGreaterThanOrEqualTo(20_000);
+            }
+            System.out.printf("FCM_EXHAUSTED real_wait=%b intervals_ms=%d,%d calls=%d accepted=%d end=%d committed=none%n",
+                    RETRY_TIMING, fake.intervalMillis(1), fake.intervalMillis(2), fake.calls.size(),
+                    fake.accepted.size(), endOffset(admin));
+        }
+    }
+
+    @Test
+    void restartKeepsRetryDeadlineAndLostRetryResponseCannotSendAgain() throws Exception {
+        try (var fake = new RejectingFcm(429, 1, false);
+             var http = HttpClient.newHttpClient();
+             var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
+             var app = start("FCM", fake.port(), "--app.async.worker-enabled=false")) {
+            var db = app.getBean(JdbcTemplate.class);
+            UUID id = publishSingleCampaign(http, app, db);
+            var first = startWorker(fake.port(), "first-rejection.log");
+            try {
+                awaitWorkerLog(first, "first-rejection.log", "waiting for a scheduled mock retry");
+            } finally {
+                stopWorker(first);
+            }
+            var waiting = savedBatch(db, id);
+            assertThat(waiting.get("delivery_status")).isEqualTo("RETRY_WAIT");
+            assertThat(waiting.get("fcm_retry_at")).isNotNull();
+            var restarted = startWorker(fake.port(), "lost-retry.log");
+            try {
+                awaitWorkerLog(restarted, "lost-retry.log", "waiting for a scheduled mock retry");
+                assertThat(savedBatch(db, id)).isEqualTo(waiting);
+                assertThat(fake.calls).hasSize(1);
+                assertUncommitted(admin);
+                advanceRetry(db, id);
+                awaitWorkerLog(restarted, "lost-retry.log", "waiting for a confirmed receipt");
+            } finally {
+                stopWorker(restarted);
+            }
+            var unresolved = savedBatch(db, id);
+            assertUnknownAcceptance(unresolved);
+            assertThat(unresolved.get("fcm_retry_at")).isNull();
+            assertThat(directory.resolve("sent.retry-1")).hasContent(id.toString());
+            runWorkerUntilPaused(fake.port(), admin, "unresolved-retry.log");
+            assertThat(savedBatch(db, id)).isEqualTo(unresolved);
+            assertThat(fake.calls).hasSize(2);
+            assertThat(fake.accepted).containsExactly(id);
+            assertUncommitted(admin);
+            System.out.printf("FCM_RETRY_LOST calls=%d accepted=%d state=%s end=%d committed=none%n",
+                    fake.calls.size(), fake.accepted.size(), unresolved.get("delivery_status"), endOffset(admin));
+        }
+    }
+
+    private static void awaitRejection(JdbcTemplate db, UUID id, int count, int status) {
+        await().atMost(WORKER_TIMEOUT).untilAsserted(() -> {
+            var batch = savedBatch(db, id);
+            assertThat(batch.get("delivery_status")).isEqualTo("RETRY_WAIT");
+            assertThat(batch.get("fcm_acceptance_unknown_at")).isNull();
+            assertThat(batch.get("fcm_rejections")).isEqualTo(count);
+            assertThat(batch.get("fcm_last_rejection")).isEqualTo(status);
+            assertThat(batch.get("fcm_retry_at")).isNotNull();
+        });
+    }
+
+    private static void advanceRetry(JdbcTemplate db, UUID id) {
+        assertThat(db.update("""
+                UPDATE prepared_campaign_batch SET fcm_retry_at=UTC_TIMESTAMP(6)
+                WHERE campaign_id=? AND delivery_status='RETRY_WAIT'
+                """, id.toString())).isOne();
+    }
+
+    private static final class RejectingFcm implements AutoCloseable {
+        private final HttpServer server;
+        private final Queue<Long> calls = new ConcurrentLinkedQueue<>();
+        private final Queue<UUID> accepted = new ConcurrentLinkedQueue<>();
+
+        RejectingFcm(int status, int refusals, boolean reply) throws IOException {
+            server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server.createContext("/send", exchange -> {
+                try (exchange) {
+                    calls.add(System.nanoTime());
+                    var payload = JSON.readTree(exchange.getRequestBody());
+                    boolean outage = RETRY_TIMING && refusals == 1 && reply
+                            && System.nanoTime() - calls.element() < TimeUnit.SECONDS.toNanos(60);
+                    if (calls.size() <= refusals || outage) {
+                        if (refusals == 1) exchange.getResponseHeaders().set("Retry-After", "60");
+                        var body = JSON.writeValueAsBytes(Map.of("error", Map.of("code", status,
+                                "status", status == 429 ? "RESOURCE_EXHAUSTED" : "UNAVAILABLE")));
+                        exchange.getResponseHeaders().set("Content-Type", "application/json");
+                        exchange.sendResponseHeaders(status, body.length);
+                        exchange.getResponseBody().write(body);
+                        return;
+                    }
+                    accepted.add(UUID.fromString(payload.at("/message/data/smokeId").asText()));
+                    if (reply) {
+                        var body = JSON.writeValueAsBytes(Map.of("name", MESSAGE));
+                        exchange.sendResponseHeaders(200, body.length);
+                        exchange.getResponseBody().write(body);
+                    }
+                }
+            });
+            server.start();
+        }
+
+        int port() { return server.getAddress().getPort(); }
+
+        long intervalMillis(int attempt) {
+            var times = List.copyOf(calls);
+            return TimeUnit.NANOSECONDS.toMillis(times.get(attempt) - times.get(attempt - 1));
+        }
+
+        @Override public void close() { server.stop(0); }
+    }
+
     @Test
     void lostFcmResponseRemainsUnknownAfterWorkerProcessRestart() throws Exception {
         var httpCalls = new AtomicInteger();
@@ -670,7 +863,8 @@ class PreparedFcmCampaignIntegrationTest {
 
     private static Map<String, Object> savedBatch(JdbcTemplate db, UUID id) {
         return db.queryForMap("""
-                SELECT provider_kind, published_at, accepted_at, receipt, fcm_acceptance_unknown_at, delivery_status
+                SELECT provider_kind, published_at, accepted_at, receipt, fcm_acceptance_unknown_at, delivery_status,
+                    fcm_rejections, fcm_last_rejection, fcm_retry_at
                 FROM prepared_campaign_batch
                 WHERE campaign_id=? AND batch_no=0
                 """, id.toString());

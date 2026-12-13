@@ -58,6 +58,7 @@ tasks.named('test') {
     // Provisioning lives outside Java resources; edits must invalidate the monitoring regression.
     inputs.files(fileTree('monitoring') { include '**/*.yml', '**/*.json' }, file('compose.monitoring.yml'))
             .withPropertyName('monitoringConfiguration').withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty 'preparedFcm.retryTiming', providers.gradleProperty('preparedFcmRetryTiming').getOrElse('false')
     inputs.files(file('deploy/local/haproxy.cfg'), file('compose.topology.yml'))
             .withPropertyName('topologyConfiguration').withPathSensitivity(PathSensitivity.RELATIVE)
     doFirst {

@@ -3850,3 +3850,40 @@ Mock 직접 발송에서 실패 요청의 묶음 번호·작성자 스레드·�
 - `f4df2df` 격리본에 이번 변경을 적용했다. `./gradlew --offline --no-daemon --console=plain test --tests '*MonitoringIntegrationTest' --rerun`이 1분 4초에 통과했다. Prometheus 3.13.5의 promtool 11개 사례와 Grafana 13.3.0의 패널 25개·쿼리 30개를 검증했다.
 - 모의 FCM 수락 후 영수증 파일 완성 직전에 Worker를 강제 종료했다. 실제 60초 경과를 포함한 집중 테스트 1개가 2분 46초에 통과했다. 미확정 1건·3.737180초에 비활성, 1건·63.804578초에 경보 발생, 영수증 등록 후 0건·0초에 해제됐다. 모의 FCM 호출 1회, 고유 수락 1건, 재발송과 중복 수락 0건이었다. 같은 Worker에서 Kafka 끝 오프셋 1, 커밋 없음에서 커밋 1로 복구했다. [재현 명령과 시점별 기록](FCM_DEVICE_SMOKE.md#fcm-수락-미확정-60초-경보)
 - 같은 격리본에서 `./gradlew --offline --no-daemon --console=plain build --rerun-tasks`로 31분 39초 동안 Gradle 작업 10개를 모두 새로 실행했다. 전체 458개 통과, 실패·오류·스킵 각 0개였다. 두 번째 장애 재현에서도 60.084508초에 경보가 발생했고 등록 후 약 8.90초에 해제됐다. 모의 FCM 호출은 1회였고 Kafka 끝·커밋 오프셋은 각각 1이었다.
+
+### 준비형 FCM의 429 및 503 응답과 Worker 재시작
+
+`9e4cbac` 격리본에서 모의 FCM이 첫 요청부터 60초간 `Retry-After: 60`을 붙여 요청을 거절하고 이후 요청에는 정상 수락을 반환하도록 했다. 응답별로 합성 알림 1건, 전용 Kafka 파티션 1개, Worker 1개를 사용했다. 첫 JVM과 소비자 그룹을 확인한 뒤 같은 발송 마커로 Worker를 한 번 재시작했다. 실제 FCM에 접속하지 않았다.
+
+| 모의 응답 | 첫 요청 이후 재시작 직전 관측 | 재시작 후 경보 발생 시 최장 대기 | HTTP 호출 / 수락 | Kafka 끝 / 커밋 |
+| --- | --- | --- | --- | --- |
+| 429 | 68.124초, PENDING | 63.537초 | 1회 / 0건 | 1 / 없음 |
+| 503 | 68.097초, PENDING | 60.808초 | 1회 / 0건 | 1 / 없음 |
+
+- 처음에는 JVM이 살아 있었지만 소비자 그룹의 멤버는 0명이었다. 두 회차 모두 자동 재시도와 수락은 0건이었고 미확정 경보는 비활성이었다. 재시작하면 멤버는 한 명으로 돌아오지만 `ACCEPTANCE_UNKNOWN`으로 바뀌면서 영수증을 기다렸다. 새 경보는 DB 상태대로 발생했다.
+- [FCM 공급자](../src/main/java/dev/jinhyeon/notificationlab/provider/FcmPushProvider.java)는 요청 전에 파일을 생성한다. 두 응답을 재시도 가능으로 분류하지만 [준비형 Worker](../src/main/java/dev/jinhyeon/notificationlab/campaign/prepared/PreparedCampaignDelivery.java)는 거절 결과를 저장하지 않고 예외를 던진다. [오류 처리기](../src/main/java/dev/jinhyeon/notificationlab/campaign/prepared/PreparedFcmAcceptancePause.java)가 소비자를 중지한다. 재시작하면 같은 ID의 발송 마커만 남아 있어 공급자가 수락 여부를 미확정으로 판단한다.
+- Java 21과 Testcontainers의 MySQL 8.4.8·Kafka 4.0.2·Redis 7.4.11·Prometheus 3.13.5·Grafana 13.3.0에서 6분 2초 동안 4개 통과, 실패·오류·스킵 각 0개였다. 대조군은 정상 수락 후 재전달 시 추가 호출 0회, 수락 후 응답 유실 시 재시작 후에도 미커밋이었다. 관찰용 2개 테스트의 통과는 현상이 재현됐다는 의미다. 기본 CI에는 포함하지 않았다.
+- 이후에는 명시적 거절을 별도로 기록하고 모의 서버에서만 재시도 간격과 상한을 검증한다. 응답 유실 시 재발송 금지와 실제 발송 1회 제한은 그대로 둔다. [Firebase 재시도 지침](https://firebase.google.com/docs/cloud-messaging/scale-fcm#handling_retries) · [FCM 응답 코드](https://firebase.google.com/docs/cloud-messaging/error-codes)
+
+재현하려면 저장소 루트에서 아래 명령으로 `9e4cbac`의 임시 사본에만 [관찰용 패치](experiments/prepared-fcm-rejection-probe-9e4cbac.patch)를 적용한다.
+
+```bash
+probe_dir="$(mktemp -d)"
+git archive 9e4cbac | tar -x -C "$probe_dir"
+git -C "$probe_dir" apply "$PWD/docs/experiments/prepared-fcm-rejection-probe-9e4cbac.patch"
+(
+  cd "$probe_dir" || exit 1
+  ./gradlew --offline --no-daemon --console=plain test \
+    --tests '*PreparedFcmCampaignIntegrationTest.probe*' \
+    --tests '*PreparedFcmCampaignIntegrationTest.lostFcmResponseRemainsUnknownAfterWorkerProcessRestart' \
+    --tests '*PreparedFcmCampaignIntegrationTest.onlyTheBoundSingleCampaignSendsAndCommitsItsReceipt' --rerun
+)
+```
+
+## 2026-12-13 - 준비형 모의 FCM의 거절 기록과 자동 재시도
+
+- 앞선 `9e4cbac` 진단에서 거절과 응답 유실을 구별하지 못했다. `V16`에 거절 횟수·마지막 코드·재시도 시각을 추가했다. 모의 FCM의 `429`·`503`만 재시도하고 실제 FCM의 1회 제한은 유지했다. DB와 Kafka 처리는 분리하고, 성공은 영수증을 저장한 뒤에만 커밋한다.
+- 최초 시간 측정에서 단위 테스트 1개가 실패했다. Apache HttpClient 5.5.2가 취소된 응답을 닫으며 본문을 읽다가 `SocketException`을 던져 이미 받은 거절을 미확정으로 바꿨다. 두 단위 테스트를 임시 사본에서 60회·25회 반복했다. 모의 서버의 요청 본문을 읽지 않을 때 85회 중 33회, 끝까지 읽을 때 85회 중 31회 실패했다. 판정 결과를 먼저 보존한 뒤 같은 조건에서 각각 85회 모두 통과했다.
+- `9e4cbac`에 이번 코드만 적용한 사본에서 JSON 오류 본문을 포함한 실측으로 재검증했다. 4분 5초에 단위 테스트 10개와 통합 테스트 4개가 통과했다. 실패·오류·스킵은 각 0개였다. `429`와 `503`은 각각 61.977초·61.919초 후에 추가 요청 1회로 수락됐고 같은 소비자가 커밋했다. 각 회차에서 재전달을 추가해도 고유 수락은 1건이었다.
+- 연속 `503`은 11.910초·24.306초 간격으로 총 3번 요청한 뒤 `REJECTED`로 멈췄다. 별도 회차에서 재시도 시각의 재시작 간 보존을 확인하고 예약 시각을 앞당겨 수락 응답 유실을 재현했다. `ACCEPTANCE_UNKNOWN` 상태로 재시작해도 세 번째 호출은 없었다. 두 경우 모두 Kafka 끝 오프셋 1, 커밋 없음이었다. [실험 조건과 재현 명령](FCM_DEVICE_SMOKE.md#준비형-fcm의-거절과-재시도)
+- 이어서 같은 사본에서 `./gradlew --offline --no-daemon --console=plain build --rerun-tasks`로 Gradle 작업 10개를 모두 실행했다. 29분 41초 동안 전체 467개가 통과했고 실패·오류·스킵은 각 0개였다. 기본 테스트의 거절 복구는 DB 예약을 앞당겨 확인했다. 기존 영수증 파일 완성 전 종료 실험에서 미확정 경보는 최장 대기 63.560초에 발생했고 영수증 등록 뒤 해제됐다.

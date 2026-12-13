@@ -106,9 +106,62 @@ Worker는 기존 단건 발송 마커를 사용한다. 정상 수락을 확인�
   --tests '*PreparedFcmCampaignIntegrationTest.lostFcmResponseLeavesDeliveryPendingAfterWorkerProcessRestart'
 ```
 
+### 준비형 FCM의 거절과 재시도
+
+발송 마커는 요청을 시도했다는 증거다. 모의 FCM이 `429`나 `503`을 응답하면 서버가 이번 요청을 거절한 사실을 알 수 있다. 반면 응답을 받기 전에 연결이 끊기면 서버가 이미 수락했을 가능성이 있어 자동으로 다시 보내지 않는다.
+
+[`V16` 마이그레이션](../src/main/resources/db/migration/V16__record_prepared_fcm_rejections.sql)이 `prepared_campaign_batch`에 누적 거절 횟수, 마지막 거절 코드, 재시도 시각을 추가한다. 수락 영수증이나 최초 미확정 시각을 기록하면 예약은 해제되고 이전 거절 횟수와 코드는 남는다.
+
+| MySQL 상태 | Worker 동작 | Kafka 처리 |
+| --- | --- | --- |
+| `PENDING` | 첫 요청 전에 마커를 생성한다. | 미커밋 |
+| `RETRY_WAIT` | 명시적 거절을 저장하고 다음 시각까지 소비를 일시 정지한다. | 미커밋, 그룹 멤버 유지 |
+| `ACCEPTED` | 검증한 영수증을 파일과 MySQL에 저장한다. 같은 레코드가 다시 오면 발송을 생략한다. | DB 커밋 후 오프셋 확정 |
+| `ACCEPTANCE_UNKNOWN` | 수락 여부가 불확실하므로 확인된 영수증을 기다린다. | 미커밋, 자동 재발송 금지 |
+| `REJECTED` | 후속 요청을 허용하지 않는 거절이다. 전용 소비자를 중지하며 재시작해도 다시 전송하지 않는다. | 미커밋, 이후 레코드도 대기 |
+
+실제 FCM은 기존 마커당 HTTP 요청 1회 제한을 유지한다. `429`와 `503`을 받아도 `REJECTED`로 남는다. 자동 재시도는 테스트가 생성한 `http://127.0.0.1` 모의 서버에서만 허용한다. 첫 요청과 두 번의 재시도에 각각 별도의 마커를 원자적으로 생성한다. 재시작 시 같은 DB와 마커 디렉터리를 유지해야 한다. 거절 결과가 DB에 저장되기 전에 종료되어 마커만 남으면 안전을 위해 미확정으로 처리한다.
+
+- `429`는 첫 재시도에 최소 60초, 두 번째에 최소 120초를 기다린다. `Retry-After`가 더 길면 그 값을 우선한다.
+- `503`은 10초, 20초로 대기를 늘린다. 서버가 요청한 대기 시간이 더 길면 그 값을 적용하고, 각 단계에서 0~2초, 0~4초의 무작위 지연을 더한다.
+- [재시도 정책](../src/main/java/dev/jinhyeon/notificationlab/provider/FcmRetryPolicy.java)은 초 단위와 HTTP 날짜 형식의 `Retry-After`를 해석한다. 값이 없거나 잘못되면 기본 간격을 적용한다. 서버가 1시간을 넘게 기다리도록 요청하거나 세 번째 요청도 거절되면 재시도를 종료한다. 3회와 1시간은 이 실험에서 정한 상한이다. [Firebase의 요청 제한 및 재시도 권고](https://firebase.google.com/docs/cloud-messaging/scale-fcm#handling_retries) · [FCM 오류 코드](https://firebase.google.com/docs/cloud-messaging/error-codes) · [Retry-After 형식](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3)
+- [전용 Kafka 소비자](../src/main/java/dev/jinhyeon/notificationlab/campaign/prepared/PreparedFcmAcceptancePause.java)는 대기 중에도 그룹을 유지한다. 2초마다 MySQL의 UTC 시각과 예약을 대조하고, 재개한 Worker가 다시 기한을 확인한다. HTTP 호출 중에는 DB 트랜잭션을 유지하지 않는다. [Spring Kafka 3.3 일시 정지와 재개](https://docs.spring.io/spring-kafka/reference/3.3/kafka/pause-resume.html)
+
+```sql
+SELECT delivery_status, fcm_rejections, fcm_last_rejection, fcm_retry_at,
+       fcm_acceptance_unknown_at, accepted_at
+FROM prepared_campaign_batch WHERE provider_kind = 'FCM';
+```
+
+#### 2026-12-13 로컬 거절 후 복구 실험
+
+Java 21, MySQL 8.4.8, Kafka 4.0.2, Redis 7.4.11과 루프백 HTTP 서버를 사용했다. 회차별로 캠페인 1개, 합성 알림 1건, 전용 파티션 1개, 소비자 1개였다. 두 복구 실험에서 모의 서버는 첫 요청부터 60초 동안 `Retry-After: 60`과 JSON 오류를 반환하고 이후에는 정상 영수증을 반환했다. 간격은 모의 서버가 요청을 받은 시각끼리 비교했다.
+
+| 조건 | 요청 사이의 간격 | HTTP 호출 / 수락 | MySQL 최종 상태 | Kafka 끝 / 커밋 |
+| --- | --- | --- | --- | --- |
+| 429 후 복구 | 61.977초 | 2회 / 1건 | `ACCEPTED` | 1 / 1 |
+| 503 후 복구 | 61.919초 | 2회 / 1건 | `ACCEPTED` | 1 / 1 |
+| 헤더 없이 503 세 번 | 11.910초, 24.306초 | 3회 / 0건 | `REJECTED` | 1 / 없음 |
+| 429 후 재시도에서 수락 응답 유실 | 재시도 예약 시각을 앞당김 | 2회 / 1건 | `ACCEPTANCE_UNKNOWN` | 1 / 없음 |
+
+[수정 전](PROGRESS.md#준비형-fcm의-429-및-503-응답과-worker-재시작)에는 거절 후 소비자가 중지됐다. 수정 후 두 복구 회차 모두 예약 중에는 미커밋이었고 기존 그룹 멤버가 추가 요청 한 번으로 수락을 확인했다. 표는 최초 레코드 처리 결과다. 이후 같은 레코드를 한 번 더 발행하면 커밋 오프셋이 2가 됐고 HTTP 호출은 늘지 않았다.
+
+세 번째 거절 뒤 재시작해도 네 번째 호출은 없었다. 응답 유실 회차에서는 첫 거절 직후 재시작해 예약이 유지되는지 확인하고, 테스트 DB의 예약 시각을 현재로 당긴 다음 모의 서버가 수락 기록을 남기고 연결을 끊었다. 다시 재시작한 뒤에도 재발송은 없었다. 이 결과는 개별 알림의 복구 검증이며 대량 처리율과 단말 도착은 측정하지 않았다.
+
+```bash
+./gradlew --offline --no-daemon --console=plain test \
+  --tests '*PreparedFcmCampaignIntegrationTest.rejectedRequestResumesOnSameConsumerAndCommitsOnlyAfterAcceptance*' \
+  --tests '*PreparedFcmCampaignIntegrationTest.repeatedUnavailableStopsAtThreeAndStaysRejectedAcrossRestart' \
+  --tests '*PreparedFcmCampaignIntegrationTest.restartKeepsRetryDeadlineAndLostRetryResponseCannotSendAgain' \
+  --tests '*FcmRetryPolicyTest' --tests '*FcmPushProviderTest' \
+  -PpreparedFcmRetryTiming=true --rerun
+```
+
+기본 테스트는 전용 MySQL의 예약 시각을 앞당겨 상태 전환을 확인한다. 위 명령에서 `-PpreparedFcmRetryTiming=true`를 사용하면 앞의 세 회차는 실제 시간을 기다린다. XML의 `FCM_RETRY`, `FCM_EXHAUSTED`, `FCM_RETRY_LOST`에 호출·수락·오프셋 결과가 남는다.
+
 ### FCM 수락 미확정 상태와 Worker 재시작
 
-`V15`는 `prepared_campaign_batch.fcm_acceptance_unknown_at`에 미확정 상태를 처음 저장한 시각을 남긴다. MySQL이 이 시각과 `accepted_at`을 바탕으로 `delivery_status`를 계산한다. 수락 영수증이 저장된 행은 `ACCEPTED`, 미확정 시각만 있는 행은 `ACCEPTANCE_UNKNOWN`, 두 시각이 비어 있는 행은 `PENDING`으로 조회된다. [MySQL 8.4 생성 열](https://dev.mysql.com/doc/refman/8.4/en/create-table-generated-columns.html)
+`V15`는 `prepared_campaign_batch.fcm_acceptance_unknown_at`에 미확정 상태를 처음 저장한 시각을 남긴다. MySQL이 이 시각과 `accepted_at`을 바탕으로 `delivery_status`를 계산한다. 수락 영수증이 저장된 행은 `ACCEPTED`, 미확정 시각만 있는 행은 `ACCEPTANCE_UNKNOWN`이다. 두 시각이 비어 있으면 `V15`에서는 `PENDING`이었고 `V16`부터는 거절 기록과 예약 여부도 확인한다. [MySQL 8.4 생성 열](https://dev.mysql.com/doc/refman/8.4/en/create-table-generated-columns.html)
 
 2026-12-11에 같은 로컬 구성과 모의 FCM으로 각 회차 한 건을 재현했다. 첫 Worker JVM의 종료 전후에 같은 MySQL·Kafka와 발송 마커를 사용했다.
 

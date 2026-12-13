@@ -81,6 +81,53 @@ class FcmPushProviderTest {
     }
 
     @Test
+    void retryRequiresTheOriginalMarkerAndEachAttemptIsClaimedOnlyOnce() throws Exception {
+        var calls = new AtomicInteger();
+        var settings = settings();
+        var request = notification();
+        try (var server = server(exchange -> {
+            calls.incrementAndGet();
+            exchange.getResponseHeaders().add("Retry-After", "77");
+            respond(exchange, 429, "{}");
+        }); var first = provider(settings, server); var second = provider(settings, server);
+             var executor = Executors.newFixedThreadPool(2)) {
+            assertThat(first.sendPrepared(request, 1).result().errorCode()).isEqualTo("FCM_LAB_RETRY_NOT_ALLOWED");
+            var outcome = first.sendPrepared(request, 0);
+            assertThat(outcome.result().errorCode()).isEqualTo("FCM_HTTP_429");
+            var rejection = outcome.rejection();
+            assertThat(rejection.httpStatus()).isEqualTo(429);
+            assertThat(rejection.retryDelay().toSeconds()).isEqualTo(77);
+            assertThat(first.sendPrepared(notification(), 1).result().errorCode()).isEqualTo("FCM_LAB_RETRY_NOT_ALLOWED");
+            assertThat(first.sendPrepared(request, 3).result().errorCode()).isEqualTo("FCM_LAB_RETRY_NOT_ALLOWED");
+            var left = executor.submit(() -> first.sendPrepared(request, 1));
+            var right = executor.submit(() -> second.sendPrepared(request, 1));
+            assertThat(new String[]{left.get().result().errorCode(), right.get().result().errorCode()})
+                    .containsExactlyInAnyOrder("FCM_HTTP_429", "FCM_LAB_SEND_LIMIT_REACHED");
+            assertThat(first.send(request).errorCode()).isEqualTo("FCM_LAB_SEND_LIMIT_REACHED");
+            assertThat(calls.get()).isEqualTo(2);
+        }
+    }
+
+    @Test
+    void aRetryCannotUseAnEndpointOutsideTheExplicitIpv4Mock() throws Exception {
+        var settings = settings();
+        var request = notification();
+        var calls = new AtomicInteger();
+        try (var server = server(exchange -> {
+            calls.incrementAndGet();
+            respond(exchange, 503, "{}");
+        }); var normal = new FcmPushProvider(settings, MAPPER,
+                URI.create("http://localhost:" + server.http().getAddress().getPort() + "/v1/send"))) {
+            var first = normal.sendPrepared(request, 0);
+            assertThat(first.result().errorCode()).isEqualTo("FCM_HTTP_503");
+            assertThat(first.rejection().retryDelay().isZero()).isTrue();
+            assertThat(normal.sendPrepared(request, 1).result().errorCode()).isEqualTo("FCM_LAB_RETRY_NOT_ALLOWED");
+            assertThat(normal.send(request).errorCode()).isEqualTo("FCM_LAB_SEND_LIMIT_REACHED");
+            assertThat(calls.get()).isOne();
+        }
+    }
+
+    @Test
     void lostResponseCannotSendAgainAfterRestart() throws Exception {
         var calls = new AtomicInteger();
         var settings = settings();

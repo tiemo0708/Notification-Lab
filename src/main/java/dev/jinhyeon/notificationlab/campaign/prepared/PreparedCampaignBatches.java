@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.jinhyeon.notificationlab.campaign.Campaign;
 import dev.jinhyeon.notificationlab.config.ProviderProperties;
+import dev.jinhyeon.notificationlab.provider.FcmPushProvider.Rejection;
 import dev.jinhyeon.notificationprotocol.PreparedPushBatch;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -34,8 +35,9 @@ public class PreparedCampaignBatches {
     }
 
     record Key(UUID campaignId, int batch) { }
-    enum DeliveryStatus { PENDING, ACCEPTED, ACCEPTANCE_UNKNOWN }
-    record Batch(PreparedPushBatch.Plan plan, byte[] payload, byte[] digest, DeliveryStatus status) { }
+    enum DeliveryStatus { PENDING, RETRY_WAIT, REJECTED, ACCEPTED, ACCEPTANCE_UNKNOWN }
+    record Batch(PreparedPushBatch.Plan plan, byte[] payload, byte[] digest, DeliveryStatus status,
+                 int fcmRejections, boolean fcmRetryDue) { }
     record FcmReceipt(UUID notificationId, String providerMessageId) { }
     record FcmAcceptanceBacklog(double count, double oldestWaitSeconds) { }
     enum Reconciliation { RECORDED, ALREADY_RECORDED, NO_UNCONFIRMED_BATCH, CONFLICTING_RECEIPT }
@@ -98,23 +100,39 @@ public class PreparedCampaignBatches {
 
     Batch read(Key key, ProviderProperties.Mode provider) {
         return jdbc.query("""
-                SELECT c.target_count, b.payload, b.request_hash, b.delivery_status
+                SELECT c.target_count, b.payload, b.request_hash, b.delivery_status, b.fcm_rejections,
+                    b.fcm_retry_at <= UTC_TIMESTAMP(6) AS fcm_retry_due
                 FROM prepared_campaign_batch b JOIN campaign c ON c.campaign_id = b.campaign_id
                 WHERE b.campaign_id=? AND b.batch_no=? AND b.provider_kind=? AND c.start_requested_at IS NOT NULL
                     AND (c.scheduled_at IS NULL OR c.scheduled_at <= UTC_TIMESTAMP(6))
                 """, (row, index) -> new Batch(new PreparedPushBatch.Plan(key.campaignId(), row.getInt(1),
-                        PreparedPushBatch.PAGE_SIZE), row.getBytes(2), row.getBytes(3), DeliveryStatus.valueOf(row.getString(4))),
+                        PreparedPushBatch.PAGE_SIZE), row.getBytes(2), row.getBytes(3), DeliveryStatus.valueOf(row.getString(4)),
+                        row.getInt(5), row.getBoolean(6)),
                 key.campaignId().toString(), key.batch(), provider.name()).stream().findFirst()
                 .orElseThrow(() -> new IllegalStateException("No released prepared campaign batch"));
     }
 
     @Transactional
-    public void recordFcmAcceptanceUnknown(Key key) {
-        jdbc.update("""
-                UPDATE prepared_campaign_batch SET fcm_acceptance_unknown_at=UTC_TIMESTAMP(6)
-                WHERE campaign_id=? AND batch_no=? AND provider_kind='FCM'
+    public void recordFcmRejection(Key key, int previousRejections, Rejection rejection) {
+        long delayMicros = rejection.retryDelay().toMillis() * 1000;
+        int changed = jdbc.update("""
+                UPDATE prepared_campaign_batch
+                SET fcm_last_rejection=?, fcm_rejections=fcm_rejections+1,
+                    fcm_retry_at=TIMESTAMPADD(MICROSECOND, NULLIF(?, 0), UTC_TIMESTAMP(6))
+                WHERE campaign_id=? AND batch_no=? AND provider_kind='FCM' AND fcm_rejections=?
                     AND accepted_at IS NULL AND fcm_acceptance_unknown_at IS NULL
-                """, key.campaignId().toString(), key.batch());
+                    AND (fcm_rejections=0 OR fcm_retry_at <= UTC_TIMESTAMP(6))
+                """, rejection.httpStatus(), delayMicros, key.campaignId().toString(), key.batch(), previousRejections);
+        if (changed != 1) throw new IllegalStateException("Stale prepared FCM rejection");
+    }
+
+    @Transactional
+    public void recordFcmAcceptanceUnknown(Key key, int previousRejections) {
+        jdbc.update("""
+                UPDATE prepared_campaign_batch SET fcm_acceptance_unknown_at=UTC_TIMESTAMP(6), fcm_retry_at=NULL
+                WHERE campaign_id=? AND batch_no=? AND provider_kind='FCM' AND fcm_rejections=?
+                    AND accepted_at IS NULL AND fcm_acceptance_unknown_at IS NULL
+                """, key.campaignId().toString(), key.batch(), previousRejections);
     }
 
     FcmAcceptanceBacklog fcmAcceptanceBacklog() {
@@ -128,10 +146,11 @@ public class PreparedCampaignBatches {
                 Math.max(0, row.getLong("oldest_wait_micros")) / 1_000_000.0));
     }
 
-    boolean isFcmAccepted(Key key) {
+    boolean canResumeFcm(Key key) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM prepared_campaign_batch
-                    WHERE campaign_id=? AND batch_no=? AND provider_kind='FCM' AND accepted_at IS NOT NULL)
+                    WHERE campaign_id=? AND batch_no=? AND provider_kind='FCM'
+                        AND (accepted_at IS NOT NULL OR fcm_retry_at <= UTC_TIMESTAMP(6)))
                 """, Boolean.class, key.campaignId().toString(), key.batch()));
     }
 
@@ -155,7 +174,7 @@ public class PreparedCampaignBatches {
     @Transactional
     public void complete(Key key, Instant acceptedAt, byte[] receipt, boolean replayed) {
         int updated = jdbc.update("""
-                UPDATE prepared_campaign_batch SET receipt=?, accepted_at=?, replayed=?
+                UPDATE prepared_campaign_batch SET receipt=?, accepted_at=?, replayed=?, fcm_retry_at=NULL
                 WHERE campaign_id=? AND batch_no=? AND receipt IS NULL
                 """, receipt, LocalDateTime.ofInstant(acceptedAt, ZoneOffset.UTC), replayed,
                 key.campaignId().toString(), key.batch());

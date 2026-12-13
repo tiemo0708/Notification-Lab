@@ -14,7 +14,7 @@ import org.springframework.kafka.listener.CommonContainerStoppingErrorHandler;
 import org.springframework.kafka.listener.MessageListenerContainer;
 import org.springframework.scheduling.annotation.Scheduled;
 
-/** Waits for the receipt of the one record blocking the dedicated FCM listener. */
+/** Retains the uncommitted record while awaiting a receipt or a scheduled mock retry. */
 final class PreparedFcmAcceptancePause {
     private static final Logger log = LoggerFactory.getLogger(PreparedFcmAcceptancePause.class);
     private static final int CHECK_DELAY_MS = 2_000;
@@ -23,12 +23,20 @@ final class PreparedFcmAcceptancePause {
 
     private record Waiting(MessageListenerContainer container, Key key) { }
 
-    static final class AwaitingReceipt extends RuntimeException {
+    static final class AwaitingFcm extends RuntimeException {
         private final Key key;
 
-        AwaitingReceipt(Key key) {
-            super("Prepared FCM lab is waiting for a confirmed receipt");
+        private AwaitingFcm(Key key, String reason) {
+            super(reason);
             this.key = key;
+        }
+
+        static AwaitingFcm receipt(Key key) {
+            return new AwaitingFcm(key, "Prepared FCM lab is waiting for a confirmed receipt");
+        }
+
+        static AwaitingFcm retry(Key key) {
+            return new AwaitingFcm(key, "Prepared FCM lab is waiting for a scheduled mock retry");
         }
     }
 
@@ -47,7 +55,7 @@ final class PreparedFcmAcceptancePause {
             @Override
             public boolean handleOne(Exception failure, ConsumerRecord<?, ?> record, Consumer<?, ?> consumer,
                                      MessageListenerContainer container) {
-                if (NestedExceptionUtils.getMostSpecificCause(failure) instanceof AwaitingReceipt pending) {
+                if (NestedExceptionUtils.getMostSpecificCause(failure) instanceof AwaitingFcm pending) {
                     pause(container, pending);
                 } else {
                     super.handleRemaining(failure, List.of(record), consumer, container);
@@ -57,20 +65,20 @@ final class PreparedFcmAcceptancePause {
         };
     }
 
-    private synchronized void pause(MessageListenerContainer container, AwaitingReceipt pending) {
+    private synchronized void pause(MessageListenerContainer container, AwaitingFcm pending) {
         container.pause();
         waiting = new Waiting(container, pending.key);
         log.warn(pending.getMessage());
     }
 
     @Scheduled(fixedDelay = CHECK_DELAY_MS)
-    void resumeConfirmed() {
+    void resumeWhenReady() {
         var current = waiting;
         if (current == null) return;
         try {
-            if (batches.isFcmAccepted(current.key())) resume(current);
+            if (batches.canResumeFcm(current.key())) resume(current);
         } catch (DataAccessException unavailable) {
-            // Keep the pending offset while MySQL cannot confirm the state.
+            // Keep the pending offset until MySQL confirms the state.
         }
     }
 

@@ -1,0 +1,107 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/provider/PreparedFcmCampaignIntegrationTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/provider/PreparedFcmCampaignIntegrationTest.java
+@@ -460,6 +460,104 @@
+     }
+
+     @Test
++    void probeQuotaRejected() throws Exception {
++        observeRefusal(429);
++    }
++
++    @Test
++    void probeServiceUnavailable() throws Exception {
++        observeRefusal(503);
++    }
++
++    private void observeRefusal(int status) throws Exception {
++        var calls = new AtomicInteger();
++        var accepted = new AtomicInteger();
++        var first = new java.util.concurrent.atomic.AtomicLong();
++        var fake = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
++        fake.createContext("/send", exchange -> {
++            try (exchange) {
++                calls.incrementAndGet();
++                JSON.readTree(exchange.getRequestBody());
++                first.compareAndSet(0, System.nanoTime());
++                boolean available = System.nanoTime() - first.get() >= Duration.ofSeconds(60).toNanos();
++                byte[] response;
++                if (available) {
++                    accepted.incrementAndGet();
++                    response = JSON.writeValueAsBytes(Map.of("name", MESSAGE));
++                } else {
++                    exchange.getResponseHeaders().set("Retry-After", "60");
++                    String error = status == 429 ? "QUOTA_EXCEEDED" : "UNAVAILABLE";
++                    response = JSON.writeValueAsBytes(Map.of("error", Map.of("code", status,
++                            "status", status == 429 ? "RESOURCE_EXHAUSTED" : "UNAVAILABLE",
++                            "details", List.of(Map.of("@type","type.googleapis.com/google.firebase.fcm.v1.FcmError",
++                                    "errorCode", error)))));
++                }
++                exchange.getResponseHeaders().set("Content-Type", "application/json");
++                exchange.sendResponseHeaders(available ? 200 : status, response.length);
++                exchange.getResponseBody().write(response);
++            }
++        });
++        fake.start();
++        int port = fake.getAddress().getPort();
++        try (var http = HttpClient.newHttpClient();
++             var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
++             var api = start("FCM", port, "--app.async.worker-enabled=false");
++             var monitoring = new MonitoringStack()) {
++            monitoring.start(directory, Map.of("CAMPAIGN", api.getWebServer().getPort()));
++            var db = api.getBean(JdbcTemplate.class);
++            UUID id = publishSingleCampaign(http, api, db);
++            Process original = startWorker(port, "first.log");
++            try {
++                awaitWorkerLog(original, "first.log", "FCM_HTTP_" + status);
++                await().atMost(TIMEOUT).until(() -> memberIds(admin).isEmpty());
++                assertThat(directory.resolve("sent")).hasContent(id.toString());
++                assertUncommitted(admin);
++                System.out.printf("FCM_REJECT code=%d stage=rejected calls=%d accepted=%d status=%s consumer_members=%d end=%d committed=none%n",
++                        status,calls.get(),accepted.get(),savedBatch(db,id).get("delivery_status"),memberIds(admin).size(),endOffset(admin));
++                await().atMost(Duration.ofSeconds(75)).pollInterval(Duration.ofSeconds(1))
++                        .until(() -> System.nanoTime() - first.get() >= Duration.ofSeconds(66).toNanos());
++                awaitFcmAlert(http,monitoring,"inactive",0,TIMEOUT);
++                assertThat(original.isAlive()).isTrue();
++                assertThat(memberIds(admin)).isEmpty();
++                var pending = savedBatch(db, id);
++                assertThat(pending.get("delivery_status")).isEqualTo("PENDING");
++                assertThat(pending.get("fcm_acceptance_unknown_at")).isNull();
++                assertThat(pending.get("receipt")).isNull();
++                assertUncommitted(admin);
++                assertThat(calls.get()).isOne();
++                assertThat(accepted.get()).isZero();
++                System.out.printf("FCM_REJECT code=%d stage=healthy_after_delay elapsed_ms=%d calls=%d accepted=%d status=%s consumer_members=%d end=%d committed=none%n",
++                        status,TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-first.get()),calls.get(),accepted.get(),
++                        pending.get("delivery_status"),memberIds(admin).size(),endOffset(admin));
++            } finally {
++                stopWorker(original);
++            }
++            Process restarted = startWorker(port, "second.log");
++            try {
++                awaitWorkerLog(restarted,"second.log","Prepared FCM lab is waiting for a confirmed receipt");
++                assertUnknownAcceptance(savedBatch(db,id));
++                assertUncommitted(admin);
++                awaitFcmAlert(http,monitoring,"inactive",1,TIMEOUT);
++                awaitFcmAlert(http,monitoring,"firing",1,Duration.ofSeconds(90));
++                assertThat(restarted.isAlive()).isTrue();
++                assertThat(memberIds(admin)).hasSize(1);
++                assertThat(calls.get()).isOne();
++                assertThat(accepted.get()).isZero();
++                assertUnknownAcceptance(savedBatch(db,id));
++                assertUncommitted(admin);
++                assertThat(directory.resolve("sent.receipt.json")).doesNotExist();
++                System.out.printf("FCM_REJECT code=%d stage=restarted elapsed_ms=%d calls=%d accepted=%d status=%s consumer_members=%d end=%d committed=none%n",
++                        status,TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-first.get()),calls.get(),accepted.get(),
++                        savedBatch(db,id).get("delivery_status"),memberIds(admin).size(),endOffset(admin));
++            } finally {
++                stopWorker(restarted);
++            }
++        } finally {
++            fake.stop(0);
++        }
++    }
++
++    @Test
+     void lostFcmResponseRemainsUnknownAfterWorkerProcessRestart() throws Exception {
+         var httpCalls = new AtomicInteger();
+         var accepted = new ConcurrentLinkedQueue<ProviderAcceptance>();

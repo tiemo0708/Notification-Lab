@@ -3,7 +3,7 @@ package dev.jinhyeon.notificationlab.campaign.prepared;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.jinhyeon.notificationlab.campaign.prepared.PreparedCampaignBatches.DeliveryStatus;
 import dev.jinhyeon.notificationlab.campaign.prepared.PreparedCampaignBatches.FcmReceipt;
-import dev.jinhyeon.notificationlab.campaign.prepared.PreparedFcmAcceptancePause.AwaitingReceipt;
+import dev.jinhyeon.notificationlab.campaign.prepared.PreparedFcmAcceptancePause.AwaitingFcm;
 import dev.jinhyeon.notificationlab.config.FcmLabProperties;
 import dev.jinhyeon.notificationlab.config.ProviderProperties;
 import dev.jinhyeon.notificationlab.provider.FcmPushProvider;
@@ -212,20 +212,30 @@ class PreparedCampaignDelivery {
             UUID notificationId = batch.plan().notificationId(0);
             var acceptance = receiptFile.read(notificationId);
             if (acceptance == null) {
-                if (batch.status() == DeliveryStatus.ACCEPTANCE_UNKNOWN) throw new AwaitingReceipt(key);
-                acceptance = sendAndSave(key, notificationId);
+                if (batch.status() == DeliveryStatus.ACCEPTANCE_UNKNOWN) throw AwaitingFcm.receipt(key);
+                if (batch.status() == DeliveryStatus.REJECTED) {
+                    throw new IllegalStateException("Prepared FCM lab rejection has no remaining attempts");
+                }
+                if (batch.status() == DeliveryStatus.RETRY_WAIT && !batch.fcmRetryDue()) throw AwaitingFcm.retry(key);
+                acceptance = sendAndSave(key, notificationId, batch.fcmRejections());
             }
             batches.complete(key, acceptance.acceptedAt(), mapper.writeValueAsBytes(acceptance.receipt()), false);
         }
 
-        private PreparedFcmReceiptFile.Entry sendAndSave(PreparedCampaignBatches.Key key, UUID notificationId)
-                throws IOException {
-            var result = provider.send(new PushRequest(notificationId, FcmPushProvider.LAB_RECIPIENT,
-                    "Notification Lab", "Synthetic campaign"));
+        private PreparedFcmReceiptFile.Entry sendAndSave(PreparedCampaignBatches.Key key, UUID notificationId,
+                                                         int previousRejections) throws IOException {
+            var attempt = provider.sendPrepared(new PushRequest(notificationId, FcmPushProvider.LAB_RECIPIENT,
+                    "Notification Lab", "Synthetic campaign"), previousRejections);
+            if (attempt.rejection() != null) {
+                batches.recordFcmRejection(key, previousRejections, attempt.rejection());
+                if (!attempt.rejection().retryDelay().isZero()) throw AwaitingFcm.retry(key);
+                throw new IllegalStateException("Prepared FCM lab rejection has no remaining attempts");
+            }
+            var result = attempt.result();
             if (result.outcome() != PushResult.Outcome.ACCEPTED || result.providerMessageId() == null) {
                 if (provider.isAcceptanceUnknown(notificationId, result)) {
-                    batches.recordFcmAcceptanceUnknown(key);
-                    throw new AwaitingReceipt(key);
+                    batches.recordFcmAcceptanceUnknown(key, previousRejections);
+                    throw AwaitingFcm.receipt(key);
                 }
                 throw new IllegalStateException("Prepared FCM lab delivery did not return an acceptance (" + result.errorCode() + ")");
             }
