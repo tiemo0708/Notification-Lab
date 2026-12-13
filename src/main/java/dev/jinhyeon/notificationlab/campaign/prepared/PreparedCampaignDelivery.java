@@ -95,7 +95,7 @@ class PreparedCampaignDelivery {
     @ConditionalOnProperty(name = "app.provider.mode", havingValue = "FCM")
     FcmWorker preparedCampaignFcmWorker(PreparedCampaignBatches batches, FcmPushProvider provider,
                                         FcmLabProperties config, ObjectMapper mapper) {
-        return new FcmWorker(batches, provider, new PreparedFcmReceiptFile(config, mapper), mapper);
+        return new FcmWorker(batches, provider, config.projectId(), mapper);
     }
 
     @Bean
@@ -185,14 +185,13 @@ class PreparedCampaignDelivery {
     static class FcmWorker {
         private final PreparedCampaignBatches batches;
         private final FcmPushProvider provider;
-        private final PreparedFcmReceiptFile receiptFile;
+        private final String projectId;
         private final ObjectMapper mapper;
 
-        FcmWorker(PreparedCampaignBatches batches, FcmPushProvider provider, PreparedFcmReceiptFile receiptFile,
-                  ObjectMapper mapper) {
+        FcmWorker(PreparedCampaignBatches batches, FcmPushProvider provider, String projectId, ObjectMapper mapper) {
             this.batches = batches;
             this.provider = provider;
-            this.receiptFile = receiptFile;
+            this.projectId = projectId;
             this.mapper = mapper;
         }
 
@@ -201,7 +200,7 @@ class PreparedCampaignDelivery {
         void deliver(@Header(KafkaHeaders.RECEIVED_KEY) String campaign, String batchNumber) throws IOException {
             var key = new PreparedCampaignBatches.Key(UUID.fromString(campaign), Integer.parseInt(batchNumber));
             var batch = batches.read(key, ProviderProperties.Mode.FCM);
-            if (batch.status() == DeliveryStatus.ACCEPTED) return;
+            if (batch.status() == DeliveryStatus.ACCEPTED || batch.status() == DeliveryStatus.QUARANTINED) return;
             if (batch.plan().targets() != 1 || key.batch() != 0) {
                 throw new IllegalStateException("Prepared FCM lab user count must be one");
             }
@@ -209,27 +208,27 @@ class PreparedCampaignDelivery {
             if (payload.batch() != key.batch() || !MessageDigest.isEqual(payload.digest(), batch.digest())) {
                 throw new IllegalStateException("Prepared FCM payload does not match the saved batch");
             }
-            UUID notificationId = batch.plan().notificationId(0);
-            var acceptance = receiptFile.read(notificationId);
-            if (acceptance == null) {
-                if (batch.status() == DeliveryStatus.ACCEPTANCE_UNKNOWN) throw AwaitingFcm.receipt(key);
-                if (batch.status() == DeliveryStatus.REJECTED) {
-                    throw new IllegalStateException("Prepared FCM lab rejection has no remaining attempts");
-                }
-                if (batch.status() == DeliveryStatus.RETRY_WAIT && !batch.fcmRetryDue()) throw AwaitingFcm.retry(key);
-                acceptance = sendAndSave(key, notificationId, batch.fcmRejections());
+            if (batch.status() == DeliveryStatus.REJECTED) {
+                quarantineIfExhausted(key, batch.fcmRejections());
+                return;
             }
-            batches.complete(key, acceptance.acceptedAt(), mapper.writeValueAsBytes(acceptance.receipt()), false);
-        }
-
-        private PreparedFcmReceiptFile.Entry sendAndSave(PreparedCampaignBatches.Key key, UUID notificationId,
-                                                         int previousRejections) throws IOException {
+            UUID notificationId = batch.plan().notificationId(0);
+            var receiptFile = new PreparedFcmReceiptFile(provider.markerFor(notificationId), projectId, mapper);
+            var saved = receiptFile.read(notificationId);
+            if (saved != null) {
+                complete(key, saved);
+                return;
+            }
+            if (batch.status() == DeliveryStatus.ACCEPTANCE_UNKNOWN) throw AwaitingFcm.receipt(key);
+            if (batch.status() == DeliveryStatus.RETRY_WAIT && !batch.fcmRetryDue()) throw AwaitingFcm.retry(key);
+            int previousRejections = batch.fcmRejections();
             var attempt = provider.sendPrepared(new PushRequest(notificationId, FcmPushProvider.LAB_RECIPIENT,
                     "Notification Lab", "Synthetic campaign"), previousRejections);
             if (attempt.rejection() != null) {
                 batches.recordFcmRejection(key, previousRejections, attempt.rejection());
                 if (!attempt.rejection().retryDelay().isZero()) throw AwaitingFcm.retry(key);
-                throw new IllegalStateException("Prepared FCM lab rejection has no remaining attempts");
+                quarantineIfExhausted(key, previousRejections + 1);
+                return;
             }
             var result = attempt.result();
             if (result.outcome() != PushResult.Outcome.ACCEPTED || result.providerMessageId() == null) {
@@ -239,7 +238,18 @@ class PreparedCampaignDelivery {
                 }
                 throw new IllegalStateException("Prepared FCM lab delivery did not return an acceptance (" + result.errorCode() + ")");
             }
-            return receiptFile.save(new FcmReceipt(notificationId, result.providerMessageId()));
+            complete(key, receiptFile.save(new FcmReceipt(notificationId, result.providerMessageId())));
+        }
+
+        private void quarantineIfExhausted(PreparedCampaignBatches.Key key, int rejections) {
+            if (!provider.exhaustedMockRetries(rejections)) {
+                throw new IllegalStateException("Prepared FCM lab rejection has no remaining attempts");
+            }
+            batches.quarantineExhaustedFcm(key);
+        }
+
+        private void complete(PreparedCampaignBatches.Key key, PreparedFcmReceiptFile.Entry acceptance) throws IOException {
+            batches.complete(key, acceptance.acceptedAt(), mapper.writeValueAsBytes(acceptance.receipt()), false);
         }
     }
 }

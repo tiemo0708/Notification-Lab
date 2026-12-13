@@ -123,6 +123,11 @@ class FcmPushProviderTest {
             assertThat(first.rejection().retryDelay().isZero()).isTrue();
             assertThat(normal.sendPrepared(request, 1).result().errorCode()).isEqualTo("FCM_LAB_RETRY_NOT_ALLOWED");
             assertThat(normal.send(request).errorCode()).isEqualTo("FCM_LAB_SEND_LIMIT_REACHED");
+            assertThat(normal.sendPrepared(notification(), 0).result().errorCode()).isEqualTo("FCM_LAB_SEND_LIMIT_REACHED");
+            assertThat(normal.exhaustedMockRetries(3)).isFalse();
+            assertThatThrownBy(() -> new FcmPushProvider(settings, MAPPER,
+                    URI.create("http://localhost:" + server.http().getAddress().getPort() + "/v1/send"), true))
+                    .isInstanceOf(IllegalArgumentException.class);
             assertThat(calls.get()).isOne();
         }
     }

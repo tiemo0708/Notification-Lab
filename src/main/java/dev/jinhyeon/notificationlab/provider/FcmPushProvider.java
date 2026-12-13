@@ -42,6 +42,7 @@ public final class FcmPushProvider implements PushProvider, AutoCloseable {
     private final String accessToken;
     private final Path sendMarker;
     private final boolean loopbackMock;
+    private final boolean perNotificationMarkers;
     private final CloseableHttpClient client;
     private final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1, task -> {
         var thread = new Thread(task, "fcm-lab-deadline");
@@ -54,9 +55,17 @@ public final class FcmPushProvider implements PushProvider, AutoCloseable {
     }
 
     FcmPushProvider(FcmLabProperties settings, ObjectMapper mapper, URI endpoint) {
+        this(settings, mapper, endpoint, false);
+    }
+
+    FcmPushProvider(FcmLabProperties settings, ObjectMapper mapper, URI endpoint, boolean perNotificationMarkers) {
         this.mapper = mapper;
         this.endpoint = endpoint;
         this.loopbackMock = "http".equals(endpoint.getScheme()) && "127.0.0.1".equals(endpoint.getHost());
+        if (perNotificationMarkers && !loopbackMock) {
+            throw new IllegalArgumentException("Separate FCM markers require the loopback mock");
+        }
+        this.perNotificationMarkers = perNotificationMarkers;
         this.projectId = settings.projectId();
         this.deviceToken = readToken(settings.deviceTokenFile(), Pattern.compile("[A-Za-z0-9:_-]{32,4096}"), 4096);
         this.accessToken = readToken(settings.accessTokenFile(), Pattern.compile("[A-Za-z0-9._~+/=-]{20,8192}"), 8192);
@@ -83,16 +92,25 @@ public final class FcmPushProvider implements PushProvider, AutoCloseable {
         private Attempt(PushResult result) { this(result, null); }
     }
 
+    public Path markerFor(UUID notificationId) {
+        return perNotificationMarkers ? sendMarker.resolveSibling(sendMarker.getFileName() + "." + notificationId)
+                : sendMarker;
+    }
+
+    public boolean exhaustedMockRetries(int rejections) {
+        return loopbackMock && rejections == FcmRetryPolicy.MAX_ATTEMPTS;
+    }
+
     public Attempt sendPrepared(PushRequest request, int previousRejections) {
         if (!LAB_RECIPIENT.equals(request.recipientId())) return new Attempt(permanent("FCM_LAB_TARGET_NOT_ALLOWED"));
         if (Thread.currentThread().isInterrupted()) return new Attempt(transientFailure("FCM_INTERRUPTED"));
-        Path marker = sendMarker;
+        Path marker = markerFor(request.notificationId());
         if (previousRejections != 0) {
             if (!loopbackMock || previousRejections < 0 || previousRejections >= FcmRetryPolicy.MAX_ATTEMPTS
                     || !ownsMarker(request.notificationId())) {
                 return new Attempt(permanent("FCM_LAB_RETRY_NOT_ALLOWED"));
             }
-            marker = sendMarker.resolveSibling(sendMarker.getFileName() + ".retry-" + previousRejections);
+            marker = marker.resolveSibling(marker.getFileName() + ".retry-" + previousRejections);
         }
         var post = new HttpPost(endpoint);
         try {
@@ -119,7 +137,7 @@ public final class FcmPushProvider implements PushProvider, AutoCloseable {
     private boolean ownsMarker(UUID notificationId) {
         // The marker can outlive a worker that could not commit its result.
         String id = notificationId.toString();
-        try (var marker = Files.newInputStream(sendMarker)) {
+        try (var marker = Files.newInputStream(markerFor(notificationId))) {
             return id.equals(new String(marker.readNBytes(id.length() + 1), StandardCharsets.US_ASCII));
         } catch (IOException unavailable) {
             return false;

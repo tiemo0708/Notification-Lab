@@ -35,7 +35,7 @@ public class PreparedCampaignBatches {
     }
 
     record Key(UUID campaignId, int batch) { }
-    enum DeliveryStatus { PENDING, RETRY_WAIT, REJECTED, ACCEPTED, ACCEPTANCE_UNKNOWN }
+    enum DeliveryStatus { PENDING, RETRY_WAIT, REJECTED, QUARANTINED, ACCEPTED, ACCEPTANCE_UNKNOWN }
     record Batch(PreparedPushBatch.Plan plan, byte[] payload, byte[] digest, DeliveryStatus status,
                  int fcmRejections, boolean fcmRetryDue) { }
     record FcmReceipt(UUID notificationId, String providerMessageId) { }
@@ -126,12 +126,25 @@ public class PreparedCampaignBatches {
         if (changed != 1) throw new IllegalStateException("Stale prepared FCM rejection");
     }
 
+    // Commit the rejection first. If isolation fails, redelivery can finish it without another POST.
+    @Transactional
+    public void quarantineExhaustedFcm(Key key) {
+        int changed = jdbc.update("""
+                UPDATE prepared_campaign_batch SET fcm_quarantined_at=UTC_TIMESTAMP(6)
+                WHERE campaign_id=? AND batch_no=? AND provider_kind='FCM'
+                    AND delivery_status='REJECTED' AND fcm_rejections=3
+                """, key.campaignId().toString(), key.batch());
+        if (changed == 0 && read(key, ProviderProperties.Mode.FCM).status() != DeliveryStatus.QUARANTINED) {
+            throw new IllegalStateException("Cannot quarantine prepared FCM batch without three confirmed rejections");
+        }
+    }
+
     @Transactional
     public void recordFcmAcceptanceUnknown(Key key, int previousRejections) {
         jdbc.update("""
                 UPDATE prepared_campaign_batch SET fcm_acceptance_unknown_at=UTC_TIMESTAMP(6), fcm_retry_at=NULL
                 WHERE campaign_id=? AND batch_no=? AND provider_kind='FCM' AND fcm_rejections=?
-                    AND accepted_at IS NULL AND fcm_acceptance_unknown_at IS NULL
+                    AND delivery_status IN ('PENDING', 'RETRY_WAIT')
                 """, key.campaignId().toString(), key.batch(), previousRejections);
     }
 
@@ -150,7 +163,8 @@ public class PreparedCampaignBatches {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM prepared_campaign_batch
                     WHERE campaign_id=? AND batch_no=? AND provider_kind='FCM'
-                        AND (accepted_at IS NOT NULL OR fcm_retry_at <= UTC_TIMESTAMP(6)))
+                        AND (delivery_status IN ('ACCEPTED', 'QUARANTINED', 'REJECTED')
+                            OR fcm_retry_at <= UTC_TIMESTAMP(6)))
                 """, Boolean.class, key.campaignId().toString(), key.batch()));
     }
 
@@ -175,7 +189,7 @@ public class PreparedCampaignBatches {
     public void complete(Key key, Instant acceptedAt, byte[] receipt, boolean replayed) {
         int updated = jdbc.update("""
                 UPDATE prepared_campaign_batch SET receipt=?, accepted_at=?, replayed=?, fcm_retry_at=NULL
-                WHERE campaign_id=? AND batch_no=? AND receipt IS NULL
+                WHERE campaign_id=? AND batch_no=? AND receipt IS NULL AND delivery_status NOT IN ('REJECTED', 'QUARANTINED')
                 """, receipt, LocalDateTime.ofInstant(acceptedAt, ZoneOffset.UTC), replayed,
                 key.campaignId().toString(), key.batch());
         if (updated == 0) {

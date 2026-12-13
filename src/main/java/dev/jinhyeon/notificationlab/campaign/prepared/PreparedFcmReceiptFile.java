@@ -3,7 +3,6 @@ package dev.jinhyeon.notificationlab.campaign.prepared;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.jinhyeon.notificationlab.campaign.prepared.PreparedCampaignBatches.FcmReceipt;
-import dev.jinhyeon.notificationlab.config.FcmLabProperties;
 import dev.jinhyeon.notificationlab.provider.FcmMessageName;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -25,10 +24,9 @@ final class PreparedFcmReceiptFile {
     private final String projectId;
     private final ObjectMapper mapper;
 
-    PreparedFcmReceiptFile(FcmLabProperties config, ObjectMapper mapper) {
-        Path marker = config.sendMarker().toAbsolutePath();
-        this.file = marker.resolveSibling(marker.getFileName() + ".receipt.json");
-        this.projectId = config.projectId();
+    PreparedFcmReceiptFile(Path marker, String projectId, ObjectMapper mapper) {
+        this.file = marker.toAbsolutePath().resolveSibling(marker.getFileName() + ".receipt.json");
+        this.projectId = projectId;
         this.mapper = mapper;
     }
 

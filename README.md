@@ -532,7 +532,7 @@ API 제외 후 재접수·본문 충돌, 작업을 비운 Worker 종료 후 6파
 ## 한계와 문서
 
 실제 FCM HTTP v1 경로는 루프백에서 실행하는 단일 Android 에뮬레이터 실험에 한정한다. [Worker 단건 실험](docs/FCM_DEVICE_SMOKE.md#notification-lab-worker에서-fcm-http-v1로-보내기)
-준비형 캠페인의 [모의 FCM 거절·재시도 실험](docs/FCM_DEVICE_SMOKE.md#준비형-fcm의-거절과-재시도)은 `429`·`503`에 한해 최초 요청을 포함해 최대 3회 호출한다. 실제 FCM은 기존 1회 제한을 유지한다.
+준비형 캠페인은 모의 FCM의 [`429`·`503` 거절](docs/FCM_DEVICE_SMOKE.md#준비형-fcm의-거절과-재시도)에 한해 최초 요청을 포함해 최대 3회 호출한다. [세 번 거절된 건을 MySQL에 격리](docs/FCM_DEVICE_SMOKE.md#모의-fcm의-재시도-소진과-격리)한 뒤 다음 알림을 처리한다. 수락 여부가 불명확하면 영수증을 기다린다. 실제 FCM은 기존 1회 제한을 유지한다.
 자동 Redis failover, 실제 회원 DB 대상자 조회, 다중 DB/failover 환경의 Batch 복구, APNs, 인증과 운영 배포는 향후 범위다.
 데이터 보관/정리 정책도 없다. 브로커 보관 기간이 지난 미처리 메시지, volume 손실까지 보호하지 않는다.
 

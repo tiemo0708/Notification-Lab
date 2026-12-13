@@ -1,6 +1,7 @@
 package dev.jinhyeon.notificationlab.provider;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -62,6 +63,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
@@ -82,6 +84,7 @@ class PreparedFcmCampaignIntegrationTest {
     // A forced kill can leave the old consumer in its group for the default 45-second Kafka session timeout.
     private static final Duration WORKER_TIMEOUT = Duration.ofSeconds(65);
     private static final boolean RETRY_TIMING = Boolean.getBoolean("preparedFcm.retryTiming");
+    private static final String MOCK_QUEUE = "-Dtest.fcm.per-notification-markers=true";
     private static final ObjectMapper JSON = new ObjectMapper();
 
     // Each test owns its consumer group and topic because failures leave records uncommitted.
@@ -507,45 +510,190 @@ class PreparedFcmCampaignIntegrationTest {
     }
 
     @Test
-    void repeatedUnavailableStopsAtThreeAndStaysRejectedAcrossRestart() throws Exception {
+    void exhaustedMockRetriesQuarantineOnlyTheRejectedRecordAndContinueOnTheSameConsumer() throws Exception {
         try (var fake = new RejectingFcm(503, 3, true);
              var http = HttpClient.newHttpClient();
              var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
              var app = start("FCM", fake.port(), "--app.async.worker-enabled=false")) {
             var db = app.getBean(JdbcTemplate.class);
-            UUID id = publishSingleCampaign(http, app, db);
-            var worker = startWorker(fake.port(), "unavailable.log");
+            UUID first = publishSingleCampaign(http, app, db, "unavailable");
+            UUID next = publishSingleCampaign(http, app, db, "healthy");
+            var worker = startWorker(fake.port(), "unavailable.log", MOCK_QUEUE);
+            Map<String, Object> quarantined;
             try {
-                for (int attempt = 1; attempt <= 2; attempt++) {
-                    awaitRejection(db, id, attempt, 503);
-                    assertUncommitted(admin);
-                    if (!RETRY_TIMING) advanceRetry(db, id);
+                awaitRejection(db, first, 1, 503);
+                var member = memberIds(admin);
+                assertThat(member).hasSize(1);
+                assertUncommitted(admin, 2);
+                if (!RETRY_TIMING) advanceRetry(db, first);
+                awaitRejection(db, first, 2, 503);
+                assertUncommitted(admin, 2);
+                assertThat(fake.requested).containsExactly(first, first);
+                // Hold the second receipt so offset 1 can be observed independently of offset 2.
+                try (var lock = DriverManager.getConnection(mysql.getJdbcUrl(), mysql.getUsername(), mysql.getPassword())) {
+                    lock.setAutoCommit(false);
+                    try (var statement = lock.prepareStatement("""
+                            SELECT batch_no FROM prepared_campaign_batch WHERE campaign_id=? AND batch_no=0 FOR UPDATE
+                            """)) {
+                        statement.setString(1, next.toString());
+                        try (var row = statement.executeQuery()) { assertThat(row.next()).isTrue(); }
+                    }
+                    if (!RETRY_TIMING) advanceRetry(db, first);
+                    await().atMost(WORKER_TIMEOUT).until(() -> committed(admin) == 1 && !fake.accepted.isEmpty());
+                    quarantined = savedBatch(db, first);
+                    assertQuarantined(quarantined, 503);
+                    assertThat(savedBatch(db, next).get("delivery_status")).isEqualTo("PENDING");
+                    assertThat(fake.accepted).containsExactly(next);
+                    lock.rollback();
                 }
-                awaitWorkerLog(worker, "unavailable.log", "rejection has no remaining attempts");
-                await().atMost(TIMEOUT).until(() -> memberIds(admin).isEmpty());
+                await().atMost(TIMEOUT).until(() -> committed(admin) == 2);
+                assertThat(memberIds(admin)).isEqualTo(member);
+                assertFollowUp(db, fake, first, next);
+                assertThat(endOffset(admin)).isEqualTo(2);
+                if (RETRY_TIMING) {
+                    assertThat(fake.intervalMillis(1)).isGreaterThanOrEqualTo(10_000);
+                    assertThat(fake.intervalMillis(2)).isGreaterThanOrEqualTo(20_000);
+                }
             } finally {
                 stopWorker(worker);
             }
-            var rejected = savedBatch(db, id);
-            assertThat(rejected.get("delivery_status")).isEqualTo("REJECTED");
-            assertThat(rejected.get("fcm_last_rejection")).isEqualTo(503);
-            assertThat(rejected.get("fcm_rejections")).isEqualTo(3);
-            assertThat(rejected.get("fcm_retry_at")).isNull();
-            assertThat(rejected.get("fcm_acceptance_unknown_at")).isNull();
-            assertThat(rejected.get("receipt")).isNull();
-            assertUncommitted(admin);
-            runWorkerUntilStopped(fake.port(), admin, "exhausted.log", "rejection has no remaining attempts");
-            assertThat(savedBatch(db, id)).isEqualTo(rejected);
-            assertThat(fake.calls).hasSize(3);
-            assertThat(fake.accepted).isEmpty();
-            assertUncommitted(admin);
-            if (RETRY_TIMING) {
-                assertThat(fake.intervalMillis(1)).isGreaterThanOrEqualTo(10_000);
-                assertThat(fake.intervalMillis(2)).isGreaterThanOrEqualTo(20_000);
+            publishReplay(first);
+            publishReplay(next);
+            var restarted = startWorker(fake.port(), "quarantine-replay.log", MOCK_QUEUE);
+            try {
+                await().atMost(WORKER_TIMEOUT).until(() -> committed(admin) == 4);
+                assertThat(endOffset(admin)).isEqualTo(4);
+                assertThat(savedBatch(db, first)).isEqualTo(quarantined);
+                assertFollowUp(db, fake, first, next);
+                System.out.printf("FCM_QUARANTINE real_wait=%b intervals_ms=%d,%d calls=%d accepted=%d "
+                                + "same_member=true commits=none,1,2 replay_end=%d replay_committed=%d%n",
+                        RETRY_TIMING, fake.intervalMillis(1), fake.intervalMillis(2), fake.calls.size(),
+                        fake.accepted.size(), endOffset(admin), committed(admin));
+            } finally {
+                stopWorker(restarted);
             }
-            System.out.printf("FCM_EXHAUSTED real_wait=%b intervals_ms=%d,%d calls=%d accepted=%d end=%d committed=none%n",
-                    RETRY_TIMING, fake.intervalMillis(1), fake.intervalMillis(2), fake.calls.size(),
-                    fake.accepted.size(), endOffset(admin));
+        }
+    }
+
+    @Test
+    void failedQuarantineKeepsOffsetAndRestartFinishesItWithoutAnotherPost() throws Exception {
+        try (var fake = new RejectingFcm(429, 3, true);
+             var http = HttpClient.newHttpClient();
+             var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
+             var app = start("FCM", fake.port(), "--app.async.worker-enabled=false")) {
+            var db = app.getBean(JdbcTemplate.class);
+            UUID first = publishSingleCampaign(http, app, db, "rate-limited");
+            UUID next = publishSingleCampaign(http, app, db, "healthy");
+            mysqlRootStatement("""
+                    CREATE TRIGGER reject_quarantine BEFORE UPDATE ON prepared_campaign_batch FOR EACH ROW
+                    BEGIN
+                        IF NEW.fcm_quarantined_at IS NOT NULL THEN
+                            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Test rejected quarantine write';
+                        END IF;
+                    END
+                    """);
+            var worker = startWorker(fake.port(), "quarantine-failure.log", MOCK_QUEUE);
+            try {
+                for (int attempt = 1; attempt <= 2; attempt++) {
+                    awaitRejection(db, first, attempt, 429);
+                    assertUncommitted(admin, 2);
+                    advanceRetry(db, first);
+                }
+                awaitWorkerLog(worker, "quarantine-failure.log", "Test rejected quarantine write");
+                await().atMost(TIMEOUT).until(() -> memberIds(admin).isEmpty());
+                var rejected = savedBatch(db, first);
+                assertThat(rejected.get("delivery_status")).isEqualTo("REJECTED");
+                assertThat(rejected.get("fcm_rejections")).isEqualTo(3);
+                assertThat(rejected.get("fcm_quarantined_at")).isNull();
+                assertThat(savedBatch(db, next).get("delivery_status")).isEqualTo("PENDING");
+                assertThat(fake.requested).containsExactly(first, first, first);
+                assertThat(fake.accepted).isEmpty();
+                assertUncommitted(admin, 2);
+            } finally {
+                stopWorker(worker);
+                mysqlRootStatement("DROP TRIGGER reject_quarantine");
+            }
+            var restarted = startWorker(fake.port(), "quarantine-recovered.log", MOCK_QUEUE);
+            try {
+                await().atMost(WORKER_TIMEOUT).until(() -> committed(admin) == 2);
+                assertQuarantined(savedBatch(db, first), 429);
+                assertFollowUp(db, fake, first, next);
+                assertThat(endOffset(admin)).isEqualTo(2);
+                System.out.printf("FCM_QUARANTINE_RECOVERY before=REJECTED,PENDING committed_before=none "
+                                + "after=QUARANTINED,ACCEPTED calls=%d accepted=%d end=%d committed=%d%n",
+                        fake.calls.size(), fake.accepted.size(), endOffset(admin), committed(admin));
+            } finally {
+                stopWorker(restarted);
+            }
+        }
+    }
+
+    private static void assertQuarantined(Map<String, Object> row, int status) {
+        assertThat(row.get("delivery_status")).isEqualTo("QUARANTINED");
+        assertThat(row.get("fcm_quarantined_at")).isNotNull();
+        assertThat(row.get("fcm_rejections")).isEqualTo(3);
+        assertThat(row.get("fcm_last_rejection")).isEqualTo(status);
+        assertThat(row.get("fcm_retry_at")).isNull();
+        assertThat(row.get("fcm_acceptance_unknown_at")).isNull();
+        assertThat(row.get("accepted_at")).isNull();
+        assertThat(row.get("receipt")).isNull();
+    }
+
+    private void assertFollowUp(JdbcTemplate db, RejectingFcm fake, UUID first, UUID next) throws IOException {
+        assertThat(fake.requested).containsExactly(first, first, first, next);
+        assertThat(fake.accepted).containsExactly(next);
+        var stored = savedBatch(db, next);
+        assertThat(stored.get("delivery_status")).isEqualTo("ACCEPTED");
+        assertThat(stored.get("fcm_quarantined_at")).isNull();
+        assertThat(JSON.readTree((byte[]) stored.get("receipt"))).isEqualTo(
+                JSON.valueToTree(Map.of("notificationId", next.toString(), "providerMessageId", MESSAGE)));
+        assertThat(directory.resolve("sent." + first + ".retry-2")).hasContent(first.toString());
+        assertThat(directory.resolve("sent." + first + ".receipt.json")).doesNotExist();
+        assertThat(directory.resolve("sent." + next + ".receipt.json")).exists();
+    }
+
+    @Test
+    void lostFinalAttemptIsNotAThirdRejectionAndBlocksTheFollowingRecord() throws Exception {
+        try (var fake = new RejectingFcm(503, 2, false);
+             var http = HttpClient.newHttpClient();
+             var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
+             var app = start("FCM", fake.port(), "--app.async.worker-enabled=false")) {
+            var db = app.getBean(JdbcTemplate.class);
+            UUID first = publishSingleCampaign(http, app, db, "lost-final-response");
+            UUID next = publishSingleCampaign(http, app, db, "must-wait");
+            var worker = startWorker(fake.port(), "final-response.log", MOCK_QUEUE);
+            try {
+                for (int attempt = 1; attempt <= 2; attempt++) {
+                    awaitRejection(db, first, attempt, 503);
+                    advanceRetry(db, first);
+                }
+                awaitWorkerLog(worker, "final-response.log", "waiting for a confirmed receipt");
+                assertUncommitted(admin, 2);
+            } finally {
+                stopWorker(worker);
+            }
+            var pending = savedBatch(db, first);
+            assertUnknownAcceptance(pending);
+            assertThat(pending.get("fcm_rejections")).isEqualTo(2);
+            assertThatThrownBy(() -> db.update("""
+                    UPDATE prepared_campaign_batch SET fcm_quarantined_at=UTC_TIMESTAMP(6)
+                    WHERE campaign_id=? AND batch_no=0
+                    """, first.toString())).isInstanceOf(DataAccessException.class)
+                    .hasStackTraceContaining("chk_prepared_fcm_quarantine");
+            var restarted = startWorker(fake.port(), "await-final-receipt.log", MOCK_QUEUE);
+            try {
+                awaitWorkerLog(restarted, "await-final-receipt.log", "waiting for a confirmed receipt");
+                assertThat(savedBatch(db, first)).isEqualTo(pending);
+                assertThat(savedBatch(db, next).get("delivery_status")).isEqualTo("PENDING");
+                assertThat(fake.requested).containsExactly(first, first, first);
+                assertThat(fake.accepted).containsExactly(first);
+                assertUncommitted(admin, 2);
+                System.out.printf("FCM_QUARANTINE_UNKNOWN state=%s rejections=%d calls=%d accepted=%d end=%d committed=none%n",
+                        pending.get("delivery_status"), pending.get("fcm_rejections"), fake.calls.size(),
+                        fake.accepted.size(), endOffset(admin));
+            } finally {
+                stopWorker(restarted);
+            }
         }
     }
 
@@ -612,6 +760,7 @@ class PreparedFcmCampaignIntegrationTest {
     private static final class RejectingFcm implements AutoCloseable {
         private final HttpServer server;
         private final Queue<Long> calls = new ConcurrentLinkedQueue<>();
+        private final Queue<UUID> requested = new ConcurrentLinkedQueue<>();
         private final Queue<UUID> accepted = new ConcurrentLinkedQueue<>();
 
         RejectingFcm(int status, int refusals, boolean reply) throws IOException {
@@ -620,6 +769,8 @@ class PreparedFcmCampaignIntegrationTest {
                 try (exchange) {
                     calls.add(System.nanoTime());
                     var payload = JSON.readTree(exchange.getRequestBody());
+                    UUID id = UUID.fromString(payload.at("/message/data/smokeId").asText());
+                    requested.add(id);
                     boolean outage = RETRY_TIMING && refusals == 1 && reply
                             && System.nanoTime() - calls.element() < TimeUnit.SECONDS.toNanos(60);
                     if (calls.size() <= refusals || outage) {
@@ -631,7 +782,7 @@ class PreparedFcmCampaignIntegrationTest {
                         exchange.getResponseBody().write(body);
                         return;
                     }
-                    accepted.add(UUID.fromString(payload.at("/message/data/smokeId").asText()));
+                    accepted.add(id);
                     if (reply) {
                         var body = JSON.writeValueAsBytes(Map.of("name", MESSAGE));
                         exchange.sendResponseHeaders(200, body.length);
@@ -835,7 +986,12 @@ class PreparedFcmCampaignIntegrationTest {
 
     private static UUID publishSingleCampaign(HttpClient http, ServletWebServerApplicationContext api, JdbcTemplate db)
             throws Exception {
-        UUID id = create(http, api, 1, "fcm-lost-response");
+        return publishSingleCampaign(http, api, db, "fcm-lost-response");
+    }
+
+    private static UUID publishSingleCampaign(HttpClient http, ServletWebServerApplicationContext api, JdbcTemplate db,
+                                              String idempotencyKey) throws Exception {
+        UUID id = create(http, api, 1, idempotencyKey);
         assertThat(post(http, api, "/campaigns/" + id + "/start", null, null).statusCode()).isEqualTo(202);
         await().atMost(TIMEOUT).until(() -> db.queryForObject("""
                 SELECT published_at IS NOT NULL FROM prepared_campaign_batch WHERE campaign_id=? AND batch_no=0
@@ -864,7 +1020,7 @@ class PreparedFcmCampaignIntegrationTest {
     private static Map<String, Object> savedBatch(JdbcTemplate db, UUID id) {
         return db.queryForMap("""
                 SELECT provider_kind, published_at, accepted_at, receipt, fcm_acceptance_unknown_at, delivery_status,
-                    fcm_rejections, fcm_last_rejection, fcm_retry_at
+                    fcm_rejections, fcm_last_rejection, fcm_retry_at, fcm_quarantined_at
                 FROM prepared_campaign_batch
                 WHERE campaign_id=? AND batch_no=0
                 """, id.toString());
@@ -874,6 +1030,7 @@ class PreparedFcmCampaignIntegrationTest {
         assertThat(stored.get("published_at")).isNotNull();
         assertThat(stored.get("delivery_status")).isEqualTo("ACCEPTANCE_UNKNOWN");
         assertThat(stored.get("fcm_acceptance_unknown_at")).isNotNull();
+        assertThat(stored.get("fcm_quarantined_at")).isNull();
         assertThat(stored.get("accepted_at")).isNull();
         assertThat(stored.get("receipt")).isNull();
     }
@@ -1029,8 +1186,9 @@ class PreparedFcmCampaignIntegrationTest {
         @Bean
         @Primary
         FcmPushProvider testFcmPushProvider(FcmLabProperties settings, ObjectMapper mapper,
-                                           @Value("${test.fcm.endpoint}") URI endpoint) {
-            return new FcmPushProvider(settings, mapper, endpoint);
+                                           @Value("${test.fcm.endpoint}") URI endpoint,
+                                           @Value("${test.fcm.per-notification-markers:false}") boolean separateMarkers) {
+            return new FcmPushProvider(settings, mapper, endpoint, separateMarkers);
         }
     }
 

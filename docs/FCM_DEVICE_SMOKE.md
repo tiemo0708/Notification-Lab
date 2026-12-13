@@ -118,7 +118,8 @@ Worker는 기존 단건 발송 마커를 사용한다. 정상 수락을 확인�
 | `RETRY_WAIT` | 명시적 거절을 저장하고 다음 시각까지 소비를 일시 정지한다. | 미커밋, 그룹 멤버 유지 |
 | `ACCEPTED` | 검증한 영수증을 파일과 MySQL에 저장한다. 같은 레코드가 다시 오면 발송을 생략한다. | DB 커밋 후 오프셋 확정 |
 | `ACCEPTANCE_UNKNOWN` | 수락 여부가 불확실하므로 확인된 영수증을 기다린다. | 미커밋, 자동 재발송 금지 |
-| `REJECTED` | 후속 요청을 허용하지 않는 거절이다. 전용 소비자를 중지하며 재시작해도 다시 전송하지 않는다. | 미커밋, 이후 레코드도 대기 |
+| `REJECTED` | 재발송을 멈춘다. 모의 FCM에서 거절 3회가 확인되면 격리를 시도한다. | 미커밋, 이후 레코드도 대기 |
+| `QUARANTINED` | 모의 FCM의 세 번째 거절과 격리 시각이 저장됐다. 재전달돼도 다시 보내지 않는다. | 격리 커밋 후 오프셋 확정, 다음 레코드 처리 |
 
 실제 FCM은 기존 마커당 HTTP 요청 1회 제한을 유지한다. `429`와 `503`을 받아도 `REJECTED`로 남는다. 자동 재시도는 테스트가 생성한 `http://127.0.0.1` 모의 서버에서만 허용한다. 첫 요청과 두 번의 재시도에 각각 별도의 마커를 원자적으로 생성한다. 재시작 시 같은 DB와 마커 디렉터리를 유지해야 한다. 거절 결과가 DB에 저장되기 전에 종료되어 마커만 남으면 안전을 위해 미확정으로 처리한다.
 
@@ -134,6 +135,8 @@ FROM prepared_campaign_batch WHERE provider_kind = 'FCM';
 ```
 
 #### 2026-12-13 로컬 거절 후 복구 실험
+
+아래 표와 명령은 격리 도입 전 커밋 `b9a8d8e` 기준이다. 세 번째 거절 이후의 현재 동작은 [격리 실험](#모의-fcm의-재시도-소진과-격리)에서 확인할 수 있다.
 
 Java 21, MySQL 8.4.8, Kafka 4.0.2, Redis 7.4.11과 루프백 HTTP 서버를 사용했다. 회차별로 캠페인 1개, 합성 알림 1건, 전용 파티션 1개, 소비자 1개였다. 두 복구 실험에서 모의 서버는 첫 요청부터 60초 동안 `Retry-After: 60`과 JSON 오류를 반환하고 이후에는 정상 영수증을 반환했다. 간격은 모의 서버가 요청을 받은 시각끼리 비교했다.
 
@@ -159,9 +162,54 @@ Java 21, MySQL 8.4.8, Kafka 4.0.2, Redis 7.4.11과 루프백 HTTP 서버를 사�
 
 기본 테스트는 전용 MySQL의 예약 시각을 앞당겨 상태 전환을 확인한다. 위 명령에서 `-PpreparedFcmRetryTiming=true`를 사용하면 앞의 세 회차는 실제 시간을 기다린다. XML의 `FCM_RETRY`, `FCM_EXHAUSTED`, `FCM_RETRY_LOST`에 호출·수락·오프셋 결과가 남는다.
 
+### 모의 FCM의 재시도 소진과 격리
+
+세 번 **거절 응답을 확인했을 때**만 다음 알림을 처리할 수 있다. 세 번째 요청을 모의 FCM이 수락한 뒤 응답이 사라지면 확인된 거절은 두 번이다. 이때는 영수증을 확보할 때까지 같은 파티션을 멈춘다.
+
+1. [Worker](../src/main/java/dev/jinhyeon/notificationlab/campaign/prepared/PreparedCampaignDelivery.java)가 세 번째 `429` 또는 `503`을 받으면 [저장소](../src/main/java/dev/jinhyeon/notificationlab/campaign/prepared/PreparedCampaignBatches.java)가 거절 횟수와 마지막 코드를 먼저 커밋한다. 이때 상태는 `REJECTED`다.
+2. 별도 트랜잭션에서 같은 행의 `fcm_quarantined_at`을 한 번만 기록한다. [V17](../src/main/resources/db/migration/V17__quarantine_exhausted_prepared_fcm.sql)은 거절이 세 번이고 수락·미확정·재시도 시각이 모두 비어 있는 FCM 행에만 격리를 허용한다. 상태는 `QUARANTINED`가 되고 수락 영수증은 비어 있다. 일반 발송의 Kafka DLQ로 복사하거나 자동 재발행하지 않는다. [MySQL 8.4 CHECK 제약](https://dev.mysql.com/doc/refman/8.4/en/create-table-check-constraints.html)
+3. MySQL 커밋 후 리스너가 정상 반환하면 해당 오프셋을 커밋한다. 격리 쓰기에 실패하면 소비자가 중지된다. 장애를 해소하고 Worker를 다시 시작하면 저장된 거절 기록으로 격리만 재시도한다. 격리가 끝난 레코드의 재전달은 HTTP 요청과 격리 시각 변경 없이 처리한다. [Spring Kafka 3.3의 RECORD 모드](https://docs.spring.io/spring-kafka/reference/3.3/kafka/receiving-messages/message-listener-container.html)
+
+실제 FCM은 이번 격리 대상에서 제외한다. 실제 발송의 1회 제한이나 1시간을 초과한 `Retry-After` 때문에 세 번 전에 끝난 거절은 `REJECTED`에서 중지한다. 여러 캠페인을 넣는 [통합 테스트](../src/test/java/dev/jinhyeon/notificationlab/provider/PreparedFcmCampaignIntegrationTest.java)에서만 루프백 모의 서버와 알림별 마커·영수증을 사용한다. 기존 마커는 삭제하지 않는다.
+
+```sql
+SELECT campaign_id, batch_no, fcm_rejections, fcm_last_rejection, fcm_quarantined_at
+FROM prepared_campaign_batch
+WHERE provider_kind = 'FCM' AND delivery_status = 'QUARANTINED'
+ORDER BY fcm_quarantined_at DESC LIMIT 20;
+```
+
+#### 2026-12-13 로컬 격리 실험
+
+Java 21, MySQL 8.4.8, Kafka 4.0.2, Redis 7.4.11, 모의 FCM을 사용했다. 회차마다 같은 파티션에 한 건짜리 캠페인 두 개를 순서대로 발행한 뒤 소비자 한 개를 시작했다. 아래 요청·수락은 각 행까지 회차 내 누적이다.
+
+| 조건 | 첫 알림 | 다음 알림 | HTTP 요청 / 수락 | Kafka 끝 / 커밋 |
+| --- | --- | --- | --- | --- |
+| 변경 전 `b9a8d8e`에서 503 세 번, Worker 재시작 | `REJECTED` | `PENDING` | 3 / 0 | 2 / 없음 |
+| 503 세 번, 다음 영수증의 DB 쓰기를 잠시 차단 | `QUARANTINED` | `PENDING` | 4 / 1 | 2 / 1 |
+| 잠금 해제 후 같은 소비자가 다음 영수증 저장 | `QUARANTINED` | `ACCEPTED` | 4 / 1 | 2 / 2 |
+| 두 레코드를 다시 발행하고 Worker 재시작 | `QUARANTINED` | `ACCEPTED` | 4 / 1 | 4 / 4 |
+| 별도 회차에서 429 세 번, MySQL 트리거로 격리 쓰기 거부 | `REJECTED` | `PENDING` | 3 / 0 | 2 / 없음 |
+| 트리거 제거 후 Worker 재시작 | `QUARANTINED` | `ACCEPTED` | 4 / 1 | 2 / 2 |
+| 별도 회차에서 503 두 번, 세 번째 수락 응답 유실 후 재시작 | `ACCEPTANCE_UNKNOWN` | `PENDING` | 3 / 1 | 2 / 없음 |
+
+변경 후 첫 회차에서는 503 응답을 받은 뒤 실제 재시도 간격이 11.957초와 22.105초였다. 두 번째 거절까지 커밋은 없었고, 격리 전후 소비자 그룹의 멤버 ID가 같았다. 재시작 후에도 최초 격리 시각이 유지됐다. 다른 두 회차와 변경 전 대조에서는 테스트 DB의 예약 시각을 앞당겼다. 마지막 회차에서는 MySQL이 미확정 행에 격리 시각을 쓰는 시도도 거부했다. 모든 회차의 중복 수락은 0건이다. 실제 FCM과 단말 도착은 이번 실험 범위에서 제외했다.
+
+```bash
+./gradlew --offline --no-daemon --console=plain test \
+  --tests '*PreparedFcmCampaignIntegrationTest.exhaustedMockRetries*' \
+  --tests '*PreparedFcmCampaignIntegrationTest.failedQuarantine*' \
+  --tests '*FcmPushProviderTest' --tests '*FcmRetryPolicyTest' \
+  -PpreparedFcmRetryTiming=true --rerun
+./gradlew --offline --no-daemon --console=plain test \
+  --tests '*PreparedFcmCampaignIntegrationTest.lostFinalAttempt*' --rerun
+```
+
+각 실행 직후 JUnit XML의 `FCM_QUARANTINE`, `FCM_QUARANTINE_RECOVERY`, `FCM_QUARANTINE_UNKNOWN`에서 계측값을 확인할 수 있다.
+
 ### FCM 수락 미확정 상태와 Worker 재시작
 
-`V15`는 `prepared_campaign_batch.fcm_acceptance_unknown_at`에 미확정 상태를 처음 저장한 시각을 남긴다. MySQL이 이 시각과 `accepted_at`을 바탕으로 `delivery_status`를 계산한다. 수락 영수증이 저장된 행은 `ACCEPTED`, 미확정 시각만 있는 행은 `ACCEPTANCE_UNKNOWN`이다. 두 시각이 비어 있으면 `V15`에서는 `PENDING`이었고 `V16`부터는 거절 기록과 예약 여부도 확인한다. [MySQL 8.4 생성 열](https://dev.mysql.com/doc/refman/8.4/en/create-table-generated-columns.html)
+`V15`는 `prepared_campaign_batch.fcm_acceptance_unknown_at`에 미확정 상태를 처음 저장한 시각을 남긴다. MySQL이 이 시각과 `accepted_at`을 바탕으로 `delivery_status`를 계산한다. 수락 영수증이 저장된 행은 `ACCEPTED`, 미확정 시각만 있는 행은 `ACCEPTANCE_UNKNOWN`이다. 두 시각이 비어 있으면 `V15`에서는 `PENDING`이었고 `V16`부터는 거절 기록과 예약 여부, `V17`부터는 격리 시각도 확인한다. [MySQL 8.4 생성 열](https://dev.mysql.com/doc/refman/8.4/en/create-table-generated-columns.html)
 
 2026-12-11에 같은 로컬 구성과 모의 FCM으로 각 회차 한 건을 재현했다. 첫 Worker JVM의 종료 전후에 같은 MySQL·Kafka와 발송 마커를 사용했다.
 
