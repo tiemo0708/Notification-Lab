@@ -121,7 +121,7 @@ Worker는 기존 단건 발송 마커를 사용한다. 정상 수락을 확인�
 | `REJECTED` | 재발송을 멈춘다. 모의 FCM에서 거절 3회가 확인되면 격리를 시도한다. | 미커밋, 이후 레코드도 대기 |
 | `QUARANTINED` | 모의 FCM의 세 번째 거절과 격리 시각이 저장됐다. 재전달돼도 다시 보내지 않는다. | 격리 커밋 후 오프셋 확정, 다음 레코드 처리 |
 
-실제 FCM은 기존 마커당 HTTP 요청 1회 제한을 유지한다. `429`와 `503`을 받아도 `REJECTED`로 남는다. 자동 재시도는 테스트가 생성한 `http://127.0.0.1` 모의 서버에서만 허용한다. 첫 요청과 두 번의 재시도에 각각 별도의 마커를 원자적으로 생성한다. 재시작 시 같은 DB와 마커 디렉터리를 유지해야 한다. 거절 결과가 DB에 저장되기 전에 종료되어 마커만 남으면 안전을 위해 미확정으로 처리한다.
+실제 FCM은 기존 마커당 HTTP 요청 1회 제한을 유지한다. `429`와 `503`을 받아도 `REJECTED`로 남는다. 자동 재시도는 `http://127.0.0.1` 모의 서버에서만 허용한다. 첫 요청과 두 번의 재시도에 각각 별도의 마커를 원자적으로 생성한다. 재시작 시 같은 DB와 마커 디렉터리를 유지해야 한다. 거절 결과가 DB에 저장되기 전에 종료되어 마커만 남으면 안전을 위해 미확정으로 처리한다.
 
 - `429`는 첫 재시도에 최소 60초, 두 번째에 최소 120초를 기다린다. `Retry-After`가 더 길면 그 값을 우선한다.
 - `503`은 10초, 20초로 대기를 늘린다. 서버가 요청한 대기 시간이 더 길면 그 값을 적용하고, 각 단계에서 0~2초, 0~4초의 무작위 지연을 더한다.
@@ -170,7 +170,7 @@ Java 21, MySQL 8.4.8, Kafka 4.0.2, Redis 7.4.11과 루프백 HTTP 서버를 사�
 2. 별도 트랜잭션에서 같은 행의 `fcm_quarantined_at`을 한 번만 기록한다. [V17](../src/main/resources/db/migration/V17__quarantine_exhausted_prepared_fcm.sql)은 거절이 세 번이고 수락·미확정·재시도 시각이 모두 비어 있는 FCM 행에만 격리를 허용한다. 상태는 `QUARANTINED`가 되고 수락 영수증은 비어 있다. 일반 발송의 Kafka DLQ로 복사하거나 자동 재발행하지 않는다. [MySQL 8.4 CHECK 제약](https://dev.mysql.com/doc/refman/8.4/en/create-table-check-constraints.html)
 3. MySQL 커밋 후 리스너가 정상 반환하면 해당 오프셋을 커밋한다. 격리 쓰기에 실패하면 소비자가 중지된다. 장애를 해소하고 Worker를 다시 시작하면 저장된 거절 기록으로 격리만 재시도한다. 격리가 끝난 레코드의 재전달은 HTTP 요청과 격리 시각 변경 없이 처리한다. [Spring Kafka 3.3의 RECORD 모드](https://docs.spring.io/spring-kafka/reference/3.3/kafka/receiving-messages/message-listener-container.html)
 
-실제 FCM은 이번 격리 대상에서 제외한다. 실제 발송의 1회 제한이나 1시간을 초과한 `Retry-After` 때문에 세 번 전에 끝난 거절은 `REJECTED`에서 중지한다. 여러 캠페인을 넣는 [통합 테스트](../src/test/java/dev/jinhyeon/notificationlab/provider/PreparedFcmCampaignIntegrationTest.java)에서만 루프백 모의 서버와 알림별 마커·영수증을 사용한다. 기존 마커는 삭제하지 않는다.
+실제 FCM은 이번 격리 대상에서 제외한다. 실제 발송의 1회 제한이나 1시간을 초과한 `Retry-After` 때문에 세 번 전에 끝난 거절은 `REJECTED`에서 중지한다. 여러 캠페인을 넣는 [통합 테스트](../src/test/java/dev/jinhyeon/notificationlab/provider/PreparedFcmCampaignIntegrationTest.java)와 [선택 재발송 실습](#모의-fcm-격리-건-선택-재발송)에서는 루프백 모의 서버와 알림별 마커·영수증을 사용한다. 기존 마커는 삭제하지 않는다.
 
 ```sql
 SELECT campaign_id, batch_no, fcm_rejections, fcm_last_rejection, fcm_quarantined_at
@@ -250,6 +250,93 @@ Java 21, MySQL 8.4.8, Kafka 4.0.2, Redis 7.4.11, Prometheus 3.13.5, Grafana 13.3
 ```
 
 [통합 테스트](../src/test/java/dev/jinhyeon/notificationlab/provider/PreparedFcmCampaignIntegrationTest.java)의 JUnit XML에서 `FCM_QUARANTINE_DB`, `FCM_QUARANTINE_ALERT`, `FCM_QUARANTINE_TREND`, `FCM_QUARANTINE`으로 관측값을 찾을 수 있다. 기본 테스트는 503 재시도 예약만 앞당기고 격리 지표의 1분 구간은 실제로 기다린다.
+
+### 모의 FCM 격리 건 선택 재발송
+
+격리 경보가 뜨면 **거절 원인을 확인하고 복구한 뒤 원본 한 건을 선택**한다. 원본은 `QUARANTINED`로 보존하고 새 캠페인의 `targetStatus`로 재발송 결과를 확인한다. 새 건이 수락돼도 Grafana의 격리 보관 건수에는 원본이 남는다. 다시 격리된 새 건까지 포함하면 보관 건수는 두 건이다.
+
+#### 운영자 확인 순서
+
+1. `GET /campaigns/prepared/fcm/quarantines`에서 격리 시각, 마지막 응답 코드, 거절 횟수와 `eligible`을 확인한다. 한 번에 캠페인 UUID 오름차순으로 최대 50건을 조회한다. 다음 페이지는 `?after=마지막_UUID`로 요청한다. 제목, 본문, 토큰, 수신자와 영수증은 목록과 상세 응답에 포함하지 않는다.
+2. `GET /campaigns/prepared/fcm/quarantines/{campaignId}`에서 선택한 한 건을 다시 확인한다. `eligible=true`는 발행과 격리가 끝난 원본에 아직 재발송 기록이 없다는 뜻이다. `ACCEPTANCE_UNKNOWN`은 [확인된 영수증 등록](#확인한-fcm-영수증으로-처리-재개) 절차를 따른다.
+3. `POST /campaigns/prepared/fcm/quarantines/{campaignId}/redrive`에 사유와 중복 위험 확인을 보낸다. 사유는 `PROVIDER_RECOVERED`, `CONFIGURATION_FIXED`, `MANUAL_REVIEW` 중 하나다. 선택한 원본의 정의를 복사해 대상 한 건을 새 ID로 즉시 발송 요청한다. 기존 예약 시각은 적용하지 않는다.
+4. 원본 상세에서 `redrive.targetCampaignId`와 `targetStatus`를 확인한다. `202`는 접수 완료이고 `ACCEPTED`는 모의 공급자 수락이다. 같은 사유로 다시 요청하면 최초 시각과 ID가 같은 `200` 응답을 받는다. 다른 사유, 격리 전 상태, 재발송으로 만든 캠페인은 `409`가 된다. 사유 또는 위험 확인을 빠뜨리면 `400`이 된다.
+
+[API](../src/main/java/dev/jinhyeon/notificationlab/api/PreparedFcmQuarantineController.java)와 [서비스](../src/main/java/dev/jinhyeon/notificationlab/campaign/prepared/PreparedFcmQuarantineService.java)는 로컬 모의 FCM 설정에서만 작동한다. [V18](../src/main/resources/db/migration/V18__audit_prepared_fcm_redrives.sql)은 새 모의 캠페인을 `fcm_mock_only=TRUE`로 구분한다. 기존 행의 기본값은 `FALSE`라서 과거의 미표시 행과 실제 FCM 행은 선택 대상에서 제외된다. 릴레이와 Worker가 모두 이 값을 확인한다. 실험 환경을 바꿀 때는 전용 MySQL, Kafka, Redis, 발송 마커 경로를 사용한다. 다른 설정의 Worker가 같은 그룹에서 레코드를 받으면 오프셋을 넘기지 않고 중단한다.
+
+원본 한 건당 수동 재발송은 한 번만 허용한다. [MySQL의 잠금 읽기](https://dev.mysql.com/doc/refman/8.4/en/innodb-locking-reads.html)로 원본을 먼저 잠근다. 새 캠페인·준비 묶음·시작 요청과 `prepared_fcm_redrive`의 사유·확인·시각을 한 트랜잭션에 저장한다. 원본 ID 기본 키와 대상 ID 유니크 제약도 적용한다. 일반 시작 API의 [별도 트랜잭션](https://docs.spring.io/spring-framework/docs/6.2.x/javadoc-api/org/springframework/transaction/annotation/Propagation.html)은 이 경로에서 사용하지 않는다. 커밋 이후 릴레이가 Kafka로 보내고 브로커 ACK 후 발행을 기록한다. 모의 FCM에선 새 건도 최대 3회까지 시도한다. 세 번 모두 거절되면 새 건도 격리하고 거기서 멈춘다.
+
+#### 로컬에서 한 건 따라 하기
+
+[모의 서버](../tools/fcm-smoke/mock_quarantine.py)는 루프백에서 유효한 합성 요청을 처음 세 번 거절하고 이후 요청을 수락한다. 한 번에 캠페인 한 건으로 실습한다. 실제 FCM 토큰 파일이나 서비스 계정을 사용하지 않는다. 같은 실험을 재시작할 때는 서버, DB, Kafka, 마커와 영수증을 유지한다. 인증이 없는 실습용 API이므로 외부에 공개하지 않는다.
+
+첫 터미널에서 모의 서버를 띄운다.
+
+```sh
+python3 tools/fcm-smoke/mock_quarantine.py
+```
+
+두 번째 터미널에서는 [로컬 실행 환경](../README.md)을 준비한 뒤 아래 명령으로 앱을 실행한다. Compose 포트는 기존 실험과 겹치지 않게 정한다. `MARKER_DIR`는 처음에만 생성한다.
+
+```sh
+set -a
+. ./.env
+set +a
+docker compose -p fcm-redrive --profile redis up -d --wait
+MARKER_DIR=$(mktemp -d)
+./gradlew bootJar
+java -jar build/libs/notification-lab-0.3.0-SNAPSHOT.jar \
+  --server.address=127.0.0.1 --app.traffic.lane=CAMPAIGN --app.traffic.split-enabled=true \
+  --app.campaign.prepared.enabled=true --app.rate-limit.client-enabled=true \
+  --app.provider.mode=FCM --app.delivery.max-attempts=1 \
+  --app.provider.fcm.project-id=synthetic-fcm-campaign --app.provider.fcm.mock-port=18091 \
+  --app.provider.fcm.send-marker="$MARKER_DIR/sent"
+```
+
+세 번째 터미널에서 캠페인을 생성한다. 응답의 `campaignId`를 `ID`에 넣어 시작한다. 격리 조회 결과를 확인한 후에만 아래 재발송 명령을 실행한다.
+
+```sh
+API=http://127.0.0.1:8080/campaigns
+curl -sS "$API" -H 'Content-Type: application/json' -H 'Idempotency-Key: local-redrive-01' \
+  -d '{"name":"Lab","title":"Lab","body":"Synthetic","targetCount":1,"deliveryMode":"PREPARED"}'
+ID='응답의_campaignId'
+curl -i -X POST "$API/$ID/start"
+Q="$API/prepared/fcm/quarantines"
+curl -sS "$Q"
+```
+
+```sh
+curl -i "$Q/$ID/redrive" -H 'Content-Type: application/json' \
+  -d '{"reason":"PROVIDER_RECOVERED","acknowledgePossibleDuplicate":true}'
+curl -sS "$Q/$ID"
+```
+
+상세 응답의 `targetStatus`가 `PENDING`이면 잠시 후 다시 조회한다. 실습을 마치면 앱과 모의 서버를 종료하고 `docker compose -p fcm-redrive --profile redis down`으로 컨테이너를 정리한다. 이 명령은 DB와 Kafka 볼륨을 보존한다.
+
+#### 2026-12-14 로컬 선택 재발송 검증
+
+Java 21, MySQL 8.4.8, Kafka 4.0.2, Redis 7.4.11, 준비형 전용 파티션 1개와 소비자 1개를 사용했다. [통합 테스트](../src/test/java/dev/jinhyeon/notificationlab/provider/PreparedFcmCampaignIntegrationTest.java)는 거절 직후 테스트 DB의 다음 시도 예약을 앞당긴다. 각 행은 별도 실행이다.
+
+| 조건 | HTTP 호출 / 모의 수락 | Kafka 끝 / 커밋 | 확인 결과 |
+| --- | --- | --- | --- |
+| 원본 두 건을 각각 503 세 번으로 격리하고 한 건만 선택 | 7 / 1 | 2 / 2 → 3 / 3 → 5 / 5 | 동시 요청은 202·200으로 같은 새 ID를 받았다. 두 원본은 그대로 남았고 Worker 재시작과 원본·새 건 재전달 후 추가 호출은 0회였다. |
+| 원본과 재발송 건 모두 429 세 번 | 6 / 0 | 2 / 2 | 두 건 모두 격리됐다. 두 번째 수동 재발송은 409였다. |
+| 503 두 번 후 마지막 수락 응답 유실 | 3 / 1 | 2 / 미커밋 | 첫 건은 `ACCEPTANCE_UNKNOWN`, 뒤 건은 `PENDING`이었다. 목록은 비어 있었고 재발송 요청은 409였다. |
+
+첫 회차에서 감사 기록 쓰기를 거부했을 때 API는 503을 반환했다. 원본 캠페인과 묶음은 각각 두 건, 감사 기록은 0건, Kafka 끝 오프셋은 2로 유지됐다. 장애 해소 후 동시 요청으로 생성된 감사 기록은 한 건이었다. 모의 설정이 빠진 별도 Worker는 마커를 만들기 전에 중단했고 끝 3·커밋 2에서 멈췄다. 설정이 맞는 Worker가 처리한 새 영수증의 ID는 재발송 대상 ID와 같았다.
+
+전체 빌드의 [격리 경보 실험](#모의-fcm-격리-지표와-경보)에서도 새 모의 설정을 사용했다. 같은 빌드에서 503 거절을 세 번 재현하자 격리 후 6.425초에 Prometheus 경보가 발생했고 71.385초에 해제됐다. Grafana 추이 쿼리의 82개 표본에서 최근 1분 신규 격리는 0 → 1 → 0건으로 바뀌었다. 경보 발생 시 조회 API의 선택 가능 원본이 같은 한 건이었고 해제 후에도 격리 보관 건수는 1건이었다.
+
+실행 JAR로 두 번 더 확인할 때는 예약을 그대로 기다렸다. 첫 번째 임시 루프백 서버에서 503 재시도 간격은 12.515초와 24.077초였다. 두 번째로 저장소의 모의 서버를 사용했을 때 캠페인 생성 요청 직전부터 격리 조회까지 38.299초였다. 두 회차 모두 앱 전체를 재시작한 뒤 같은 요청은 200과 최초 기록을 반환했다. 회차별 HTTP 4회, 수락 1건, 추가 수락 0건, 끝·커밋 오프셋 2, 지연 0건이었다. 첫 회차의 오프셋 조회 시점에는 그룹 재조정 경고가 있었다. 두 번째 회차는 재시작 후 8초를 더 기다리고 같은 수치를 확인했다. 실제 FCM 전송과 기기 도착은 실험 범위에서 제외했다.
+
+```sh
+./gradlew --offline --no-daemon --console=plain test --rerun \
+  --tests '*PreparedFcmCampaignIntegrationTest.redrive*' \
+  --tests '*PreparedFcmCampaignIntegrationTest.onlyTheBound*' \
+  --tests '*PreparedFcmCampaignIntegrationTest.lostFinalAttempt*' \
+  --tests '*FcmPushProviderTest'
+python3 -B -m unittest discover -s tools/fcm-smoke -v
+```
 
 ### FCM 수락 미확정 상태와 Worker 재시작
 

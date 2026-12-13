@@ -20,6 +20,10 @@ public class FcmProviderConfiguration {
                 || environment.getProperty("app.delivery.max-attempts", Integer.class, 3) != 1) {
             throw new IllegalArgumentException("FCM lab requires an async loopback app with one delivery attempt");
         }
+        if (settings.mockPort() != null && (!"CAMPAIGN".equalsIgnoreCase(environment.getProperty("app.traffic.lane"))
+                || !environment.getProperty("app.campaign.prepared.enabled", Boolean.class, false))) {
+            throw new IllegalArgumentException("Local mock FCM requires the prepared campaign app");
+        }
         return new FcmPushProvider(settings, mapper);
     }
 }

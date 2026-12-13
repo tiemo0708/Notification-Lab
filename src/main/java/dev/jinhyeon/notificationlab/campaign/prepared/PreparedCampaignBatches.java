@@ -3,6 +3,7 @@ package dev.jinhyeon.notificationlab.campaign.prepared;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.jinhyeon.notificationlab.campaign.Campaign;
+import dev.jinhyeon.notificationlab.config.FcmLabProperties;
 import dev.jinhyeon.notificationlab.config.ProviderProperties;
 import dev.jinhyeon.notificationlab.provider.FcmPushProvider.Rejection;
 import dev.jinhyeon.notificationprotocol.PreparedPushBatch;
@@ -12,8 +13,10 @@ import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.IntStream;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -28,10 +31,17 @@ public class PreparedCampaignBatches {
     private static final int MAX_PUBLISH_FAILURES = 10;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
+    private final boolean mockFcm;
 
     public PreparedCampaignBatches(JdbcTemplate jdbc, ObjectMapper mapper) {
+        this(jdbc, mapper, Optional.empty());
+    }
+
+    @Autowired
+    public PreparedCampaignBatches(JdbcTemplate jdbc, ObjectMapper mapper, Optional<FcmLabProperties> fcm) {
         this.jdbc = jdbc;
         this.mapper = mapper;
+        this.mockFcm = fcm.map(FcmLabProperties::mockPort).isPresent();
     }
 
     record Key(UUID campaignId, int batch) { }
@@ -64,9 +74,21 @@ public class PreparedCampaignBatches {
             statement.setBytes(4, PreparedPushBatch.hash(payload));
             statement.setString(5, provider.name());
         });
+        if (mockFcm && jdbc.update("""
+                UPDATE prepared_campaign_batch SET fcm_mock_only=TRUE
+                WHERE campaign_id=? AND batch_no=0 AND provider_kind='FCM'
+                """, campaign.campaignId().toString()) != 1) {
+            throw new IllegalStateException("Missing prepared mock FCM batch");
+        }
     }
 
     public boolean isBoundTo(UUID campaignId, ProviderProperties.Mode provider) {
+        if (provider == ProviderProperties.Mode.FCM) {
+            return Boolean.TRUE.equals(jdbc.queryForObject("""
+                    SELECT EXISTS (SELECT 1 FROM prepared_campaign_batch
+                        WHERE campaign_id=? AND batch_no=0 AND provider_kind='FCM' AND fcm_mock_only=?)
+                    """, Boolean.class, campaignId.toString(), mockFcm));
+        }
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM prepared_campaign_batch
                     WHERE campaign_id=? AND batch_no=0 AND provider_kind=?)
@@ -77,12 +99,12 @@ public class PreparedCampaignBatches {
         return jdbc.query("""
                 SELECT b.campaign_id, b.batch_no
                 FROM prepared_campaign_batch b JOIN campaign c ON c.campaign_id = b.campaign_id
-                WHERE b.provider_kind=? AND b.published_at IS NULL AND b.publish_failures < ?
+                WHERE b.provider_kind=? AND b.fcm_mock_only=? AND b.published_at IS NULL AND b.publish_failures < ?
                     AND c.start_requested_at IS NOT NULL AND c.prepared_at IS NOT NULL
                     AND (c.scheduled_at IS NULL OR c.scheduled_at <= UTC_TIMESTAMP(6))
                 ORDER BY c.start_requested_at, b.campaign_id, b.batch_no LIMIT ?
                 """, (row, index) -> new Key(UUID.fromString(row.getString(1)), row.getInt(2)),
-                provider.name(), MAX_PUBLISH_FAILURES, limit);
+                provider.name(), mockFcm, MAX_PUBLISH_FAILURES, limit);
     }
 
     void published(Key key) {
@@ -104,12 +126,13 @@ public class PreparedCampaignBatches {
                 SELECT c.target_count, b.payload, b.request_hash, b.delivery_status, b.fcm_rejections,
                     b.fcm_retry_at <= UTC_TIMESTAMP(6) AS fcm_retry_due
                 FROM prepared_campaign_batch b JOIN campaign c ON c.campaign_id = b.campaign_id
-                WHERE b.campaign_id=? AND b.batch_no=? AND b.provider_kind=? AND c.start_requested_at IS NOT NULL
+                WHERE b.campaign_id=? AND b.batch_no=? AND b.provider_kind=? AND b.fcm_mock_only=?
+                    AND c.start_requested_at IS NOT NULL
                     AND (c.scheduled_at IS NULL OR c.scheduled_at <= UTC_TIMESTAMP(6))
                 """, (row, index) -> new Batch(new PreparedPushBatch.Plan(key.campaignId(), row.getInt(1),
                         PreparedPushBatch.PAGE_SIZE), row.getBytes(2), row.getBytes(3), DeliveryStatus.valueOf(row.getString(4)),
                         row.getInt(5), row.getBoolean(6)),
-                key.campaignId().toString(), key.batch(), provider.name()).stream().findFirst()
+                key.campaignId().toString(), key.batch(), provider.name(), mockFcm).stream().findFirst()
                 .orElseThrow(() -> new IllegalStateException("No released prepared campaign batch"));
     }
 

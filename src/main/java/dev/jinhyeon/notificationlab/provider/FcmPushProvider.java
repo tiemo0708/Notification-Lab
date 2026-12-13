@@ -29,7 +29,7 @@ import org.apache.hc.core5.http.io.entity.ByteArrayEntity;
 import org.apache.hc.core5.io.CloseMode;
 import org.apache.hc.core5.util.Timeout;
 
-/** One live FCM HTTP v1 send. Only the loopback test endpoint permits retried attempts. */
+/** One live FCM HTTP v1 send. Only the loopback mock permits retried attempts. */
 public final class FcmPushProvider implements PushProvider, AutoCloseable {
     public static final String LAB_RECIPIENT = "fcm-smoke-emulator";
     private static final String OUTCOME_UNKNOWN = "FCM_OUTCOME_UNKNOWN";
@@ -51,7 +51,9 @@ public final class FcmPushProvider implements PushProvider, AutoCloseable {
     });
 
     public FcmPushProvider(FcmLabProperties settings, ObjectMapper mapper) {
-        this(settings, mapper, URI.create("https://fcm.googleapis.com/v1/projects/" + settings.projectId() + "/messages:send"));
+        this(settings, mapper, settings.mockPort() == null
+                ? URI.create("https://fcm.googleapis.com/v1/projects/" + settings.projectId() + "/messages:send")
+                : URI.create("http://127.0.0.1:" + settings.mockPort() + "/send"), settings.mockPort() != null);
     }
 
     FcmPushProvider(FcmLabProperties settings, ObjectMapper mapper, URI endpoint) {
@@ -67,8 +69,12 @@ public final class FcmPushProvider implements PushProvider, AutoCloseable {
         }
         this.perNotificationMarkers = perNotificationMarkers;
         this.projectId = settings.projectId();
-        this.deviceToken = readToken(settings.deviceTokenFile(), Pattern.compile("[A-Za-z0-9:_-]{32,4096}"), 4096);
-        this.accessToken = readToken(settings.accessTokenFile(), Pattern.compile("[A-Za-z0-9._~+/=-]{20,8192}"), 8192);
+        this.deviceToken = settings.mockPort() == null
+                ? readToken(settings.deviceTokenFile(), Pattern.compile("[A-Za-z0-9:_-]{32,4096}"), 4096)
+                : "synthetic_emulator_registration_token";
+        this.accessToken = settings.mockPort() == null
+                ? readToken(settings.accessTokenFile(), Pattern.compile("[A-Za-z0-9._~+/=-]{20,8192}"), 8192)
+                : "synthetic.oauth.access.token";
         this.sendMarker = settings.sendMarker();
         var connections = PoolingHttpClientConnectionManagerBuilder.create()
                 .setMaxConnTotal(1).setMaxConnPerRoute(1)

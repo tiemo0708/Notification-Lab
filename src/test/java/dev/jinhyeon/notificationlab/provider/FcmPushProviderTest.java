@@ -175,6 +175,22 @@ class FcmPushProviderTest {
     }
 
     @Test
+    void localMockCannotBeCombinedWithCredentialsOrAnotherProject() {
+        var marker = directory.resolve("marker");
+        String project = "synthetic-fcm-campaign";
+        assertThatThrownBy(() -> new FcmLabProperties(project, directory.resolve("device"), null, marker, 8080))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new FcmLabProperties(project, null, directory.resolve("access"), marker, 8080))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new FcmLabProperties(PROJECT, null, null, marker, 8080))
+                .isInstanceOf(IllegalArgumentException.class);
+        for (int port : new int[]{0, -1, 65536}) {
+            assertThatThrownBy(() -> new FcmLabProperties(project, null, null, marker, port))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
     void rejectsCredentialsWithoutEchoingFileContents() throws Exception {
         var settings = settings();
         Files.writeString(settings.accessTokenFile(), ACCESS + "\r\nnot-a-token");

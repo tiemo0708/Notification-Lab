@@ -42,7 +42,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -85,6 +88,10 @@ class PreparedFcmCampaignIntegrationTest {
     private static final Duration WORKER_TIMEOUT = Duration.ofSeconds(65);
     private static final boolean RETRY_TIMING = Boolean.getBoolean("preparedFcm.retryTiming");
     private static final String MOCK_QUEUE = "-Dtest.fcm.per-notification-markers=true";
+    private static final String QUARANTINES = "/campaigns/prepared/fcm/quarantines";
+    private static final String REDRIVE = """
+            {"reason":"PROVIDER_RECOVERED","acknowledgePossibleDuplicate":true}
+            """;
     private static final ObjectMapper JSON = new ObjectMapper();
 
     // Each test owns its consumer group and topic because failures leave records uncommitted.
@@ -137,6 +144,9 @@ class PreparedFcmCampaignIntegrationTest {
             }
             try (var app = start("FCM", fake.getAddress().getPort())) {
                 var db = app.getBean(JdbcTemplate.class);
+                assertThat(get(http, app, QUARANTINES).statusCode()).isEqualTo(404);
+                assertThat(post(http, app, QUARANTINES + "/" + mockCampaign + "/redrive", REDRIVE, null)
+                        .statusCode()).isEqualTo(404);
                 var migrated = savedBatch(db, legacyAccepted);
                 assertThat(migrated.get("delivery_status")).isEqualTo("ACCEPTED");
                 assertThat(migrated.get("accepted_at")).isNotNull();
@@ -563,7 +573,7 @@ class PreparedFcmCampaignIntegrationTest {
         try (var fake = new RejectingFcm(503, 3, true);
              var http = HttpClient.newHttpClient();
              var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
-             var app = start("FCM", fake.port(), "--app.async.worker-enabled=false");
+             var app = start("LOCAL_FCM", fake.port(), "--app.async.worker-enabled=false");
              var monitoring = new MonitoringStack()) {
             monitoring.start(directory, Map.of("CAMPAIGN", app.getWebServer().getPort()));
             awaitQuarantine(http, monitoring, 0, 0, TIMEOUT);
@@ -571,7 +581,7 @@ class PreparedFcmCampaignIntegrationTest {
             var db = app.getBean(JdbcTemplate.class);
             UUID first = publishSingleCampaign(http, app, db, "unavailable");
             UUID next = publishSingleCampaign(http, app, db, "healthy");
-            var worker = startWorker(fake.port(), "unavailable.log", MOCK_QUEUE);
+            var worker = startMockWorker(fake.port(), "unavailable.log");
             Map<String, Object> quarantined;
             try {
                 awaitRejection(db, first, 1, 503);
@@ -608,6 +618,9 @@ class PreparedFcmCampaignIntegrationTest {
                                 LocalDateTime.class, first.toString()).toInstant(ZoneOffset.UTC),
                         endOffset(admin), committed(admin));
                 awaitQuarantine(http, monitoring, 1, 1, TIMEOUT);
+                var selectable = JSON.readTree(get(http, app, QUARANTINES).body());
+                assertThat(selectable.findValuesAsText("campaignId")).containsExactly(first.toString());
+                assertThat(selectable.get(0).get("eligible").asBoolean()).isTrue();
                 if (RETRY_TIMING) {
                     assertThat(fake.intervalMillis(1)).isGreaterThanOrEqualTo(10_000);
                     assertThat(fake.intervalMillis(2)).isGreaterThanOrEqualTo(20_000);
@@ -619,7 +632,7 @@ class PreparedFcmCampaignIntegrationTest {
             awaitQuarantine(http, monitoring, 1, 0, Duration.ofSeconds(90));
             publishReplay(first);
             publishReplay(next);
-            var restarted = startWorker(fake.port(), "quarantine-replay.log", MOCK_QUEUE);
+            var restarted = startMockWorker(fake.port(), "quarantine-replay.log");
             try {
                 await().atMost(WORKER_TIMEOUT).until(() -> committed(admin) == 4);
                 assertThat(endOffset(admin)).isEqualTo(4);
@@ -719,11 +732,11 @@ class PreparedFcmCampaignIntegrationTest {
         try (var fake = new RejectingFcm(503, 2, false);
              var http = HttpClient.newHttpClient();
              var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
-             var app = start("FCM", fake.port(), "--app.async.worker-enabled=false")) {
+             var app = start("LOCAL_FCM", fake.port(), "--app.async.worker-enabled=false")) {
             var db = app.getBean(JdbcTemplate.class);
             UUID first = publishSingleCampaign(http, app, db, "lost-final-response");
             UUID next = publishSingleCampaign(http, app, db, "must-wait");
-            var worker = startWorker(fake.port(), "final-response.log", MOCK_QUEUE);
+            var worker = startMockWorker(fake.port(), "final-response.log");
             try {
                 for (int attempt = 1; attempt <= 2; attempt++) {
                     awaitRejection(db, first, attempt, 503);
@@ -742,7 +755,9 @@ class PreparedFcmCampaignIntegrationTest {
                     WHERE campaign_id=? AND batch_no=0
                     """, first.toString())).isInstanceOf(DataAccessException.class)
                     .hasStackTraceContaining("chk_prepared_fcm_quarantine");
-            var restarted = startWorker(fake.port(), "await-final-receipt.log", MOCK_QUEUE);
+            assertThat(post(http, app, QUARANTINES + "/" + first + "/redrive", REDRIVE, null).statusCode()).isEqualTo(409);
+            assertThat(JSON.readTree(get(http, app, QUARANTINES).body()).size()).isZero();
+            var restarted = startMockWorker(fake.port(), "await-final-receipt.log");
             try {
                 awaitWorkerLog(restarted, "await-final-receipt.log", "waiting for a confirmed receipt");
                 assertThat(savedBatch(db, first)).isEqualTo(pending);
@@ -810,6 +825,181 @@ class PreparedFcmCampaignIntegrationTest {
             assertThat(batch.get("fcm_last_rejection")).isEqualTo(status);
             assertThat(batch.get("fcm_retry_at")).isNotNull();
         });
+    }
+
+    @Test
+    void redriveSelectsOneOfTwoQuarantinesAndReplaysItsAuditAfterRestart() throws Exception {
+        try (var fake = new RejectingFcm(503, 6, true);
+             var http = HttpClient.newHttpClient();
+             var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
+             var app = start("LOCAL_FCM", fake.port(), "--app.async.worker-enabled=false")) {
+            var db = app.getBean(JdbcTemplate.class);
+            UUID first = publishSingleCampaign(http, app, db, "leave-quarantined");
+            UUID selected = publishSingleCampaign(http, app, db, "selected");
+            String path = QUARANTINES + "/" + selected + "/redrive";
+            assertThat(post(http, app, path, REDRIVE, null).statusCode()).isEqualTo(409);
+            assertThat(get(http, app, QUARANTINES + "/" + selected).statusCode()).isEqualTo(404);
+            var worker = startMockWorker(fake.port(), "two-quarantines.log");
+            try {
+                exhaustRejections(db, first, 503);
+                exhaustRejections(db, selected, 503);
+                await().atMost(TIMEOUT).until(() -> committed(admin) == 2);
+            } finally {
+                stopWorker(worker);
+            }
+            var unchanged = savedBatch(db, first);
+            var source = savedBatch(db, selected);
+            assertQuarantined(unchanged, 503);
+            assertQuarantined(source, 503);
+            var response = get(http, app, QUARANTINES);
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(response.body()).doesNotContain("Synthetic", "title", "token", "receipt", "payload");
+            var list = JSON.readTree(response.body());
+            assertThat(list.size()).isEqualTo(2);
+            assertThat(list.findValuesAsText("campaignId")).containsExactlyInAnyOrder(first.toString(), selected.toString());
+            for (var entry : list) {
+                assertThat(entry.path("eligible").asBoolean()).isTrue();
+                assertThat(entry.path("lastHttpStatus").asInt()).isEqualTo(503);
+                assertThat(entry.path("rejections").asInt()).isEqualTo(3);
+            }
+            var after = get(http, app, QUARANTINES + "?after=" + list.get(0).get("campaignId").asText());
+            assertThat(JSON.readTree(after.body()).findValuesAsText("campaignId"))
+                    .containsExactly(list.get(1).get("campaignId").asText());
+            assertThat(post(http, app, path, REDRIVE.replace("true", "false"), null).statusCode()).isEqualTo(400);
+            assertThat(post(http, app, path, "{}", null).statusCode()).isEqualTo(400);
+
+            mysqlRootStatement("""
+                    CREATE TRIGGER reject_redrive BEFORE INSERT ON prepared_fcm_redrive FOR EACH ROW
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Test rejected redrive audit'
+                    """);
+            try {
+                var rejected = post(http, app, path, REDRIVE, null);
+                assertThat(rejected.statusCode()).isEqualTo(503);
+                assertThat(rejected.body()).doesNotContain("Test rejected redrive audit");
+                assertThat(db.queryForObject("SELECT COUNT(*) FROM campaign", Integer.class)).isEqualTo(2);
+                assertThat(db.queryForObject("SELECT COUNT(*) FROM prepared_campaign_batch", Integer.class)).isEqualTo(2);
+                assertThat(db.queryForObject("SELECT COUNT(*) FROM prepared_fcm_redrive", Integer.class)).isZero();
+                assertThat(endOffset(admin)).isEqualTo(2);
+            } finally {
+                mysqlRootStatement("DROP TRIGGER reject_redrive");
+            }
+
+            JsonNode audit = simultaneousRedrive(http, app, path);
+            UUID target = UUID.fromString(audit.get("targetCampaignId").asText());
+            assertThat(target).isNotIn(first, selected);
+            assertThat(audit.get("sourceCampaignId").asText()).isEqualTo(selected.toString());
+            assertThat(audit.get("reason").asText()).isEqualTo("PROVIDER_RECOVERED");
+            assertThat(audit.get("acknowledgedPossibleDuplicate").asBoolean()).isTrue();
+            assertThat(audit.get("requestedAt").asText()).isNotBlank();
+            assertThat(post(http, app, path, REDRIVE.replace("PROVIDER_RECOVERED", "MANUAL_REVIEW"), null)
+                    .statusCode()).isEqualTo(409);
+            assertThat(db.queryForObject("SELECT COUNT(*) FROM prepared_fcm_redrive", Integer.class)).isOne();
+            assertThat(db.queryForObject("SELECT COUNT(*) FROM campaign", Integer.class)).isEqualTo(3);
+            await().atMost(TIMEOUT).until(() -> endOffset(admin) == 3);
+            assertThat(committed(admin)).isEqualTo(2);
+            assertThat(fake.requested).containsExactly(first, first, first, selected, selected, selected);
+
+            // Same Kafka group, but a worker without the mock binding must stop before creating any marker.
+            runWorkerUntilStopped(fake.port(), admin, "wrong-binding.log", "No released prepared campaign batch");
+            assertThat(directory.resolve("sent")).doesNotExist();
+            assertThat(fake.calls).hasSize(6);
+            assertThat(committed(admin)).isEqualTo(2);
+            assertThat(savedBatch(db, target).get("delivery_status")).isEqualTo("PENDING");
+            var redriver = startMockWorker(fake.port(), "redrive-accept.log");
+            try {
+                await().atMost(WORKER_TIMEOUT).until(() -> committed(admin) == 3);
+                assertThat(fake.accepted).containsExactly(target);
+                assertThat(JSON.readTree((byte[]) savedBatch(db, target).get("receipt"))).isEqualTo(
+                        JSON.valueToTree(Map.of("notificationId", target.toString(), "providerMessageId", MESSAGE)));
+                assertThat(directory.resolve("sent." + target + ".receipt.json")).exists();
+                assertThat(post(http, app, QUARANTINES + "/" + target + "/redrive", REDRIVE, null)
+                        .statusCode()).isEqualTo(409);
+            } finally {
+                stopWorker(redriver);
+            }
+
+            publishReplay(selected);
+            publishReplay(target);
+            var restarted = startMockWorker(fake.port(), "redrive-replay.log");
+            try {
+                await().atMost(WORKER_TIMEOUT).until(() -> committed(admin) == 5);
+                var replay = post(http, app, path, REDRIVE, null);
+                assertThat(replay.statusCode()).isEqualTo(200);
+                assertThat(JSON.readTree(replay.body())).isEqualTo(audit);
+                JsonNode detail = JSON.readTree(get(http, app, QUARANTINES + "/" + selected).body());
+                assertThat(detail.get("eligible").asBoolean()).isFalse();
+                assertThat(detail.get("redrive")).isEqualTo(audit);
+                assertThat(detail.get("targetStatus").asText()).isEqualTo("ACCEPTED");
+                assertThat(JSON.readTree(get(http, app, QUARANTINES + "/" + first).body()).get("eligible")
+                        .asBoolean()).isTrue();
+                assertThat(savedBatch(db, first)).isEqualTo(unchanged);
+                assertThat(savedBatch(db, selected)).isEqualTo(source);
+                assertThat(fake.calls).hasSize(7);
+                assertThat(fake.accepted).containsExactly(target);
+                assertThat(endOffset(admin)).isEqualTo(5);
+                System.out.printf("FCM_REDRIVE quarantined=%d rollback=true concurrent=202,200 wrong_worker_commit=2 "
+                                + "calls=%d accepted=%d end=%d committed=%d%n",
+                        list.size(), fake.calls.size(), fake.accepted.size(), endOffset(admin), committed(admin));
+            } finally {
+                stopWorker(restarted);
+            }
+        }
+    }
+
+    private static JsonNode simultaneousRedrive(HttpClient http, ServletWebServerApplicationContext app, String path)
+            throws Exception {
+        var barrier = new CyclicBarrier(2);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Callable<HttpResponse<String>> submit = () -> {
+                barrier.await(5, TimeUnit.SECONDS);
+                return post(http, app, path, REDRIVE, null);
+            };
+            var left = executor.submit(submit);
+            var right = executor.submit(submit);
+            var a = left.get(10, TimeUnit.SECONDS);
+            var b = right.get(10, TimeUnit.SECONDS);
+            assertThat(List.of(a.statusCode(), b.statusCode())).containsExactlyInAnyOrder(202, 200);
+            var result = JSON.readTree(a.body());
+            assertThat(JSON.readTree(b.body())).isEqualTo(result);
+            assertThat(a.headers().firstValue("Location")).contains("/campaigns/" + result.get("targetCampaignId").asText());
+            return result;
+        }
+    }
+
+    private static void exhaustRejections(JdbcTemplate db, UUID id, int status) {
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            awaitRejection(db, id, attempt, status);
+            advanceRetry(db, id);
+        }
+        await().atMost(TIMEOUT).untilAsserted(() -> assertQuarantined(savedBatch(db, id), status));
+    }
+
+    @Test
+    void redriveBudgetEndsWhenTheReplacementIsAlsoQuarantined() throws Exception {
+        try (var fake = new RejectingFcm(429, 6, true);
+             var http = HttpClient.newHttpClient();
+             var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
+             var app = start("LOCAL_FCM", fake.port())) {
+            var db = app.getBean(JdbcTemplate.class);
+            UUID source = publishSingleCampaign(http, app, db, "redrive-limit");
+            exhaustRejections(db, source, 429);
+            var response = post(http, app, QUARANTINES + "/" + source + "/redrive", REDRIVE, null);
+            assertThat(response.statusCode()).isEqualTo(202);
+            UUID target = UUID.fromString(JSON.readTree(response.body()).get("targetCampaignId").asText());
+            exhaustRejections(db, target, 429);
+            await().atMost(TIMEOUT).until(() -> committed(admin) == 2);
+            var detail = JSON.readTree(get(http, app, QUARANTINES + "/" + target).body());
+            assertThat(detail.get("eligible").asBoolean()).isFalse();
+            assertThat(detail.get("parentCampaignId").asText()).isEqualTo(source.toString());
+            assertThat(post(http, app, QUARANTINES + "/" + target + "/redrive", REDRIVE, null)
+                    .statusCode()).isEqualTo(409);
+            assertThat(db.queryForObject("SELECT COUNT(*) FROM prepared_fcm_redrive", Integer.class)).isOne();
+            assertThat(fake.requested).containsExactly(source, source, source, target, target, target);
+            assertThat(fake.accepted).isEmpty();
+            assertThat(endOffset(admin)).isEqualTo(2);
+            System.out.printf("FCM_REDRIVE_LIMIT calls=%d accepted=%d end=%d committed=%d child_redrive=409%n",
+                    fake.calls.size(), fake.accepted.size(), endOffset(admin), committed(admin));
+        }
     }
 
     private static void advanceRetry(JdbcTemplate db, UUID id) {
@@ -1194,6 +1384,16 @@ class PreparedFcmCampaignIntegrationTest {
         var command = javaCommand(FcmWorkerProcess.class);
         command.addAll(1, List.of(vmOptions));
         command.addAll(applicationArguments("FCM", fakePort));
+        return launchWorker(command, logName);
+    }
+
+    private Process startMockWorker(int fakePort, String logName) throws IOException {
+        var command = javaCommand(NotificationLabApplication.class);
+        command.addAll(applicationArguments("LOCAL_FCM", fakePort));
+        return launchWorker(command, logName);
+    }
+
+    private Process launchWorker(List<String> command, String logName) throws IOException {
         command.add("--app.async.relay-enabled=false");
         Path log = directory.resolve(logName);
         var builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile());
@@ -1225,13 +1425,19 @@ class PreparedFcmCampaignIntegrationTest {
     }
 
     private List<String> applicationArguments(String provider, int fakePort) throws IOException {
+        boolean local = provider.equals("LOCAL_FCM");
         var args = new ArrayList<>(List.of("--server.port=0", "--server.address=127.0.0.1",
                 "--spring.datasource.url=" + mysql.getJdbcUrl(), "--spring.datasource.username=" + mysql.getUsername(),
                 "--spring.kafka.bootstrap-servers=" + kafka.getBootstrapServers(),
                 "--app.traffic.lane=CAMPAIGN", "--app.traffic.split-enabled=true", "--app.campaign.prepared.enabled=true",
                 "--app.rate-limit.client-enabled=true", "--app.rate-limit.port=" + redis.getFirstMappedPort(),
-                "--app.provider.mode=" + provider, "--logging.level.root=WARN", "--spring.main.banner-mode=off"));
-        if (provider.equals("FCM")) {
+                "--app.provider.mode=" + (local ? "FCM" : provider),
+                "--logging.level.root=WARN", "--spring.main.banner-mode=off"));
+        if (local) {
+            args.addAll(List.of("--app.delivery.max-attempts=1", "--app.provider.fcm.project-id=" + PROJECT,
+                    "--app.provider.fcm.send-marker=" + directory.resolve("sent"),
+                    "--app.provider.fcm.mock-port=" + fakePort));
+        } else if (provider.equals("FCM")) {
             args.addAll(List.of("--app.delivery.max-attempts=1", "--app.provider.fcm.project-id=" + PROJECT,
                     "--app.provider.fcm.device-token-file=" + Files.writeString(directory.resolve("device"), "synthetic_emulator_registration_token"),
                     "--app.provider.fcm.access-token-file=" + Files.writeString(directory.resolve("access"), "synthetic.oauth.access.token"),
@@ -1279,6 +1485,13 @@ class PreparedFcmCampaignIntegrationTest {
                 {"name":"single synthetic campaign","title":"Lab","body":"Synthetic",
                  "targetCount":%d,"deliveryMode":"PREPARED"}
                 """.formatted(size);
+    }
+
+    private static HttpResponse<String> get(HttpClient client, ServletWebServerApplicationContext app, String path)
+            throws Exception {
+        URI uri = URI.create("http://127.0.0.1:" + app.getWebServer().getPort() + path);
+        return client.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(5)).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
     }
 
     private static HttpResponse<String> post(HttpClient client, ServletWebServerApplicationContext app,

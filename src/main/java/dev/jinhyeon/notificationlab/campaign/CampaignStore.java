@@ -84,6 +84,21 @@ public class CampaignStore {
     // The durable start request IS this state transition. No in-memory job or external publish follows it here.
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Start start(UUID id, ProviderProperties.Mode preparedProvider) {
+        return requestStart(id, preparedProvider);
+    }
+
+    // Redrive audit, prepared payload and release must commit together. Never call the REQUIRES_NEW entry point here.
+    @Transactional(propagation = Propagation.MANDATORY)
+    public UUID createFcmRedrive(Campaign source) {
+        var request = new CampaignRequest(source.name(), source.title(), source.body(), 1, null,
+                Campaign.DeliveryMode.PREPARED.name());
+        // '/' is outside the public Idempotency-Key alphabet.
+        var target = create(request, "fcm-redrive/" + source.campaignId(), ProviderProperties.Mode.FCM);
+        requestStart(target.campaignId(), ProviderProperties.Mode.FCM);
+        return target.campaignId();
+    }
+
+    private Start requestStart(UUID id, ProviderProperties.Mode preparedProvider) {
         int changed = jdbc.update("""
                 UPDATE campaign SET status = IF(scheduled_at IS NULL, 'START_REQUESTED', 'PREPARATION_REQUESTED'),
                     start_requested_at = UTC_TIMESTAMP(6)
