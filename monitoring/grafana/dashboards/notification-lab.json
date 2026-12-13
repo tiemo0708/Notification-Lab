@@ -563,6 +563,219 @@
       }
     },
     {
+      "id": 26,
+      "title": "FCM 격리 건수",
+      "description": "준비형 캠페인에서 모의 FCM이 세 번 거절해 현재 MySQL에 QUARANTINED로 남아 있는 건수입니다. 같은 DB를 조회하는 앱 중 최댓값을 표시합니다.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "nl-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 0,
+        "y": 16
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (job, lane) (notification_prepared_fcm_quarantined{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\"$lane\"} >= 0)",
+          "legendFormat": "{{lane}}",
+          "range": false,
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "nl-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "text": {
+          "titleSize": 14,
+          "valueSize": 28
+        }
+      }
+    },
+    {
+      "id": 27,
+      "title": "FCM 신규 격리 추이 · 최근 1분",
+      "description": "각 시점 직전 60초 동안 처음 격리된 알림 수입니다. 같은 건이 여러 구간에 걸쳐 보이므로 시점별 값을 합산하지 않습니다.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "nl-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 16,
+        "x": 8,
+        "y": 16
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (job, lane) (notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\"$lane\"} >= 0)",
+          "legendFormat": "{{lane}} · 신규 격리",
+          "range": true,
+          "instant": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "nl-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "spanNulls": false,
+            "showPoints": "never"
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 28,
+      "title": "FCM 신규 격리 경보",
+      "description": "최근 1분에 신규 격리가 한 건 이상이면 발생합니다. 경보가 해제되어도 기존 격리 기록은 남습니다.",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "nl-prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 0,
+        "y": 20
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (job, lane) (ALERTS{alertname=\"NotificationFcmQuarantined\",alertstate=\"firing\",job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\"$lane\"}) or (0 * max by (job, lane) ((notification_prepared_fcm_quarantined{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\"$lane\"} >= 0) and (notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\"$lane\"} >= 0)))",
+          "legendFormat": "{{lane}}",
+          "range": false,
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "nl-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "데이터 없음",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "color": "green",
+                  "text": "비활성",
+                  "index": 0
+                },
+                "1": {
+                  "color": "red",
+                  "text": "발생 중",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        },
+        "orientation": "auto",
+        "textMode": "value",
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "text": {
+          "titleSize": 14,
+          "valueSize": 28
+        }
+      }
+    },
+    {
       "id": 6,
       "title": "Consumer lag (역할별 최대)",
       "description": "요청+Retry의 end−committed 합계. DLQ 제외. 같은 그룹을 보는 replica를 합산하지 않습니다. Offset이 없는 신규 파티션의 시작 가정은 별도 확인해야 합니다.",
@@ -575,7 +788,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 16
+        "y": 24
       },
       "targets": [
         {
@@ -622,7 +835,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 16
+        "y": 24
       },
       "targets": [
         {
@@ -669,7 +882,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 24
+        "y": 32
       },
       "targets": [
         {
@@ -716,7 +929,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 24
+        "y": 32
       },
       "targets": [
         {
@@ -763,7 +976,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 32
+        "y": 40
       },
       "targets": [
         {
@@ -810,7 +1023,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 32
+        "y": 40
       },
       "targets": [
         {
@@ -857,7 +1070,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 40
+        "y": 48
       },
       "targets": [
         {
@@ -915,7 +1128,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 40
+        "y": 48
       },
       "targets": [
         {
@@ -962,7 +1175,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 48
+        "y": 56
       },
       "targets": [
         {
@@ -1031,7 +1244,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 48
+        "y": 56
       },
       "targets": [
         {
@@ -1100,7 +1313,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 56
+        "y": 64
       },
       "targets": [
         {
@@ -1147,7 +1360,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 56
+        "y": 64
       },
       "targets": [
         {
@@ -1194,7 +1407,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 64
+        "y": 72
       },
       "targets": [
         {
@@ -1241,7 +1454,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 64
+        "y": 72
       },
       "targets": [
         {
@@ -1288,7 +1501,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 72
+        "y": 80
       },
       "targets": [
         {
@@ -1335,7 +1548,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 72
+        "y": 80
       },
       "targets": [
         {
@@ -1382,7 +1595,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 80
+        "y": 88
       },
       "targets": [
         {

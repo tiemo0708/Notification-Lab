@@ -496,7 +496,8 @@ DB/Kafka 지표는 약 5초 주기로 수집하며 수집 실패는 `NaN`으로 
 ## 로컬 모니터링
 
 선택 구성 `docker compose -f compose.monitoring.yml up -d`로 Prometheus와 Grafana를 실행한다.
-[Grafana 대시보드](http://127.0.0.1:13000/d/notification-lab-s8)는 25개 패널로 역할별 적체·Worker·처리 지연·자원과 준비형 FCM 수락 미확정을 표시한다.
+[Grafana 대시보드](http://127.0.0.1:13000/d/notification-lab-s8)는 28개 패널로 역할별 적체·Worker·처리 지연·자원과 준비형 FCM 수락 미확정·격리 상태를 표시한다.
+모의 FCM에서 [최근 1분간 새로 격리된 알림](docs/FCM_DEVICE_SMOKE.md#모의-fcm-격리-지표와-경보)이 한 건이라도 있으면 경보가 발생한다. 신규 격리가 멈춰 경보가 해제된 뒤에도 MySQL에 보관 중인 격리 건수는 그대로 표시한다.
 준비형 캠페인에서 가장 오래된 수락 미확정 건이 60초에 도달하면 [Prometheus 경보](http://127.0.0.1:19090/alerts)가 발생한다. [경보 해석과 영수증 등록 실험](docs/FCM_DEVICE_SMOKE.md#fcm-수락-미확정-60초-경보)
 앱은 별도로 8080(REALTIME)/8082(CAMPAIGN)에 실행해야 한다. 앱이 없으면 대상 연결0·업무 지표 데이터 없음이 정상적인 표시다.
 기본 앱/기존 DB 볼륨을 바꾸지 않는 Docker Desktop용 localhost 전용 읽기 구성이다.

@@ -493,6 +493,22 @@
         {
           "series": "notification_prepared_fcm_acceptance_unknown_oldest_wait_seconds{job=\"notification-lab\",instance=\"other\",lane=\"REALTIME\"}",
           "values": "65x3"
+        },
+        {
+          "series": "notification_prepared_fcm_quarantined{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "0x8"
+        },
+        {
+          "series": "notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "0x8"
+        },
+        {
+          "series": "notification_prepared_fcm_quarantined{job=\"notification-lab\",instance=\"two\",lane=\"CAMPAIGN\"}",
+          "values": "0x8"
+        },
+        {
+          "series": "notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",instance=\"two\",lane=\"CAMPAIGN\"}",
+          "values": "0x8"
         }
       ],
       "alert_rule_test": [
@@ -552,6 +568,22 @@
         {
           "series": "up{job=\"notification-lab\",instance=\"disabled\",lane=\"CAMPAIGN\"}",
           "values": "1x8"
+        },
+        {
+          "series": "notification_prepared_fcm_quarantined{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "0x8"
+        },
+        {
+          "series": "notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "0x8"
+        },
+        {
+          "series": "notification_prepared_fcm_quarantined{job=\"notification-lab\",instance=\"two\",lane=\"CAMPAIGN\"}",
+          "values": "0x8"
+        },
+        {
+          "series": "notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",instance=\"two\",lane=\"CAMPAIGN\"}",
+          "values": "0x8"
         }
       ],
       "alert_rule_test": [
@@ -578,6 +610,14 @@
         {
           "series": "notification_prepared_fcm_acceptance_unknown_oldest_wait_seconds{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
           "values": "NaN NaN NaN NaN NaN NaN NaN 0"
+        },
+        {
+          "series": "notification_prepared_fcm_quarantined{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "NaN NaN NaN NaN NaN NaN NaN 0"
+        },
+        {
+          "series": "notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "NaN NaN NaN NaN NaN NaN NaN 0"
         }
       ],
       "alert_rule_test": [
@@ -598,7 +638,7 @@
                 "severity": "warning"
               },
               "exp_annotations": {
-                "summary": "준비형 FCM 수락 미확정 지표를 조회할 수 없음"
+                "summary": "준비형 FCM 수락 미확정 또는 격리 지표를 조회할 수 없음"
               }
             }
           ]
@@ -612,6 +652,273 @@
           "eval_time": "35s",
           "alertname": "NotificationFcmAcceptanceSampleUnavailable",
           "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "quarantine-new-and-retained-rows-across-replicas",
+      "interval": "5s",
+      "input_series": [
+        {
+          "series": "notification_prepared_fcm_acceptance_unknown{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "0x3"
+        },
+        {
+          "series": "notification_prepared_fcm_acceptance_unknown_oldest_wait_seconds{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "0x3"
+        },
+        {
+          "series": "notification_prepared_fcm_quarantined{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "2 3 4 4"
+        },
+        {
+          "series": "notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "0 1 2 0"
+        },
+        {
+          "series": "notification_prepared_fcm_acceptance_unknown{job=\"notification-lab\",instance=\"two\",lane=\"CAMPAIGN\"}",
+          "values": "0x3"
+        },
+        {
+          "series": "notification_prepared_fcm_acceptance_unknown_oldest_wait_seconds{job=\"notification-lab\",instance=\"two\",lane=\"CAMPAIGN\"}",
+          "values": "0x3"
+        },
+        {
+          "series": "notification_prepared_fcm_quarantined{job=\"notification-lab\",instance=\"two\",lane=\"CAMPAIGN\"}",
+          "values": "2 3 4 4"
+        },
+        {
+          "series": "notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",instance=\"two\",lane=\"CAMPAIGN\"}",
+          "values": "0 1 2 0"
+        },
+        {
+          "series": "notification_prepared_fcm_quarantined{job=\"notification-lab\",instance=\"other\",lane=\"REALTIME\"}",
+          "values": "9x3"
+        },
+        {
+          "series": "notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",instance=\"other\",lane=\"REALTIME\"}",
+          "values": "9x3"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "0s",
+          "alertname": "NotificationFcmQuarantined",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "5s",
+          "alertname": "NotificationFcmQuarantined",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "job": "notification-lab",
+                "lane": "CAMPAIGN",
+                "severity": "warning"
+              },
+              "exp_annotations": {
+                "summary": "최근 1분 동안 준비형 FCM 알림이 새로 격리됨"
+              }
+            }
+          ]
+        },
+        {
+          "eval_time": "10s",
+          "alertname": "NotificationFcmQuarantined",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "job": "notification-lab",
+                "lane": "CAMPAIGN",
+                "severity": "warning"
+              },
+              "exp_annotations": {
+                "summary": "최근 1분 동안 준비형 FCM 알림이 새로 격리됨"
+              }
+            }
+          ]
+        },
+        {
+          "eval_time": "15s",
+          "alertname": "NotificationFcmQuarantined",
+          "exp_alerts": []
+        }
+      ],
+      "promql_expr_test": [
+        {
+          "expr": "max by (job, lane) (notification_prepared_fcm_quarantined{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"} >= 0)",
+          "eval_time": "10s",
+          "exp_samples": [
+            {
+              "labels": "{job=\"notification-lab\",lane=\"CAMPAIGN\"}",
+              "value": 4
+            }
+          ]
+        },
+        {
+          "expr": "max by (job, lane) (notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"} >= 0)",
+          "eval_time": "10s",
+          "exp_samples": [
+            {
+              "labels": "{job=\"notification-lab\",lane=\"CAMPAIGN\"}",
+              "value": 2
+            }
+          ]
+        },
+        {
+          "expr": "max by (job, lane) (ALERTS{alertname=\"NotificationFcmQuarantined\",alertstate=\"firing\",job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"}) or (0 * max by (job, lane) ((notification_prepared_fcm_quarantined{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"} >= 0) and (notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"} >= 0)))",
+          "eval_time": "10s",
+          "exp_samples": [
+            {
+              "labels": "{job=\"notification-lab\",lane=\"CAMPAIGN\"}",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "expr": "max by (job, lane) (notification_prepared_fcm_quarantined{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"} >= 0)",
+          "eval_time": "15s",
+          "exp_samples": [
+            {
+              "labels": "{job=\"notification-lab\",lane=\"CAMPAIGN\"}",
+              "value": 4
+            }
+          ]
+        },
+        {
+          "expr": "max by (job, lane) (notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"} >= 0)",
+          "eval_time": "15s",
+          "exp_samples": [
+            {
+              "labels": "{job=\"notification-lab\",lane=\"CAMPAIGN\"}",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "expr": "max by (job, lane) (ALERTS{alertname=\"NotificationFcmQuarantined\",alertstate=\"firing\",job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"}) or (0 * max by (job, lane) ((notification_prepared_fcm_quarantined{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"} >= 0) and (notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"} >= 0)))",
+          "eval_time": "15s",
+          "exp_samples": [
+            {
+              "labels": "{job=\"notification-lab\",lane=\"CAMPAIGN\"}",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "quarantine-invalid-sample-is-not-zero-and-recovers",
+      "interval": "5s",
+      "input_series": [
+        {
+          "series": "notification_prepared_fcm_acceptance_unknown{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "0x7"
+        },
+        {
+          "series": "notification_prepared_fcm_acceptance_unknown_oldest_wait_seconds{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "0x7"
+        },
+        {
+          "series": "notification_prepared_fcm_quarantined{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "NaN NaN NaN NaN NaN NaN NaN 2"
+        },
+        {
+          "series": "notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "NaN NaN NaN NaN NaN NaN NaN 0"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "30s",
+          "alertname": "NotificationFcmQuarantined",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "25s",
+          "alertname": "NotificationFcmAcceptanceSampleUnavailable",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "30s",
+          "alertname": "NotificationFcmAcceptanceSampleUnavailable",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "job": "notification-lab",
+                "lane": "CAMPAIGN",
+                "severity": "warning",
+                "instance": "one"
+              },
+              "exp_annotations": {
+                "summary": "준비형 FCM 수락 미확정 또는 격리 지표를 조회할 수 없음"
+              }
+            }
+          ]
+        },
+        {
+          "eval_time": "35s",
+          "alertname": "NotificationFcmAcceptanceSampleUnavailable",
+          "exp_alerts": []
+        }
+      ],
+      "promql_expr_test": [
+        {
+          "expr": "max by (job, lane) (notification_prepared_fcm_quarantined{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"} >= 0)",
+          "eval_time": "30s",
+          "exp_samples": []
+        },
+        {
+          "expr": "max by (job, lane) (notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"} >= 0)",
+          "eval_time": "30s",
+          "exp_samples": []
+        },
+        {
+          "expr": "max by (job, lane) (ALERTS{alertname=\"NotificationFcmQuarantined\",alertstate=\"firing\",job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"}) or (0 * max by (job, lane) ((notification_prepared_fcm_quarantined{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"} >= 0) and (notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"} >= 0)))",
+          "eval_time": "30s",
+          "exp_samples": []
+        },
+        {
+          "expr": "max by (job, lane) (ALERTS{alertname=\"NotificationFcmQuarantined\",alertstate=\"firing\",job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"}) or (0 * max by (job, lane) ((notification_prepared_fcm_quarantined{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"} >= 0) and (notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"} >= 0)))",
+          "eval_time": "35s",
+          "exp_samples": [
+            {
+              "labels": "{job=\"notification-lab\",lane=\"CAMPAIGN\"}",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "quarantine-cannot-join-partial-samples-or-fire-when-disabled",
+      "interval": "5s",
+      "input_series": [
+        {
+          "series": "notification_prepared_fcm_quarantined{job=\"notification-lab\",instance=\"one\",lane=\"CAMPAIGN\"}",
+          "values": "2x8"
+        },
+        {
+          "series": "notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",instance=\"two\",lane=\"CAMPAIGN\"}",
+          "values": "1x8"
+        },
+        {
+          "series": "up{job=\"notification-lab\",instance=\"disabled\",lane=\"CAMPAIGN\"}",
+          "values": "1x8"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "40s",
+          "alertname": "NotificationFcmQuarantined",
+          "exp_alerts": []
+        }
+      ],
+      "promql_expr_test": [
+        {
+          "expr": "max by (job, lane) (ALERTS{alertname=\"NotificationFcmQuarantined\",alertstate=\"firing\",job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"}) or (0 * max by (job, lane) ((notification_prepared_fcm_quarantined{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"} >= 0) and (notification_prepared_fcm_quarantined_last_minute{job=\"notification-lab\",lane=\"CAMPAIGN\",lane=~\".*\"} >= 0)))",
+          "eval_time": "40s",
+          "exp_samples": []
         }
       ]
     }

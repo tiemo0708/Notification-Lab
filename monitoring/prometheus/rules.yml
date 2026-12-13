@@ -40,18 +40,33 @@ groups:
           severity: warning
         annotations:
           summary: "준비형 FCM 수락 미확정이 60초 이상 지속됨"
-      # Both gauges are absent when prepared delivery is disabled. A failed DB read returns NaN.
+      # Retained rows are history. Only a new quarantine within the rolling minute should page.
+      - alert: NotificationFcmQuarantined
+        expr: |
+          max by (job, lane) (
+            (notification_prepared_fcm_quarantined_last_minute{job="notification-lab",lane="CAMPAIGN"} > 0)
+            and (notification_prepared_fcm_quarantined{job="notification-lab",lane="CAMPAIGN"} > 0)
+          )
+        labels:
+          severity: warning
+        annotations:
+          summary: "최근 1분 동안 준비형 FCM 알림이 새로 격리됨"
+      # All four gauges come from one DB read. Disabled apps export none of them.
       - alert: NotificationFcmAcceptanceSampleUnavailable
         expr: |
           (
             notification_prepared_fcm_acceptance_unknown{job="notification-lab",lane="CAMPAIGN"}
             or notification_prepared_fcm_acceptance_unknown_oldest_wait_seconds{job="notification-lab",lane="CAMPAIGN"}
+            or notification_prepared_fcm_quarantined{job="notification-lab",lane="CAMPAIGN"}
+            or notification_prepared_fcm_quarantined_last_minute{job="notification-lab",lane="CAMPAIGN"}
           ) unless (
             (notification_prepared_fcm_acceptance_unknown{job="notification-lab",lane="CAMPAIGN"} >= 0)
             and (notification_prepared_fcm_acceptance_unknown_oldest_wait_seconds{job="notification-lab",lane="CAMPAIGN"} >= 0)
+            and (notification_prepared_fcm_quarantined{job="notification-lab",lane="CAMPAIGN"} >= 0)
+            and (notification_prepared_fcm_quarantined_last_minute{job="notification-lab",lane="CAMPAIGN"} >= 0)
           )
         for: 30s
         labels:
           severity: warning
         annotations:
-          summary: "준비형 FCM 수락 미확정 지표를 조회할 수 없음"
+          summary: "준비형 FCM 수락 미확정 또는 격리 지표를 조회할 수 없음"

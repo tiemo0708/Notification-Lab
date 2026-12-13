@@ -39,7 +39,8 @@ public class PreparedCampaignBatches {
     record Batch(PreparedPushBatch.Plan plan, byte[] payload, byte[] digest, DeliveryStatus status,
                  int fcmRejections, boolean fcmRetryDue) { }
     record FcmReceipt(UUID notificationId, String providerMessageId) { }
-    record FcmAcceptanceBacklog(double count, double oldestWaitSeconds) { }
+    record FcmAcceptanceSnapshot(double unresolved, double oldestWaitSeconds,
+                                 double quarantined, double quarantinedLastMinute) { }
     enum Reconciliation { RECORDED, ALREADY_RECORDED, NO_UNCONFIRMED_BATCH, CONFLICTING_RECEIPT }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -148,15 +149,20 @@ public class PreparedCampaignBatches {
                 """, key.campaignId().toString(), key.batch(), previousRejections);
     }
 
-    FcmAcceptanceBacklog fcmAcceptanceBacklog() {
+    FcmAcceptanceSnapshot fcmAcceptanceSnapshot() {
+        // Only these two states contribute. Reconciled rows retain their original unknown timestamp.
         return jdbc.queryForObject("""
-                SELECT COUNT(*) AS unresolved_count,
+                SELECT COUNT(fcm_acceptance_unknown_at) AS unresolved_count,
                     COALESCE(TIMESTAMPDIFF(MICROSECOND, MIN(fcm_acceptance_unknown_at), UTC_TIMESTAMP(6)), 0)
-                        AS oldest_wait_micros
+                        AS oldest_wait_micros,
+                    COUNT(fcm_quarantined_at) AS quarantined_count,
+                    COUNT(CASE WHEN fcm_quarantined_at > UTC_TIMESTAMP(6) - INTERVAL 1 MINUTE
+                        AND fcm_quarantined_at <= UTC_TIMESTAMP(6) THEN 1 END) AS quarantined_last_minute
                 FROM prepared_campaign_batch
-                WHERE provider_kind = 'FCM' AND delivery_status = 'ACCEPTANCE_UNKNOWN'
-                """, (row, index) -> new FcmAcceptanceBacklog(row.getLong("unresolved_count"),
-                Math.max(0, row.getLong("oldest_wait_micros")) / 1_000_000.0));
+                WHERE provider_kind = 'FCM' AND delivery_status IN ('ACCEPTANCE_UNKNOWN', 'QUARANTINED')
+                """, (row, index) -> new FcmAcceptanceSnapshot(row.getLong("unresolved_count"),
+                Math.max(0, row.getLong("oldest_wait_micros")) / 1_000_000.0,
+                row.getLong("quarantined_count"), row.getLong("quarantined_last_minute")));
     }
 
     boolean canResumeFcm(Key key) {

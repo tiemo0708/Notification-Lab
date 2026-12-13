@@ -410,18 +410,14 @@ class PreparedFcmCampaignIntegrationTest {
         boolean expectFiring = state.equals("firing");
         await().alias("Prometheus and Grafana FCM alert " + state + " with backlog " + count)
                 .atMost(timeout).pollInterval(Duration.ofSeconds(1)).untilAsserted(() -> {
-                    var rules = MonitoringStack.get(http, monitoring.prometheusUrl() + "/api/v1/rules?type=alert");
-                    var alert = rules.at("/data/groups").valueStream().flatMap(group -> group.path("rules").valueStream())
-                            .filter(rule -> "NotificationFcmAcceptanceUnknown".equals(rule.path("name").asText()))
-                            .findFirst().orElseThrow();
-                    assertThat(alert.path("health").asText()).isEqualTo("ok");
-                    assertThat(alert.path("state").asText()).isEqualTo(state);
-                    assertThat(alert.required("alerts").size()).isEqualTo(expectFiring ? 1 : 0);
-                    var panels = MonitoringStack.get(http, monitoring.grafanaUrl() + "/api/dashboards/uid/notification-lab-s8")
-                            .at("/dashboard/panels");
+                    assertAlert(http, monitoring, "NotificationFcmAcceptanceUnknown", state);
+                    var panels = dashboardPanels(http, monitoring);
                     double backlog = dashboardValue(http, monitoring, panels, 23);
                     double seconds = dashboardValue(http, monitoring, panels, 24);
                     double firing = dashboardValue(http, monitoring, panels, 25);
+                    assertThat(dashboardValue(http, monitoring, panels, 26)).isZero();
+                    assertThat(dashboardValue(http, monitoring, panels, 27)).isZero();
+                    assertThat(dashboardValue(http, monitoring, panels, 28)).isZero();
                     assertThat(backlog).isEqualTo(count);
                     assertThat(firing).isEqualTo(expectFiring ? 1.0 : 0.0);
                     if (count == 0) assertThat(seconds).isZero();
@@ -432,16 +428,69 @@ class PreparedFcmCampaignIntegrationTest {
                 });
     }
 
-    private static double dashboardValue(HttpClient http, MonitoringStack monitoring, JsonNode panels, int panelId)
-            throws Exception {
+    private static void assertAlert(HttpClient http, MonitoringStack monitoring, String name, String state) throws Exception {
+        var rules = MonitoringStack.get(http, monitoring.prometheusUrl() + "/api/v1/rules?type=alert");
+        var alert = rules.at("/data/groups").valueStream().flatMap(group -> group.path("rules").valueStream())
+                .filter(rule -> name.equals(rule.path("name").asText())).findFirst().orElseThrow();
+        assertThat(alert.path("health").asText()).isEqualTo("ok");
+        assertThat(alert.path("state").asText()).as(name).isEqualTo(state);
+        assertThat(alert.required("alerts").size()).isEqualTo(state.equals("firing") ? 1 : 0);
+    }
+
+    private static JsonNode dashboardPanels(HttpClient http, MonitoringStack monitoring) throws Exception {
+        return MonitoringStack.get(http, monitoring.grafanaUrl() + "/api/dashboards/uid/notification-lab-s8")
+                .at("/dashboard/panels");
+    }
+
+    private static JsonNode dashboardQuery(HttpClient http, MonitoringStack monitoring, JsonNode panels, int panelId,
+                                           String queryPath) throws Exception {
         var panel = panels.valueStream().filter(node -> node.path("id").asInt() == panelId).findFirst().orElseThrow();
         String expression = panel.at("/targets/0/expr").asText().replace("$lane", "CAMPAIGN");
         var query = MonitoringStack.get(http, monitoring.grafanaUrl()
-                + "/api/datasources/proxy/uid/nl-prometheus/api/v1/query?query="
+                + "/api/datasources/proxy/uid/nl-prometheus/api/v1/" + queryPath + "query="
                 + URLEncoder.encode(expression, StandardCharsets.UTF_8));
         var results = query.at("/data/result");
         assertThat(results.size()).as(panel.path("title").asText()).isOne();
-        return Double.parseDouble(results.at("/0/value/1").asText());
+        return results.get(0);
+    }
+
+    private static double dashboardValue(HttpClient http, MonitoringStack monitoring, JsonNode panels, int panelId)
+            throws Exception {
+        return Double.parseDouble(dashboardQuery(http, monitoring, panels, panelId, "query?").at("/value/1").asText());
+    }
+
+    private static void awaitQuarantine(HttpClient http, MonitoringStack monitoring, int count, int recent,
+                                        Duration timeout) {
+        String state = recent > 0 ? "firing" : "inactive";
+        await().alias("FCM quarantine count " + count + ", last minute " + recent + ", alert " + state)
+                .atMost(timeout).pollInterval(Duration.ofSeconds(1)).untilAsserted(() -> {
+                    assertAlert(http, monitoring, "NotificationFcmQuarantined", state);
+                    var panels = dashboardPanels(http, monitoring);
+                    double retained = dashboardValue(http, monitoring, panels, 26);
+                    double lastMinute = dashboardValue(http, monitoring, panels, 27);
+                    double firing = dashboardValue(http, monitoring, panels, 28);
+                    assertThat(retained).isEqualTo(count);
+                    assertThat(lastMinute).isEqualTo(recent);
+                    assertThat(firing).isEqualTo(recent > 0 ? 1.0 : 0.0);
+                    assertThat(dashboardValue(http, monitoring, panels, 23)).isZero();
+                    assertThat(dashboardValue(http, monitoring, panels, 25)).isZero();
+                    System.out.printf(Locale.ROOT, "FCM_QUARANTINE_ALERT observed_at=%s state=%s retained=%.0f"
+                                    + " last_minute=%.0f grafana_firing=%.0f%n",
+                            Instant.now(), state, retained, lastMinute, firing);
+                });
+    }
+
+    private static void assertQuarantineTrend(HttpClient http, MonitoringStack monitoring, long start) throws Exception {
+        var panels = dashboardPanels(http, monitoring);
+        var series = dashboardQuery(http, monitoring, panels, 27, "query_range?start=" + start
+                + "&end=" + Instant.now().getEpochSecond() + "&step=1&");
+        var changes = new ArrayList<Double>();
+        for (var point : series.required("values")) {
+            double value = Double.parseDouble(point.get(1).asText());
+            if (changes.isEmpty() || changes.getLast() != value) changes.add(value);
+        }
+        assertThat(changes).containsExactly(0.0, 1.0, 0.0);
+        System.out.printf("FCM_QUARANTINE_TREND samples=%d changes=%s%n", series.get("values").size(), changes);
     }
 
     private static void awaitReceiptRename(VirtualMachine vm) throws InterruptedException, IncompatibleThreadStateException {
@@ -514,7 +563,11 @@ class PreparedFcmCampaignIntegrationTest {
         try (var fake = new RejectingFcm(503, 3, true);
              var http = HttpClient.newHttpClient();
              var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
-             var app = start("FCM", fake.port(), "--app.async.worker-enabled=false")) {
+             var app = start("FCM", fake.port(), "--app.async.worker-enabled=false");
+             var monitoring = new MonitoringStack()) {
+            monitoring.start(directory, Map.of("CAMPAIGN", app.getWebServer().getPort()));
+            awaitQuarantine(http, monitoring, 0, 0, TIMEOUT);
+            long trendStart = Instant.now().getEpochSecond();
             var db = app.getBean(JdbcTemplate.class);
             UUID first = publishSingleCampaign(http, app, db, "unavailable");
             UUID next = publishSingleCampaign(http, app, db, "healthy");
@@ -550,6 +603,11 @@ class PreparedFcmCampaignIntegrationTest {
                 assertThat(memberIds(admin)).isEqualTo(member);
                 assertFollowUp(db, fake, first, next);
                 assertThat(endOffset(admin)).isEqualTo(2);
+                System.out.printf("FCM_QUARANTINE_DB quarantined_at=%s end=%d committed=%d%n",
+                        db.queryForObject("SELECT fcm_quarantined_at FROM prepared_campaign_batch WHERE campaign_id=?",
+                                LocalDateTime.class, first.toString()).toInstant(ZoneOffset.UTC),
+                        endOffset(admin), committed(admin));
+                awaitQuarantine(http, monitoring, 1, 1, TIMEOUT);
                 if (RETRY_TIMING) {
                     assertThat(fake.intervalMillis(1)).isGreaterThanOrEqualTo(10_000);
                     assertThat(fake.intervalMillis(2)).isGreaterThanOrEqualTo(20_000);
@@ -557,6 +615,8 @@ class PreparedFcmCampaignIntegrationTest {
             } finally {
                 stopWorker(worker);
             }
+            // Let the rolling minute expire without deleting the retained row or changing its timestamp.
+            awaitQuarantine(http, monitoring, 1, 0, Duration.ofSeconds(90));
             publishReplay(first);
             publishReplay(next);
             var restarted = startWorker(fake.port(), "quarantine-replay.log", MOCK_QUEUE);
@@ -565,6 +625,8 @@ class PreparedFcmCampaignIntegrationTest {
                 assertThat(endOffset(admin)).isEqualTo(4);
                 assertThat(savedBatch(db, first)).isEqualTo(quarantined);
                 assertFollowUp(db, fake, first, next);
+                awaitQuarantine(http, monitoring, 1, 0, TIMEOUT);
+                assertQuarantineTrend(http, monitoring, trendStart);
                 System.out.printf("FCM_QUARANTINE real_wait=%b intervals_ms=%d,%d calls=%d accepted=%d "
                                 + "same_member=true commits=none,1,2 replay_end=%d replay_committed=%d%n",
                         RETRY_TIMING, fake.intervalMillis(1), fake.intervalMillis(2), fake.calls.size(),

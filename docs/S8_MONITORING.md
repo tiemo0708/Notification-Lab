@@ -8,7 +8,7 @@ Prometheus **3.13.5 LTS**, Grafana OSS **13.3.0**을 고정했다. 공식 배포
 
 - [선택 Compose](../compose.monitoring.yml): 앱용 `compose.yml`과 별도 프로젝트·볼륨이다.
 - [수집 설정](../monitoring/prometheus/prometheus.yml): 5초 scrape, 3초 timeout, 역할별 두 대상이다.
-- [대시보드 JSON](../monitoring/grafana/dashboards/notification-lab.json)은 역할 필터와 고정 datasource UID를 사용하며 준비형 FCM을 포함해 25개 패널을 제공한다.
+- [대시보드 JSON](../monitoring/grafana/dashboards/notification-lab.json)은 역할 필터와 고정 datasource UID를 사용하며 준비형 FCM을 포함해 28개 패널을 제공한다.
 - [경고 규칙](../monitoring/prometheus/rules.yml)과 [제어 사례](../monitoring/prometheus/rules-test.yml): 누락·NaN·오래된 표본을 0으로 숨기지 않는다.
 - [통합 테스트](../src/test/java/dev/jinhyeon/notificationlab/monitoring/MonitoringIntegrationTest.java): 실제 두 앱·MySQL·Kafka·Redis·HTTP Mock·Prometheus·Grafana를 연결한다.
 
@@ -78,11 +78,16 @@ DB/Redis/Kafka 노드 자체의 CPU·디스크를 수집하는 exporter는 이�
 | circuit state | 0=CLOSED, 1=OPEN, 2=HALF_OPEN. 활성화 여부는 실제 앱 설정으로 확인한다. |
 | FCM 수락 미확정 건수와 최장 대기 시간 | 준비형 캠페인에서 같은 MySQL을 관찰하는 앱들의 최댓값이다. 미확정 건이 없으면 0건·0초다. |
 | FCM 수락 미확정 경보 | Prometheus의 `NotificationFcmAcceptanceUnknown`이 발생하면 빨간색으로 표시한다. 유효한 두 지표가 있고 경보가 꺼졌을 때 비활성으로 표시한다. |
+| FCM 격리 건수 | 현재 MySQL의 준비형 FCM 묶음 중 `QUARANTINED` 상태인 건수다. |
+| FCM 신규 격리 추이 · 최근 1분 | 각 표본의 직전 60초 동안 처음 격리된 건수를 표시한다. 관측 구간이 겹치므로 시점별 값을 더하면 같은 건이 여러 번 포함된다. |
+| FCM 신규 격리 경보 | 최근 1분간 신규 격리가 1건 이상인 첫 평가에서 `NotificationFcmQuarantined`가 발생한다. 새 격리가 없으면 마지막 격리 후 60초가 지나고 다음 유효 표본이 평가될 때 해제된다. |
 
 역할을 `CAMPAIGN` 또는 전체로 선택한다. 준비형 캠페인 앱에서 `app.campaign.prepared.enabled=true`를 사용한다.
 앱이 가장 오래된 미확정 건의 대기 시간을 계산하므로 60초 이상인 첫 유효 표본을 평가할 때 경보가 발생한다.
-DB 조회 실패로 `NaN`이 이어지거나 두 지표 중 하나만 30초 동안 수집되면 `NotificationFcmAcceptanceSampleUnavailable`을 확인한다.
-두 지표가 모두 없는 비활성 구성에서는 FCM 패널에 데이터가 없다. 수집 대상 연결 문제는 `NotificationTargetDown`에서 확인한다.
+DB 조회 실패 또는 15초가 지난 표본은 미확정·격리 게이지 네 개에 모두 `NaN`으로 표시한다.
+일부 값이 누락되거나 유효하지 않은 상태가 30초간 지속되면 `NotificationFcmAcceptanceSampleUnavailable`이 발생한다.
+준비형 기능을 꺼서 네 지표가 모두 없으면 FCM 패널에 데이터가 없다. 수집 대상 연결 문제는 `NotificationTargetDown`에서 확인한다.
+[신규 격리 경보와 보관 건수 비교](FCM_DEVICE_SMOKE.md#모의-fcm-격리-지표와-경보) ·
 [경보 발생과 영수증 등록 후 해제](FCM_DEVICE_SMOKE.md#fcm-수락-미확정-60초-경보) · [Prometheus 3.13 경보 평가](https://prometheus.io/docs/prometheus/3.13/configuration/alerting_rules/)
 
 `max` 방식은 **역할당 같은 DB 범위·같은 Consumer 그룹**을 관찰할 때의 중복 합산을 피한다.
@@ -107,13 +112,13 @@ Compose의 실제 이미지·환경변수·명령·메모리 설정과 원본 pr
    Outbox 8개 PUBLISHED와 실시간4개 수락을 확인한다. 캠페인은 running=1, lag=3이며 실시간 lag=0이다.
 3. 캠페인을 resume한다. DB 수락8개/수락 시도 이력8개/HTTP Mock 수락8개,
    역할별 완료 카운터4개/lag0을 확인한다. 공급자 시도율과 처리 p95도 유한한 양수로 조회된다.
-4. Grafana에 등록된 25개 패널의 쿼리·설명·배치·옵션을 원본과 대조한다.
-   모든 패널의 PromQL을 실행하고, Grafana datasource proxy가 Prometheus의 실제 두 대상을 읽는지도 확인한다.
+4. Grafana에 등록된 28개 패널의 쿼리·설명·배치·옵션을 원본과 대조한다.
+   PromQL 쿼리 33개를 실행하고, Grafana datasource proxy가 Prometheus의 실제 두 대상을 읽는지도 확인한다.
    선택 기능의 빈 결과는 허용하지만 쿼리 오류는 통과시키지 않는다.
 5. 캠페인 앱을 닫는다. 실시간 up=1/캠페인 up=0이며 캠페인 lag는 **빈 시계열**이다.
    과거 lag0을 현재 정상 값으로 사용하지 않는지 확인한다.
 
-promtool은 기존 8개 사례에 준비형 FCM의 60초 경계와 해제, 인스턴스 간 표본 혼합 방지와 기능 비활성, 조회 실패와 복구를 추가해 총 11개를 검증한다.
+promtool은 총 14개 사례를 검증한다. 준비형 FCM 미확정·격리의 경보 발생과 해제, 같은 DB의 중복 집계 방지, 인스턴스 간 표본 혼합 방지, 기능 비활성, 조회 실패와 복구를 포함한다.
 경고는 표본 경과뿐 아니라 현재 DB 적체/lag의 유효성도 검사한다. 최근 성공 시각이 남아 있어도 현재 값이 NaN이면 정상으로 취급하지 않는다.
 Alertmanager나 메일/메신저 전송은 연결하지 않았다. Prometheus 자체가 꺼진 상황의 외부 감시도 별도다.
 

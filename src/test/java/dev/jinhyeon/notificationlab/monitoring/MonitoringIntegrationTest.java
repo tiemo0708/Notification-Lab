@@ -103,7 +103,8 @@ class MonitoringIntegrationTest {
             evidence.put("promtoolRuleCases", ruleCases);
             var expected = mapper.readTree(Files.readString(Path.of("monitoring/grafana/dashboards/notification-lab.json")));
             int panelCount = expected.required("panels").size();
-            assertThat(panelCount).isEqualTo(25);
+            assertThat(panelCount).isEqualTo(28);
+            assertThat(expected.path("panels").findValues("expr")).hasSize(33);
             await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
                 var actual = get(http, grafanaUrl + "/api/dashboards/uid/notification-lab-s8").path("dashboard");
                 assertThat(actual.path("title")).isEqualTo(expected.path("title"));

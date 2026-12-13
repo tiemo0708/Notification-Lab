@@ -207,6 +207,50 @@ Java 21, MySQL 8.4.8, Kafka 4.0.2, Redis 7.4.11, 모의 FCM을 사용했다. 회
 
 각 실행 직후 JUnit XML의 `FCM_QUARANTINE`, `FCM_QUARANTINE_RECOVERY`, `FCM_QUARANTINE_UNKNOWN`에서 계측값을 확인할 수 있다.
 
+### 모의 FCM 격리 지표와 경보
+
+운영자가 먼저 확인할 값은 **최근 1분간 새로 격리된 건수**다. 이 값이 0으로 돌아와도 이전에 격리한 건은 MySQL에 남는다. 격리 경보가 해제되면 신규 발생이 멈춘 것이며, 기존 알림의 재발송이나 복구를 뜻하지 않는다.
+
+[준비형 캠페인 앱](../src/main/java/dev/jinhyeon/notificationlab/campaign/prepared/PreparedFcmAcceptanceMetrics.java)에서 `app.traffic.lane=CAMPAIGN`과 `app.campaign.prepared.enabled=true`를 사용한다. [Grafana 대시보드](../monitoring/grafana/dashboards/notification-lab.json)의 역할 필터를 캠페인 또는 전체로 두면 수락 미확정 패널 바로 아래에 다음 세 패널이 보인다.
+
+| 패널 | 지표 또는 경보 | 해석 |
+| --- | --- | --- |
+| FCM 격리 건수 | `notification_prepared_fcm_quarantined` | MySQL에 현재 `QUARANTINED`로 남아 있는 FCM 알림 수 |
+| FCM 신규 격리 추이 · 최근 1분 | `notification_prepared_fcm_quarantined_last_minute` | 매 조회 시점 직전 60초 동안 처음 격리된 알림 수. 같은 건이 여러 시점에 보이므로 합산하지 않는다. |
+| FCM 신규 격리 경보 | `NotificationFcmQuarantined` | 최근 1분간 한 건 이상 격리되면 첫 평가에서 발생한다. 유효한 표본에서 신규 격리가 0건으로 돌아오면 해제된다. |
+
+[MySQL 집계](../src/main/java/dev/jinhyeon/notificationlab/campaign/prepared/PreparedCampaignBatches.java)는 미확정과 격리를 한 번에 조회한다. 격리 최초 시각 `fcm_quarantined_at`이 DB의 UTC 시각 기준 `(현재 - 60초, 현재]`에 들어오면 신규 건에 포함한다. Kafka 재전달은 최초 시각을 바꾸지 않는다. 수락 미확정이 해소돼 최초 감지 시각만 보존된 행도 미확정 집계에서 제외한다.
+
+[경보 규칙](../monitoring/prometheus/rules.yml)은 같은 앱에서 수집한 두 격리 지표를 먼저 확인하고 같은 MySQL을 보는 앱들의 최댓값을 사용한다. 격리 건수와 신규 건수는 [Micrometer 게이지](https://docs.micrometer.io/micrometer/reference/1.15/concepts/gauges.html)다. 조회 실패나 조회 시작 후 15초가 지난 표본은 네 게이지 모두 `NaN`이 된다. 일부 지표가 없거나 유효하지 않은 상태가 30초 동안 지속되면 기존 `NotificationFcmAcceptanceSampleUnavailable` 경보로 알린다. 준비형 기능이 꺼져 네 지표가 모두 없는 앱은 제외한다. 수집 대상 연결 실패는 `NotificationTargetDown`으로 확인한다.
+
+#### 2026-12-14 로컬 모의 거절 재현
+
+Java 21, MySQL 8.4.8, Kafka 4.0.2, Redis 7.4.11, Prometheus 3.13.5, Grafana 13.3.0을 사용했다. 캠페인 API와 Worker를 별도 JVM으로 실행하고 같은 파티션에 합성 알림 두 건을 발행했다. 소비자 한 개가 첫 건을 모의 FCM에 보내 세 번 연속 503을 받았다. 재시도 간격은 11.910초와 22.157초였다. 테스트 DB 시각과 예약 시각을 바꾸지 않았다.
+
+| 시각 (한국 시간) | 단계 | 격리 보관 | 최근 1분 신규 | Prometheus / Grafana |
+| --- | --- | ---: | ---: | --- |
+| 01:45:09.627 | 발송 전 | 0 | 0 | 비활성 / 0 |
+| 01:45:47.144 | MySQL 격리 기록 | 1 | 1 | 수집 전 DB 기준 |
+| 01:45:56.699 | 경보 발생 확인 | 1 | 1 | 발생 중 / 1 |
+| 01:46:56.830 | 신규 격리 없이 1분 경과 | 1 | 0 | 비활성 / 0 |
+| 01:47:00.957 | 두 건 재전달 후 Worker 재시작 | 1 | 0 | 비활성 / 0 |
+
+격리 기록부터 발생 확인까지 9.554초, 해제 확인까지 69.686초였다. 앱의 DB 조회 간격과 Prometheus 수집·평가 간격은 각각 5초다. 표는 테스트가 두 시스템에서 일치하는 값을 관측한 시각이다. [Prometheus의 경보 상태](https://prometheus.io/docs/prometheus/3.13/configuration/alerting_rules/)와 Grafana에 등록된 패널 쿼리의 반환값을 대조했다. Grafana 데이터 소스 프록시에서 추이 패널의 [구간 쿼리](https://prometheus.io/docs/prometheus/3.13/querying/api/)를 1초 간격으로 실행한 결과 111개 시점에서 값이 0 → 1 → 0으로 바뀌었다. 브라우저 화면의 육안 확인과 외부 메신저 전송은 범위에서 제외했다.
+
+첫 건은 격리됐고 두 번째 건만 한 번 수락됐다. Kafka 끝·커밋 오프셋은 각각 2였고, 두 건을 재전달한 뒤에는 각각 4였다. 총 HTTP 호출 4회, 중복 수락 0건이며 재전달로 인한 추가 호출과 미확정 경보는 없었다. 격리 시각은 처음 값 그대로 남았다. 실제 FCM과 단말 수신은 테스트하지 않았다.
+
+전체 빌드에서는 503 재시도 시각을 앞당겨 다시 검증했다. 격리 후 12.515초에 경보 발생을, 72.439초에 해제를 확인했다. 구간 조회 결과 84개에서 동일하게 0 → 1 → 0건을 관측했다. 별도 미확정 실험에서 미확정 경보가 61.947초에 발생했을 때도 격리 패널 세 개는 모두 0이었다.
+
+```bash
+./gradlew --offline --no-daemon --console=plain test --tests '*MonitoringIntegrationTest' --rerun
+./gradlew --offline --no-daemon --console=plain test \
+  --tests '*PreparedFcmAcceptanceMetricsTest' \
+  --tests '*PreparedFcmCampaignIntegrationTest.exhaustedMockRetries*' \
+  -PpreparedFcmRetryTiming=true --rerun
+```
+
+[통합 테스트](../src/test/java/dev/jinhyeon/notificationlab/provider/PreparedFcmCampaignIntegrationTest.java)의 JUnit XML에서 `FCM_QUARANTINE_DB`, `FCM_QUARANTINE_ALERT`, `FCM_QUARANTINE_TREND`, `FCM_QUARANTINE`으로 관측값을 찾을 수 있다. 기본 테스트는 503 재시도 예약만 앞당기고 격리 지표의 1분 구간은 실제로 기다린다.
+
 ### FCM 수락 미확정 상태와 Worker 재시작
 
 `V15`는 `prepared_campaign_batch.fcm_acceptance_unknown_at`에 미확정 상태를 처음 저장한 시각을 남긴다. MySQL이 이 시각과 `accepted_at`을 바탕으로 `delivery_status`를 계산한다. 수락 영수증이 저장된 행은 `ACCEPTED`, 미확정 시각만 있는 행은 `ACCEPTANCE_UNKNOWN`이다. 두 시각이 비어 있으면 `V15`에서는 `PENDING`이었고 `V16`부터는 거절 기록과 예약 여부, `V17`부터는 격리 시각도 확인한다. [MySQL 8.4 생성 열](https://dev.mysql.com/doc/refman/8.4/en/create-table-generated-columns.html)
@@ -370,7 +414,7 @@ MySQL의 최초 미확정 감지 시각부터 계산한 최장 대기가 **60초
 같은 앱에서 수집한 두 지표를 먼저 대조한 뒤 같은 DB를 보는 앱들을 역할별 최대값으로 묶어 한 번만 경보를 낸다.
 앱 갱신·Prometheus 수집·규칙 평가는 각각 약 5초 간격이므로 실제 관측 시각에는 차이가 있다.
 영수증을 등록해 60초 이상 된 건이 모두 해소되면 다음 유효 표본을 평가할 때 경보가 해제된다.
-조회 오류로 두 값이 `NaN`이면 Grafana는 데이터 없음으로 표시하고, 조회 불가 상태가 30초간 지속되면 별도 경보 `NotificationFcmAcceptanceSampleUnavailable`이 발생한다.
+조회 오류로 두 값이 `NaN`이면 Grafana는 데이터 없음으로 표시하고, 조회 불가 상태가 30초간 지속되면 별도 경보 `NotificationFcmAcceptanceSampleUnavailable`이 발생한다. 2026-12-14부터 이 경보는 [격리 지표](#모의-fcm-격리-지표와-경보)도 함께 확인한다.
 [Prometheus 경보 평가](https://prometheus.io/docs/prometheus/3.13/configuration/alerting_rules/)
 
 #### 2026-12-12 로컬 장애 재현
