@@ -70,7 +70,7 @@ java -jar build/libs/notification-lab-0.3.0-SNAPSHOT.jar \
 2. `POST /campaigns`에 `deliveryMode: "PREPARED"`와 `targetCount: 1`을 지정하고 멱등 키를 설정한다. 생성 응답의 캠페인 ID로 `POST /campaigns/{id}/start`를 한 번 호출한다. 준비 묶음의 공급자는 생성 시 DB에 고정되고, 릴레이가 FCM 전용 Kafka 토픽에 발행한다.
 3. 캠페인의 FCM 묶음에서 `accepted_at`과 `receipt`의 `notificationId`, `providerMessageId`를 확인한다. 앱의 `smokeId`가 DB의 `notificationId`와 일치하고, 수신 횟수가 한 번인지 확인한다. 시작 요청, FCM 수락, 앱 수신 시각과 Kafka 끝·커밋 오프셋을 함께 기록한다.
 
-Worker는 기존 단건 발송 마커를 사용한다. 정상 수락을 확인하면 `${FCM_SEND_MARKER}.receipt.json`에 영수증을 저장하고 MySQL에 커밋한 뒤 Kafka 오프셋을 확정한다. Worker가 종료되면 같은 경로의 영수증으로 미처리 Kafka 레코드를 복구한다. 호출 결과를 확인할 수 없고 영수증도 없으면 `ACCEPTANCE_UNKNOWN`을 DB에 남기고 해당 오프셋을 미커밋으로 둔다.
+준비형 FCM Worker는 [MySQL에 발송 시도를 먼저 기록](#발송-마커를-공유하지-않는-worker의-인계)하고 기존 단건 발송 마커를 사용한다. 정상 수락을 확인하면 `${FCM_SEND_MARKER}.receipt.json`에 영수증을 저장하고 MySQL에 커밋한 뒤 Kafka 오프셋을 확정한다. Worker가 종료되면 같은 경로의 영수증으로 미처리 Kafka 레코드를 복구한다. 호출 결과를 확인할 수 없고 영수증도 없으면 `ACCEPTANCE_UNKNOWN`을 DB에 남기고 해당 오프셋을 미커밋으로 둔다.
 
 ### 준비형 캠페인 실제 수신 결과
 
@@ -388,6 +388,62 @@ WHERE delivery_status = 'ACCEPTANCE_UNKNOWN';
 
 ```bash
 ./gradlew --no-daemon --console=plain test --tests '*PreparedFcmCampaignIntegrationTest'
+```
+
+### 발송 마커를 공유하지 않는 Worker의 인계
+
+2026-12-14에 로컬 Worker JVM 두 개를 순서대로 실행했다. API와 MySQL 8.4.8, Kafka 4.0.2의 파티션 한 개·소비자 그룹, Redis 7.4.11, 루프백 모의 FCM을 유지했다. Worker B에 A와 같은 폴더를 지정한 경우와 빈 폴더를 지정한 경우를 비교했다. 실험마다 합성 알림 한 건을 사용했다.
+
+1. 모의 FCM이 Worker A의 요청을 수락 목록에 추가하고 HTTP 응답 전에 연결을 닫았다.
+2. MySQL 트리거로 `fcm_acceptance_unknown_at` 저장을 거부했다. 오류를 확인하고 A를 강제 종료했다. DB에는 영수증 없는 `PENDING`이 남았고 Kafka 끝 오프셋은 1, 커밋은 없었다.
+3. 트리거를 제거하고 Worker B가 같은 레코드를 인계받도록 했다. 새 폴더에는 기존 마커와 영수증 파일을 복사하지 않았다.
+
+| 버전과 Worker B의 저장 위치 | 누적 HTTP 호출 / 수락 | B의 발송 마커 | 영수증 등록 전 상태 | Kafka 끝 / 커밋 |
+| --- | --- | --- | --- | --- |
+| `bc4ac7f`, 기존 폴더 | 1회 / 1건 | 기존 파일 | `ACCEPTANCE_UNKNOWN` | 1 / 없음 |
+| `bc4ac7f`, 빈 폴더 | 2회 / 2건 | 새 파일 생성 | `ACCEPTANCE_UNKNOWN` | 1 / 없음 |
+| V19 적용, 기존 폴더 | 1회 / 1건 | 기존 파일 | `ACCEPTANCE_UNKNOWN` | 1 / 없음 |
+| V19 적용, 빈 폴더 | 1회 / 1건 | 없음 | `ACCEPTANCE_UNKNOWN` | 1 / 없음 |
+
+수정 전에는 B가 DB의 `PENDING`을 읽고 새 폴더에 발송 마커를 만들 수 있어 한 건을 두 번 보냈다. 수정 후에는 두 조건 모두 모의 서버에서 확인한 알림 ID와 메시지 이름을 [영수증 등록 명령](#확인한-fcm-영수증으로-처리-재개)에 전달했다. B를 다시 시작하지 않고 같은 그룹 멤버가 `ACCEPTED`를 확인해 오프셋 1을 커밋했다. 최초 미확정 시각은 보존됐고 추가 호출은 0회였다.
+
+#### 발송을 허용하는 조건
+
+- 준비형 FCM은 캠페인당 대상 한 명, 묶음 번호 0으로 제한한다. [V19](../src/main/resources/db/migration/V19__claim_prepared_fcm_sends.sql)는 `prepared_fcm_send_claim`의 기본 키를 캠페인 ID와 시도 번호로 둔다. 첫 시도는 1이고 모의 FCM 거절이 DB에 기록된 뒤 재시도 시각이 도래하면 다음 번호를 사용한다. 최대 3회다. 실제 FCM의 기존 단건 제한은 유지한다.
+- [저장소](../src/main/java/dev/jinhyeon/notificationlab/campaign/prepared/PreparedCampaignBatches.java)는 [독립된 트랜잭션](https://docs.spring.io/spring-framework/docs/6.2.19/javadoc-api/org/springframework/transaction/annotation/Propagation.html#REQUIRES_NEW)에서 시도 기록을 커밋한다. [Worker](../src/main/java/dev/jinhyeon/notificationlab/campaign/prepared/PreparedCampaignDelivery.java)는 그 뒤에 HTTP를 호출한다. [기본 키 충돌](https://dev.mysql.com/doc/refman/8.4/en/constraint-primary-key.html)이 나면 이전 호출이 수락됐을 수 있어 다시 보내지 않는다. 로컬에 완성된 영수증이 있으면 이를 먼저 반영한다.
+- 시도 기록 자체를 거부하는 별도 MySQL 트리거도 시험했다. 이때는 발송 마커·HTTP 호출·수락·커밋이 모두 없었다. 트리거를 제거하고 새 Worker를 기동하자 시도 1번을 기록하고 한 번 수락받아 오프셋 1을 커밋했다.
+
+공유 기록은 발송 시도를 선점했다는 뜻이다. 공급자 수락을 입증하려면 해당 알림의 영수증이 필요하다. V19는 과거 발송 시도를 소급 생성하지 않는다. 전환 시 구버전 Worker와 겹쳐 실행하지 않고 이전 미완료 건은 원래 마커·영수증과 대조한다. 두 JVM이 같은 Mac을 사용했으며 실제 EC2 장애, 실제 FCM 호출과 기기 도착은 검증 범위에 포함하지 않았다.
+
+#### 재현 명령
+
+[통합 테스트](../src/test/java/dev/jinhyeon/notificationlab/provider/PreparedFcmCampaignIntegrationTest.java)의 `FCM_HANDOFF`와 `FCM_SEND_CLAIM` 출력으로 호출 수·수락 수·오프셋을 대조한다. 수정 전 비교는 `bc4ac7f` 사본에 이 통합 테스트 파일만 덮어쓴 다음 아래 첫 명령만 실행한다. 빈 폴더 조건에서 호출 수 검증이 실패한다.
+
+```sh
+./gradlew --offline --no-daemon --console=plain test --rerun \
+  --tests '*PreparedFcmCampaignIntegrationTest.newHostWithoutMarkersMustNotResendAfterLostResponseAndFailedUnknownWrite' \
+  --tests '*PreparedFcmCampaignIntegrationTest.restartRecordsUnknownFromTheMarkerWhenMySqlRejectedTheFirstWrite'
+./gradlew --offline --no-daemon --console=plain test --rerun \
+  --tests '*PreparedFcmCampaignIntegrationTest.failedSharedClaimStopsBeforeHttpAndLeavesTheAttemptAvailableToAnotherHost'
+./gradlew --offline --no-daemon --console=plain test --rerun -PciTestGroup=provider
+```
+
+#### 시도 기록 후 HTTP 호출 전 강제 종료
+
+발송 기록만 보고 수락을 확정할 수 없는 이유를 확인했다. [별도 재현 패치](experiments/prepared-fcm-before-http-claim.patch)는 Worker A의 `FcmPushProvider.sendPrepared` 진입점에서 Java 디버거로 실행을 멈춘다. 별도 DB 연결에서 커밋된 첫 시도 기록이 보이고 발송 마커와 HTTP 요청이 없는 상태에서 A를 강제 종료했다.
+
+빈 폴더로 시작한 B가 대기한 뒤 3초 동안 `ACCEPTANCE_UNKNOWN`, HTTP 호출 0회, 수락 0건, Kafka 끝 1·커밋 없음을 확인했다. 이 경우 실제로는 보내지 못했지만 B가 확인할 수 있는 정보는 수락 후 응답이 유실된 경우와 같다. 중복 방지를 우선해 자동 재발송하지 않는다. 수락 근거가 없으므로 영수증을 임의로 등록하지 않았다. 같은 파티션의 후속 레코드도 대기할 수 있다.
+
+아래 명령은 변경한 커밋의 임시 사본에서 실행한다. JDK 21, Docker와 로컬에 캐시된 Gradle 의존성이 필요하다.
+
+```sh
+probe_dir=$(mktemp -d)
+git archive HEAD build.gradle settings.gradle compose.monitoring.yml compose.topology.yml compose.yml deploy gradle gradlew src monitoring | tar -x -C "$probe_dir"
+git -C "$probe_dir" apply "$PWD/docs/experiments/prepared-fcm-before-http-claim.patch"
+(
+  cd "$probe_dir" && ./gradlew --offline --no-daemon --console=plain test --rerun \
+    --tests '*PreparedFcmCampaignIntegrationTest.workerKilledAfterSharedClaimBeforeHttpRemainsUnconfirmedOnAnotherHost'
+)
 ```
 
 ### 확인한 FCM 영수증으로 처리 재개

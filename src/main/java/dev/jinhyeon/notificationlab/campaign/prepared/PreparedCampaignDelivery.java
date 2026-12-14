@@ -222,6 +222,11 @@ class PreparedCampaignDelivery {
             if (batch.status() == DeliveryStatus.ACCEPTANCE_UNKNOWN) throw AwaitingFcm.receipt(key);
             if (batch.status() == DeliveryStatus.RETRY_WAIT && !batch.fcmRetryDue()) throw AwaitingFcm.retry(key);
             int previousRejections = batch.fcmRejections();
+            if (!batches.claimFcmSend(key, previousRejections)) {
+                // Another host may have sent it without persisting a receipt. Never infer acceptance.
+                batches.recordFcmAcceptanceUnknown(key, previousRejections);
+                throw AwaitingFcm.receipt(key);
+            }
             var attempt = provider.sendPrepared(new PushRequest(notificationId, FcmPushProvider.LAB_RECIPIENT,
                     "Notification Lab", "Synthetic campaign"), previousRejections);
             if (attempt.rejection() != null) {

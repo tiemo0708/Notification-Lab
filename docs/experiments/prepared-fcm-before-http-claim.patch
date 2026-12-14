@@ -1,0 +1,80 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/provider/PreparedFcmCampaignIntegrationTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/provider/PreparedFcmCampaignIntegrationTest.java
+@@ -1257,6 +1257,77 @@
+     }
+
+     @Test
++    void workerKilledAfterSharedClaimBeforeHttpRemainsUnconfirmedOnAnotherHost() throws Exception {
++        var calls = new AtomicInteger();
++        var accepted = new ConcurrentLinkedQueue<ProviderAcceptance>();
++        var fake = startFakeFcm(calls, accepted, true);
++        int port = fake.getAddress().getPort();
++        try (var http = HttpClient.newHttpClient();
++             var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
++             var api = start("FCM", port, "--app.async.worker-enabled=false")) {
++            var db = api.getBean(JdbcTemplate.class);
++            var listener = Bootstrap.virtualMachineManager().listeningConnectors().stream()
++                    .filter(connector -> connector.name().equals("com.sun.jdi.SocketListen")).findFirst().orElseThrow();
++            var args = listener.defaultArguments();
++            args.get("localAddress").setValue("127.0.0.1");
++            args.get("timeout").setValue(Long.toString(TIMEOUT.toMillis()));
++            String address = listener.startListening(args);
++            UUID id;
++            try {
++                var first = startWorker(port, "before-post.log",
++                        "-agentlib:jdwp=transport=dt_socket,server=n,suspend=y,address=" + address);
++                try {
++                    var vm = listener.accept(args);
++                    var startup = vm.eventQueue().remove(TIMEOUT.toMillis());
++                    assertThat(startup).anyMatch(VMStartEvent.class::isInstance);
++                    startup.resume();
++                    var provider = await().atMost(WORKER_TIMEOUT)
++                            .until(() -> vm.classesByName(FcmPushProvider.class.getName()).stream()
++                                    .filter(type -> type.isPrepared()).findFirst().orElse(null), type -> type != null);
++                    var entry = provider.methodsByName("sendPrepared").getFirst().location();
++                    var stop = vm.eventRequestManager().createBreakpointRequest(entry);
++                    stop.setSuspendPolicy(EventRequest.SUSPEND_EVENT_THREAD);
++                    stop.enable();
++                    id = publishSingleCampaign(http, api, db);
++                    var events = vm.eventQueue().remove(WORKER_TIMEOUT.toMillis());
++                    assertThat(events).anyMatch(event -> event instanceof BreakpointEvent hit && hit.location().equals(entry));
++                    assertThat(claimedAttempts(db, id)).containsExactly(1);
++                    assertThat(savedBatch(db, id).get("delivery_status")).isEqualTo("PENDING");
++                    assertThat(directory.resolve("sent")).doesNotExist();
++                    assertThat(calls.get()).isZero();
++                    assertUncommitted(admin);
++                } finally {
++                    first.destroyForcibly();
++                    assertThat(first.waitFor(10, TimeUnit.SECONDS)).isTrue();
++                }
++            } finally {
++                listener.stopListening(args);
++            }
++
++            var clean = Files.createDirectory(directory.resolve("host-b"));
++            var second = startWorkerIn(clean, port, "after-pre-post-crash.log");
++            try {
++                awaitWorkerLog(second, "after-pre-post-crash.log", "waiting for a confirmed receipt");
++                await().during(Duration.ofSeconds(3)).atMost(TIMEOUT).untilAsserted(() -> {
++                    assertUnknownAcceptance(savedBatch(db, id));
++                    assertThat(claimedAttempts(db, id)).containsExactly(1);
++                    assertThat(clean.resolve("sent")).doesNotExist();
++                    assertThat(calls.get()).isZero();
++                    assertThat(accepted).isEmpty();
++                    assertThat(second.isAlive()).isTrue();
++                    assertUncommitted(admin);
++                });
++                System.out.printf("FCM_SEND_CLAIM beforeHttp state=%s calls=%d accepted=%d end=%d committed=none%n",
++                        savedBatch(db, id).get("delivery_status"), calls.get(), accepted.size(), endOffset(admin));
++            } finally {
++                stopWorker(second);
++            }
++        } finally {
++            fake.stop(0);
++        }
++    }
++
++    @Test
+     void failedSharedClaimStopsBeforeHttpAndLeavesTheAttemptAvailableToAnotherHost() throws Exception {
+         var httpCalls = new AtomicInteger();
+         var accepted = new ConcurrentLinkedQueue<ProviderAcceptance>();

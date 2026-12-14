@@ -19,6 +19,7 @@ import java.util.stream.IntStream;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
@@ -134,6 +135,20 @@ public class PreparedCampaignBatches {
                         row.getInt(5), row.getBoolean(6)),
                 key.campaignId().toString(), key.batch(), provider.name(), mockFcm).stream().findFirst()
                 .orElseThrow(() -> new IllegalStateException("No released prepared campaign batch"));
+    }
+
+    // Commit before HTTP. A lost response or a failed outcome write must not reopen this attempt.
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean claimFcmSend(Key key, int previousRejections) {
+        try {
+            jdbc.update("""
+                    INSERT INTO prepared_fcm_send_claim (campaign_id, attempt_no, claimed_at)
+                    VALUES (?, ?, UTC_TIMESTAMP(6))
+                    """, key.campaignId().toString(), previousRejections + 1);
+            return true;
+        } catch (DuplicateKeyException alreadyClaimed) {
+            return false;
+        }
     }
 
     @Transactional

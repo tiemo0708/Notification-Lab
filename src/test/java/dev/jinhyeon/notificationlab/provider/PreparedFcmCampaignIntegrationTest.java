@@ -229,6 +229,7 @@ class PreparedFcmCampaignIntegrationTest {
                 try {
                     await().alias("the accepted FCM receipt write waits for the MySQL row lock").atMost(WORKER_TIMEOUT)
                             .until(() -> waitingForReceiptWrite(observer, blocker));
+                    assertThat(claimedAttempts(db, id)).containsExactly(1);
                     assertThat(accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
                     assertThat(httpCalls.get()).isEqualTo(1);
                     assertThat(directory.resolve("sent")).hasContent(id.toString());
@@ -532,6 +533,7 @@ class PreparedFcmCampaignIntegrationTest {
             var db = app.getBean(JdbcTemplate.class);
             UUID id = publishSingleCampaign(http, app, db);
             awaitRejection(db, id, 1, status);
+            assertThat(claimedAttempts(db, id)).containsExactly(1);
             var original = memberIds(admin);
             assertThat(original).hasSize(1);
             assertUncommitted(admin);
@@ -548,6 +550,7 @@ class PreparedFcmCampaignIntegrationTest {
             assertThat(stored.get("fcm_acceptance_unknown_at")).isNull();
             assertThat(stored.get("fcm_retry_at")).isNull();
             assertThat(stored.get("fcm_rejections")).isEqualTo(1);
+            assertThat(claimedAttempts(db, id)).containsExactly(1, 2);
             var receipt = JSON.readTree((byte[]) stored.get("receipt"));
             assertThat(receipt.path("providerMessageId").asText()).isEqualTo(MESSAGE);
             assertThat(receipt.path("notificationId").asText()).isEqualTo(id.toString());
@@ -713,6 +716,8 @@ class PreparedFcmCampaignIntegrationTest {
     }
 
     private void assertFollowUp(JdbcTemplate db, RejectingFcm fake, UUID first, UUID next) throws IOException {
+        assertThat(claimedAttempts(db, first)).containsExactly(1, 2, 3);
+        assertThat(claimedAttempts(db, next)).containsExactly(1);
         assertThat(fake.requested).containsExactly(first, first, first, next);
         assertThat(fake.accepted).containsExactly(new ProviderAcceptance(next, MESSAGE));
         var stored = savedBatch(db, next);
@@ -1252,7 +1257,60 @@ class PreparedFcmCampaignIntegrationTest {
     }
 
     @Test
+    void failedSharedClaimStopsBeforeHttpAndLeavesTheAttemptAvailableToAnotherHost() throws Exception {
+        var httpCalls = new AtomicInteger();
+        var accepted = new ConcurrentLinkedQueue<ProviderAcceptance>();
+        var fake = startFakeFcm(httpCalls, accepted, true);
+        int fakePort = fake.getAddress().getPort();
+        try (var http = HttpClient.newHttpClient();
+             var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
+             var api = start("FCM", fakePort, "--app.async.worker-enabled=false")) {
+            var db = api.getBean(JdbcTemplate.class);
+            UUID id = publishSingleCampaign(http, api, db);
+            mysqlRootStatement("""
+                    CREATE TRIGGER reject_send_claim BEFORE INSERT ON prepared_fcm_send_claim FOR EACH ROW
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Test rejected FCM send claim'
+                    """);
+            try {
+                runWorkerUntilStopped(fakePort, admin, "rejected-claim.log", "Test rejected FCM send claim");
+                assertThat(claimedAttempts(db, id)).isEmpty();
+                assertThat(savedBatch(db, id).get("delivery_status")).isEqualTo("PENDING");
+                assertThat(directory.resolve("sent")).doesNotExist();
+                assertThat(httpCalls.get()).isZero();
+                assertThat(accepted).isEmpty();
+                assertUncommitted(admin);
+                System.out.println("FCM_SEND_CLAIM rejected calls=0 accepted=0 end=1 committed=none");
+            } finally {
+                mysqlRootStatement("DROP TRIGGER reject_send_claim");
+            }
+            var worker = startWorkerIn(Files.createDirectory(directory.resolve("host-b")), fakePort, "retry-claim.log");
+            try {
+                await().atMost(WORKER_TIMEOUT).until(() -> committed(admin) == 1);
+                assertThat(endOffset(admin)).isEqualTo(1);
+                assertThat(savedBatch(db, id).get("delivery_status")).isEqualTo("ACCEPTED");
+                assertThat(claimedAttempts(db, id)).containsExactly(1);
+                assertThat(httpCalls.get()).isOne();
+                assertThat(accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
+                System.out.println("FCM_SEND_CLAIM recovered calls=1 accepted=1 end=1 committed=1");
+            } finally {
+                stopWorker(worker);
+            }
+        } finally {
+            fake.stop(0);
+        }
+    }
+
+    @Test
     void restartRecordsUnknownFromTheMarkerWhenMySqlRejectedTheFirstWrite() throws Exception {
+        recoverAfterRejectedUnknownWrite(directory);
+    }
+
+    @Test
+    void newHostWithoutMarkersMustNotResendAfterLostResponseAndFailedUnknownWrite() throws Exception {
+        recoverAfterRejectedUnknownWrite(Files.createDirectory(directory.resolve("host-b")));
+    }
+
+    private void recoverAfterRejectedUnknownWrite(Path recoveryDirectory) throws Exception {
         var httpCalls = new AtomicInteger();
         var accepted = new ConcurrentLinkedQueue<ProviderAcceptance>();
         var fake = startFakeFcm(httpCalls, accepted, false);
@@ -1271,8 +1329,13 @@ class PreparedFcmCampaignIntegrationTest {
                     END
                     """);
             try {
-                runWorkerUntilStopped(fakePort, admin, "rejected-write-worker.log",
-                        "Test rejected first unknown acceptance write");
+                Process first = startWorker(fakePort, "rejected-write-worker.log");
+                try {
+                    awaitWorkerLog(first, "rejected-write-worker.log", "Test rejected first unknown acceptance write");
+                } finally {
+                    first.destroyForcibly();
+                    assertThat(first.waitFor(10, TimeUnit.SECONDS)).isTrue();
+                }
                 var pending = savedBatch(db, id);
                 assertThat(pending.get("delivery_status")).isEqualTo("PENDING");
                 assertThat(pending.get("fcm_acceptance_unknown_at")).isNull();
@@ -1285,11 +1348,37 @@ class PreparedFcmCampaignIntegrationTest {
                 mysqlRootStatement("DROP TRIGGER reject_unknown_acceptance");
             }
 
-            runWorkerUntilPaused(fakePort, admin, "recovered-write-worker.log");
-            assertUnknownAcceptance(savedBatch(db, id));
-            assertThat(httpCalls.get()).isEqualTo(1);
-            assertThat(accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
-            assertUncommitted(admin);
+            boolean separate = !directory.equals(recoveryDirectory);
+            Path marker = recoveryDirectory.resolve("sent");
+            if (separate) assertThat(recoveryDirectory).isEmptyDirectory();
+            Process recovery = startWorkerIn(recoveryDirectory, fakePort, "recovered-write-worker.log");
+            try {
+                awaitWorkerLog(recovery, "recovered-write-worker.log", "waiting for a confirmed receipt");
+                var unknown = savedBatch(db, id);
+                assertUnknownAcceptance(unknown);
+                assertUncommitted(admin);
+                var members = memberIds(admin);
+                assertThat(members).hasSize(1);
+                System.out.printf("FCM_HANDOFF separate=%s state=%s calls=%d accepted=%d marker=%s end=%d committed=none%n",
+                        separate, unknown.get("delivery_status"), httpCalls.get(), accepted.size(),
+                        Files.exists(marker), endOffset(admin));
+                assertThat(httpCalls.get()).isEqualTo(1);
+                assertThat(accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
+                if (separate) assertThat(marker).doesNotExist();
+
+                var evidence = accepted.element();
+                runReconciliation(PROJECT, id, evidence.notificationId(), evidence.messageName(), 0, "RECORDED");
+                await().atMost(TIMEOUT).until(() -> committed(admin) == 1);
+                assertReconciledReceipt(savedBatch(db, id), unknown, evidence);
+                assertThat(memberIds(admin)).isEqualTo(members);
+                assertThat(endOffset(admin)).isEqualTo(1);
+                assertThat(httpCalls.get()).isEqualTo(1);
+                assertThat(accepted).containsExactly(evidence);
+                System.out.printf("FCM_HANDOFF separate=%s state=ACCEPTED calls=%d accepted=%d end=%d committed=%d%n",
+                        separate, httpCalls.get(), accepted.size(), endOffset(admin), committed(admin));
+            } finally {
+                stopWorker(recovery);
+            }
         } finally {
             fake.stop(0);
         }
@@ -1380,6 +1469,12 @@ class PreparedFcmCampaignIntegrationTest {
                 FROM prepared_campaign_batch
                 WHERE campaign_id=? AND batch_no=0
                 """, id.toString());
+    }
+
+    private static List<Integer> claimedAttempts(JdbcTemplate db, UUID id) {
+        return db.queryForList("""
+                SELECT attempt_no FROM prepared_fcm_send_claim WHERE campaign_id=? ORDER BY attempt_no
+                """, Integer.class, id.toString());
     }
 
     private static void assertUnknownAcceptance(Map<String, Object> stored) {
@@ -1485,9 +1580,13 @@ class PreparedFcmCampaignIntegrationTest {
     }
 
     private Process startWorker(int fakePort, String logName, String... vmOptions) throws IOException {
+        return startWorkerIn(directory, fakePort, logName, vmOptions);
+    }
+
+    private Process startWorkerIn(Path storage, int fakePort, String logName, String... vmOptions) throws IOException {
         var command = javaCommand(FcmWorkerProcess.class);
         command.addAll(1, List.of(vmOptions));
-        command.addAll(applicationArguments("FCM", fakePort));
+        command.addAll(applicationArguments("FCM", fakePort, storage));
         return launchWorker(command, logName);
     }
 
@@ -1529,6 +1628,10 @@ class PreparedFcmCampaignIntegrationTest {
     }
 
     private List<String> applicationArguments(String provider, int fakePort) throws IOException {
+        return applicationArguments(provider, fakePort, directory);
+    }
+
+    private List<String> applicationArguments(String provider, int fakePort, Path storage) throws IOException {
         boolean local = provider.equals("LOCAL_FCM");
         var args = new ArrayList<>(List.of("--server.port=0", "--server.address=127.0.0.1",
                 "--spring.datasource.url=" + mysql.getJdbcUrl(), "--spring.datasource.username=" + mysql.getUsername(),
@@ -1539,13 +1642,13 @@ class PreparedFcmCampaignIntegrationTest {
                 "--logging.level.root=WARN", "--spring.main.banner-mode=off"));
         if (local) {
             args.addAll(List.of("--app.delivery.max-attempts=1", "--app.provider.fcm.project-id=" + PROJECT,
-                    "--app.provider.fcm.send-marker=" + directory.resolve("sent"),
+                    "--app.provider.fcm.send-marker=" + storage.resolve("sent"),
                     "--app.provider.fcm.mock-port=" + fakePort));
         } else if (provider.equals("FCM")) {
             args.addAll(List.of("--app.delivery.max-attempts=1", "--app.provider.fcm.project-id=" + PROJECT,
-                    "--app.provider.fcm.device-token-file=" + Files.writeString(directory.resolve("device"), "synthetic_emulator_registration_token"),
-                    "--app.provider.fcm.access-token-file=" + Files.writeString(directory.resolve("access"), "synthetic.oauth.access.token"),
-                    "--app.provider.fcm.send-marker=" + directory.resolve("sent"),
+                    "--app.provider.fcm.device-token-file=" + Files.writeString(storage.resolve("device"), "synthetic_emulator_registration_token"),
+                    "--app.provider.fcm.access-token-file=" + Files.writeString(storage.resolve("access"), "synthetic.oauth.access.token"),
+                    "--app.provider.fcm.send-marker=" + storage.resolve("sent"),
                     "--test.fcm.endpoint=http://127.0.0.1:" + fakePort + "/send"));
         } else {
             args.addAll(List.of("--app.async.worker-enabled=false", "--app.async.relay-enabled=false"));
