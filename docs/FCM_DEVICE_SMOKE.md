@@ -338,6 +338,35 @@ Java 21, MySQL 8.4.8, Kafka 4.0.2, Redis 7.4.11, 준비형 전용 파티션 1개
 python3 -B -m unittest discover -s tools/fcm-smoke -v
 ```
 
+### 격리 건 재발송 중 모의 FCM 수락 응답 유실
+
+2026-12-14에 원본 한 건을 503으로 세 번 거절한 뒤 격리했다. 원본에 [선택 재발송](#모의-fcm-격리-건-선택-재발송)을 한 번 요청해 새 캠페인을 만들었다. 루프백 모의 서버는 네 번째 HTTP 요청의 알림 ID와 공급자 메시지 이름을 기록하고 응답 헤더를 보내기 전에 연결을 닫았다. Worker가 MySQL에 `ACCEPTANCE_UNKNOWN`을 남기고 대기하는 것을 확인한 뒤 해당 JVM을 종료하고 같은 설정으로 다시 시작했다.
+
+Java 21과 Testcontainers의 MySQL 8.4.8, Kafka 4.0.2, Redis 7.4.11, Prometheus 3.13.5, Grafana 13.3.0을 사용했다. API와 모의 서버를 유지한 채 준비형 FCM 전용 파티션 한 개에 소비자 한 개를 연결했다. 첫 회차는 재시도 예약을 변경하지 않았다. 원본의 HTTP 호출 간격은 11.753초, 22.114초였다.
+
+| 관측 시각(KST) | 단계 | 신규 격리 경보 | 미확정 건수 / 최장 대기 | 미확정 경보 | Kafka 끝 / 커밋 | 누적 HTTP 호출 / 수락 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 13:31:36.500 | 원본 격리 | 발생 | 0건 / 0초 | 비활성 | 1 / 1 | 3회 / 0건 |
+| 13:31:42.194 | 재발송 응답 유실, 재시작 전 | 발생 | 1건 / 0.496초 | 비활성 | 2 / 1 | 4회 / 1건 |
+| 13:32:46.955 | 재시작 후, 영수증 등록 전 | 해제 | 1건 / 65.597초 | 발생 | 2 / 1 | 4회 / 1건 |
+| 13:33:02.348 | 영수증 등록 후 | 비활성 | 0건 / 0초 | 해제 | 2 / 2 | 4회 / 1건 |
+
+- **두 경보의 기준이 다르다.** `NotificationFcmQuarantined`는 최근 1분간 신규 격리가 0건이 되면서 해제됐다. 원본은 격리 시각을 유지했고 보관 건수는 계속 1건이었다. `NotificationFcmAcceptanceUnknown`은 새 건의 대기가 60초 이상인 표본에서 발생했다. 표의 시각은 Prometheus 규칙 API와 Grafana 패널 23~28의 쿼리 결과가 함께 확인된 시점이다.
+- **Worker 재시작 직후에도 끝 2, 커밋 1이었다.** 새 건의 영수증은 비어 있었고 최초 미확정 시각은 그대로였다. 같은 사유로 원본에 다시 요청하면 HTTP 200과 최초 재발송 기록이 돌아왔다. 새 건의 재발송 요청은 409였다. 캠페인은 원본과 새 건 두 개, 재발송 감사 기록은 한 건이었다.
+- **영수증은 새 캠페인에 등록했다.** 모의 서버가 보관한 수락 기록을 [영수증 등록 명령](#확인한-fcm-영수증으로-처리-재개)에 전달했다. `RECORDED` 확인 후 약 14.85초에 경보 해제를 관측했다. MySQL과 원본 상세의 `targetStatus`는 `ACCEPTED`가 됐고 최초 미확정 시각은 보존됐다. 재시작한 Worker가 같은 Kafka 그룹 멤버로 처리를 마쳐 미처리 0건, 재시작 후 추가 HTTP 호출 0회, 중복 수락 0건이었다.
+
+두 번째 회차는 `47bbbcb`에 변경된 통합 테스트만 적용한 사본에서 기본 `provider` 그룹으로 실행했다. 테스트 DB에서 원본의 다음 재시도 예약만 앞당겨 호출 간격이 1.864초, 2.025초였다. 두 경보의 1분 구간은 실제 시간을 사용했다. 미확정 대기 4.887초 표본에서 경보는 비활성, 69.974초 표본에서 발생, 영수증 등록 후 0건·0초에서 해제됐다. 첫 회차와 동일하게 Kafka 끝 오프셋은 2로 유지되고 커밋은 등록 후에만 1에서 2로 올랐다. 모의 서버는 총 4회 호출에 한 건을 수락했고 재시작 후 추가 호출은 없었다.
+
+[통합 테스트](../src/test/java/dev/jinhyeon/notificationlab/provider/PreparedFcmCampaignIntegrationTest.java)는 모의 서버가 보관한 수락 근거를 사용한다. 외부 수락을 확인할 근거가 없는 경우에는 영수증을 만들어 등록하지 않는다. 실제 FCM 발송, 기기 수신, AWS는 검증 범위에서 제외했다.
+
+```sh
+./gradlew --offline --no-daemon --console=plain test --rerun -PpreparedFcmRetryTiming=true \
+  --tests '*PreparedFcmCampaignIntegrationTest.redriveLostResponseWaitsAcrossRestartUntilTheConfirmedReceiptClearsTheAlert'
+./gradlew --offline --no-daemon --console=plain test --rerun -PciTestGroup=provider
+```
+
+JUnit XML의 `FCM_REDRIVE_LOST`에서 단계별 호출·수락·오프셋을, `FCM_ALERT`와 `FCM_QUARANTINE_ALERT`에서 같은 시점의 경보와 패널 값을 대조할 수 있다.
+
 ### FCM 수락 미확정 상태와 Worker 재시작
 
 `V15`는 `prepared_campaign_batch.fcm_acceptance_unknown_at`에 미확정 상태를 처음 저장한 시각을 남긴다. MySQL이 이 시각과 `accepted_at`을 바탕으로 `delivery_status`를 계산한다. 수락 영수증이 저장된 행은 `ACCEPTED`, 미확정 시각만 있는 행은 `ACCEPTANCE_UNKNOWN`이다. 두 시각이 비어 있으면 `V15`에서는 `PENDING`이었고 `V16`부터는 거절 기록과 예약 여부, `V17`부터는 격리 시각도 확인한다. [MySQL 8.4 생성 열](https://dev.mysql.com/doc/refman/8.4/en/create-table-generated-columns.html)

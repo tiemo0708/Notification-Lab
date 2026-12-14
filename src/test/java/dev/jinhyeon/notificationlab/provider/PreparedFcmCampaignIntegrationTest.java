@@ -417,24 +417,43 @@ class PreparedFcmCampaignIntegrationTest {
 
     private static void awaitFcmAlert(HttpClient http, MonitoringStack monitoring, String state, int count,
                                       Duration timeout) {
+        awaitFcmAlerts(http, monitoring, state, count, 0, 0, timeout);
+    }
+
+    private static void awaitQuarantine(HttpClient http, MonitoringStack monitoring, int count, int recent,
+                                        Duration timeout) {
+        awaitFcmAlerts(http, monitoring, "inactive", 0, count, recent, timeout);
+    }
+
+    private static void awaitFcmAlerts(HttpClient http, MonitoringStack monitoring, String state, int count,
+                                      int retained, int recent, Duration timeout) {
         boolean expectFiring = state.equals("firing");
-        await().alias("Prometheus and Grafana FCM alert " + state + " with backlog " + count)
+        String quarantineState = recent > 0 ? "firing" : "inactive";
+        await().alias("FCM unknown " + count + " (" + state + "), quarantined " + retained + ", recent " + recent)
                 .atMost(timeout).pollInterval(Duration.ofSeconds(1)).untilAsserted(() -> {
                     assertAlert(http, monitoring, "NotificationFcmAcceptanceUnknown", state);
+                    assertAlert(http, monitoring, "NotificationFcmQuarantined", quarantineState);
                     var panels = dashboardPanels(http, monitoring);
                     double backlog = dashboardValue(http, monitoring, panels, 23);
                     double seconds = dashboardValue(http, monitoring, panels, 24);
                     double firing = dashboardValue(http, monitoring, panels, 25);
-                    assertThat(dashboardValue(http, monitoring, panels, 26)).isZero();
-                    assertThat(dashboardValue(http, monitoring, panels, 27)).isZero();
-                    assertThat(dashboardValue(http, monitoring, panels, 28)).isZero();
+                    double quarantined = dashboardValue(http, monitoring, panels, 26);
+                    double lastMinute = dashboardValue(http, monitoring, panels, 27);
+                    double quarantineFiring = dashboardValue(http, monitoring, panels, 28);
+                    assertThat(quarantined).isEqualTo(retained);
+                    assertThat(lastMinute).isEqualTo(recent);
+                    assertThat(quarantineFiring).isEqualTo(recent > 0 ? 1.0 : 0.0);
                     assertThat(backlog).isEqualTo(count);
                     assertThat(firing).isEqualTo(expectFiring ? 1.0 : 0.0);
                     if (count == 0) assertThat(seconds).isZero();
                     else if (expectFiring) assertThat(seconds).isGreaterThanOrEqualTo(60);
                     else assertThat(seconds).isGreaterThanOrEqualTo(0).isLessThan(60);
+                    Instant observed = Instant.now();
                     System.out.printf(Locale.ROOT, "FCM_ALERT observed_at=%s state=%s count=%.0f oldest_seconds=%.6f"
-                            + " grafana_firing=%.0f%n", Instant.now(), state, backlog, seconds, firing);
+                            + " grafana_firing=%.0f%n", observed, state, backlog, seconds, firing);
+                    System.out.printf(Locale.ROOT, "FCM_QUARANTINE_ALERT observed_at=%s state=%s retained=%.0f"
+                                    + " last_minute=%.0f grafana_firing=%.0f%n",
+                            observed, quarantineState, quarantined, lastMinute, quarantineFiring);
                 });
     }
 
@@ -467,27 +486,6 @@ class PreparedFcmCampaignIntegrationTest {
     private static double dashboardValue(HttpClient http, MonitoringStack monitoring, JsonNode panels, int panelId)
             throws Exception {
         return Double.parseDouble(dashboardQuery(http, monitoring, panels, panelId, "query?").at("/value/1").asText());
-    }
-
-    private static void awaitQuarantine(HttpClient http, MonitoringStack monitoring, int count, int recent,
-                                        Duration timeout) {
-        String state = recent > 0 ? "firing" : "inactive";
-        await().alias("FCM quarantine count " + count + ", last minute " + recent + ", alert " + state)
-                .atMost(timeout).pollInterval(Duration.ofSeconds(1)).untilAsserted(() -> {
-                    assertAlert(http, monitoring, "NotificationFcmQuarantined", state);
-                    var panels = dashboardPanels(http, monitoring);
-                    double retained = dashboardValue(http, monitoring, panels, 26);
-                    double lastMinute = dashboardValue(http, monitoring, panels, 27);
-                    double firing = dashboardValue(http, monitoring, panels, 28);
-                    assertThat(retained).isEqualTo(count);
-                    assertThat(lastMinute).isEqualTo(recent);
-                    assertThat(firing).isEqualTo(recent > 0 ? 1.0 : 0.0);
-                    assertThat(dashboardValue(http, monitoring, panels, 23)).isZero();
-                    assertThat(dashboardValue(http, monitoring, panels, 25)).isZero();
-                    System.out.printf(Locale.ROOT, "FCM_QUARANTINE_ALERT observed_at=%s state=%s retained=%.0f"
-                                    + " last_minute=%.0f grafana_firing=%.0f%n",
-                            Instant.now(), state, retained, lastMinute, firing);
-                });
     }
 
     private static void assertQuarantineTrend(HttpClient http, MonitoringStack monitoring, long start) throws Exception {
@@ -556,7 +554,7 @@ class PreparedFcmCampaignIntegrationTest {
             assertThat(endOffset(admin)).isOne();
             assertThat(memberIds(admin)).isEqualTo(original);
             assertThat(fake.calls).hasSize(2);
-            assertThat(fake.accepted).containsExactly(id);
+            assertThat(fake.accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
             if (RETRY_TIMING) assertThat(fake.intervalMillis(1)).isGreaterThanOrEqualTo(60_000);
             System.out.printf("FCM_RETRY status=%d real_wait=%b interval_ms=%d calls=%d accepted=%d end=%d committed=%d%n",
                     status, RETRY_TIMING, fake.intervalMillis(1), fake.calls.size(), fake.accepted.size(),
@@ -564,7 +562,7 @@ class PreparedFcmCampaignIntegrationTest {
             publishReplay(id);
             await().atMost(TIMEOUT).until(() -> committed(admin) == 2);
             assertThat(fake.calls).hasSize(2);
-            assertThat(fake.accepted).containsExactly(id);
+            assertThat(fake.accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
         }
     }
 
@@ -606,7 +604,7 @@ class PreparedFcmCampaignIntegrationTest {
                     quarantined = savedBatch(db, first);
                     assertQuarantined(quarantined, 503);
                     assertThat(savedBatch(db, next).get("delivery_status")).isEqualTo("PENDING");
-                    assertThat(fake.accepted).containsExactly(next);
+                    assertThat(fake.accepted).containsExactly(new ProviderAcceptance(next, MESSAGE));
                     lock.rollback();
                 }
                 await().atMost(TIMEOUT).until(() -> committed(admin) == 2);
@@ -716,7 +714,7 @@ class PreparedFcmCampaignIntegrationTest {
 
     private void assertFollowUp(JdbcTemplate db, RejectingFcm fake, UUID first, UUID next) throws IOException {
         assertThat(fake.requested).containsExactly(first, first, first, next);
-        assertThat(fake.accepted).containsExactly(next);
+        assertThat(fake.accepted).containsExactly(new ProviderAcceptance(next, MESSAGE));
         var stored = savedBatch(db, next);
         assertThat(stored.get("delivery_status")).isEqualTo("ACCEPTED");
         assertThat(stored.get("fcm_quarantined_at")).isNull();
@@ -763,7 +761,7 @@ class PreparedFcmCampaignIntegrationTest {
                 assertThat(savedBatch(db, first)).isEqualTo(pending);
                 assertThat(savedBatch(db, next).get("delivery_status")).isEqualTo("PENDING");
                 assertThat(fake.requested).containsExactly(first, first, first);
-                assertThat(fake.accepted).containsExactly(first);
+                assertThat(fake.accepted).containsExactly(new ProviderAcceptance(first, MESSAGE));
                 assertUncommitted(admin, 2);
                 System.out.printf("FCM_QUARANTINE_UNKNOWN state=%s rejections=%d calls=%d accepted=%d end=%d committed=none%n",
                         pending.get("delivery_status"), pending.get("fcm_rejections"), fake.calls.size(),
@@ -809,7 +807,7 @@ class PreparedFcmCampaignIntegrationTest {
             runWorkerUntilPaused(fake.port(), admin, "unresolved-retry.log");
             assertThat(savedBatch(db, id)).isEqualTo(unresolved);
             assertThat(fake.calls).hasSize(2);
-            assertThat(fake.accepted).containsExactly(id);
+            assertThat(fake.accepted).containsExactly(new ProviderAcceptance(id, MESSAGE));
             assertUncommitted(admin);
             System.out.printf("FCM_RETRY_LOST calls=%d accepted=%d state=%s end=%d committed=none%n",
                     fake.calls.size(), fake.accepted.size(), unresolved.get("delivery_status"), endOffset(admin));
@@ -908,7 +906,7 @@ class PreparedFcmCampaignIntegrationTest {
             var redriver = startMockWorker(fake.port(), "redrive-accept.log");
             try {
                 await().atMost(WORKER_TIMEOUT).until(() -> committed(admin) == 3);
-                assertThat(fake.accepted).containsExactly(target);
+                assertThat(fake.accepted).containsExactly(new ProviderAcceptance(target, MESSAGE));
                 assertThat(JSON.readTree((byte[]) savedBatch(db, target).get("receipt"))).isEqualTo(
                         JSON.valueToTree(Map.of("notificationId", target.toString(), "providerMessageId", MESSAGE)));
                 assertThat(directory.resolve("sent." + target + ".receipt.json")).exists();
@@ -935,7 +933,7 @@ class PreparedFcmCampaignIntegrationTest {
                 assertThat(savedBatch(db, first)).isEqualTo(unchanged);
                 assertThat(savedBatch(db, selected)).isEqualTo(source);
                 assertThat(fake.calls).hasSize(7);
-                assertThat(fake.accepted).containsExactly(target);
+                assertThat(fake.accepted).containsExactly(new ProviderAcceptance(target, MESSAGE));
                 assertThat(endOffset(admin)).isEqualTo(5);
                 System.out.printf("FCM_REDRIVE quarantined=%d rollback=true concurrent=202,200 wrong_worker_commit=2 "
                                 + "calls=%d accepted=%d end=%d committed=%d%n",
@@ -944,6 +942,111 @@ class PreparedFcmCampaignIntegrationTest {
                 stopWorker(restarted);
             }
         }
+    }
+
+    @Test
+    void redriveLostResponseWaitsAcrossRestartUntilTheConfirmedReceiptClearsTheAlert() throws Exception {
+        // The mock records its fourth request as accepted, then closes the connection without responding.
+        try (var fake = new RejectingFcm(503, 3, false);
+             var http = HttpClient.newHttpClient();
+             var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()));
+             var app = start("LOCAL_FCM", fake.port(), "--app.async.worker-enabled=false");
+             var monitoring = new MonitoringStack()) {
+            monitoring.start(directory, Map.of("CAMPAIGN", app.getWebServer().getPort()));
+            awaitQuarantine(http, monitoring, 0, 0, TIMEOUT);
+            var db = app.getBean(JdbcTemplate.class);
+            UUID source = publishSingleCampaign(http, app, db, "redrive-lost-response");
+            String path = QUARANTINES + "/" + source;
+            Map<String, Object> quarantined;
+            Map<String, Object> unknown;
+            JsonNode audit;
+            UUID target;
+            var worker = startMockWorker(fake.port(), "redrive-lost.log");
+            try {
+                if (!RETRY_TIMING) exhaustRejections(db, source, 503);
+                await().atMost(WORKER_TIMEOUT).until(() -> committed(admin) == 1);
+                quarantined = savedBatch(db, source);
+                assertQuarantined(quarantined, 503);
+                awaitQuarantine(http, monitoring, 1, 1, TIMEOUT);
+                assertThat(endOffset(admin)).isOne();
+                assertThat(fake.requested).containsExactly(source, source, source);
+                assertThat(fake.accepted).isEmpty();
+                System.out.printf("FCM_REDRIVE_LOST phase=quarantine real_wait=%b intervals_ms=%d,%d "
+                                + "calls=%d accepted=%d end=%d committed=%d%n",
+                        RETRY_TIMING, fake.intervalMillis(1), fake.intervalMillis(2), fake.calls.size(),
+                        fake.accepted.size(), endOffset(admin), committed(admin));
+
+                var response = post(http, app, path + "/redrive", REDRIVE, null);
+                assertThat(response.statusCode()).isEqualTo(202);
+                audit = JSON.readTree(response.body());
+                target = UUID.fromString(audit.required("targetCampaignId").asText());
+                assertThat(target).isNotEqualTo(source);
+                awaitWorkerLog(worker, "redrive-lost.log", "waiting for a confirmed receipt");
+                unknown = savedBatch(db, target);
+                assertUnknownAcceptance(unknown);
+                assertThat(unknown.get("fcm_rejections")).isEqualTo(0);
+                assertThat(directory.resolve("sent." + target)).hasContent(target.toString());
+                assertThat(directory.resolve("sent." + target + ".receipt.json")).doesNotExist();
+                awaitFcmAlerts(http, monitoring, "inactive", 1, 1, 1, TIMEOUT);
+                assertRedriveProgress(admin, fake, source, target, "before_restart", 1);
+            } finally {
+                stopWorker(worker);
+            }
+
+            var restarted = startMockWorker(fake.port(), "redrive-wait.log");
+            try {
+                awaitWorkerLog(restarted, "redrive-wait.log", "waiting for a confirmed receipt");
+                var members = memberIds(admin);
+                assertThat(members).hasSize(1);
+                assertThat(savedBatch(db, target)).isEqualTo(unknown);
+                assertRedriveProgress(admin, fake, source, target, "after_restart", 1);
+                var replay = post(http, app, path + "/redrive", REDRIVE, null);
+                assertThat(replay.statusCode()).isEqualTo(200);
+                assertThat(JSON.readTree(replay.body())).isEqualTo(audit);
+                assertThat(post(http, app, QUARANTINES + "/" + target + "/redrive", REDRIVE, null)
+                        .statusCode()).isEqualTo(409);
+                var detail = JSON.readTree(get(http, app, path).body());
+                assertThat(detail.required("eligible").asBoolean()).isFalse();
+                assertThat(detail.required("targetStatus").asText()).isEqualTo("ACCEPTANCE_UNKNOWN");
+
+                // The source ages out of the recent-quarantine window while its replacement is still pending.
+                awaitFcmAlerts(http, monitoring, "firing", 1, 1, 0, Duration.ofSeconds(90));
+                assertThat(savedBatch(db, target)).isEqualTo(unknown);
+                assertThat(savedBatch(db, source)).isEqualTo(quarantined);
+                assertRedriveProgress(admin, fake, source, target, "before_receipt", 1);
+                var evidence = fake.accepted.element();
+                runReconciliation(PROJECT, target, evidence.notificationId(), evidence.messageName(), 0, "RECORDED");
+                Instant recorded = Instant.now();
+                assertReconciledReceipt(savedBatch(db, target), unknown, evidence);
+                await().atMost(TIMEOUT).until(() -> committed(admin) == 2);
+                awaitFcmAlerts(http, monitoring, "inactive", 0, 1, 0, TIMEOUT);
+                assertThat(restarted.isAlive()).isTrue();
+                assertThat(memberIds(admin)).isEqualTo(members);
+                assertThat(savedBatch(db, source)).isEqualTo(quarantined);
+                assertThat(JSON.readTree(get(http, app, path).body()).required("targetStatus").asText())
+                        .isEqualTo("ACCEPTED");
+                assertThat(db.queryForObject("SELECT COUNT(*) FROM prepared_fcm_redrive", Integer.class)).isOne();
+                assertThat(db.queryForObject("SELECT COUNT(*) FROM campaign", Integer.class)).isEqualTo(2);
+                assertRedriveProgress(admin, fake, source, target, "after_receipt", 2);
+                System.out.printf("FCM_REDRIVE_LOST recorded_at=%s same_member=true replay=200 child_redrive=409%n",
+                        recorded);
+            } finally {
+                stopWorker(restarted);
+            }
+        }
+    }
+
+    private static void assertRedriveProgress(Admin admin, RejectingFcm fake, UUID source, UUID target,
+                                              String phase, long expectedCommit) throws Exception {
+        long end = endOffset(admin);
+        long offset = committed(admin);
+        assertThat(end).isEqualTo(2);
+        assertThat(offset).isEqualTo(expectedCommit);
+        assertThat(fake.calls).hasSize(4);
+        assertThat(fake.requested).containsExactly(source, source, source, target);
+        assertThat(fake.accepted).containsExactly(new ProviderAcceptance(target, MESSAGE));
+        System.out.printf("FCM_REDRIVE_LOST phase=%s calls=%d accepted=%d end=%d committed=%d%n",
+                phase, fake.calls.size(), fake.accepted.size(), end, offset);
     }
 
     private static JsonNode simultaneousRedrive(HttpClient http, ServletWebServerApplicationContext app, String path)
@@ -1013,7 +1116,7 @@ class PreparedFcmCampaignIntegrationTest {
         private final HttpServer server;
         private final Queue<Long> calls = new ConcurrentLinkedQueue<>();
         private final Queue<UUID> requested = new ConcurrentLinkedQueue<>();
-        private final Queue<UUID> accepted = new ConcurrentLinkedQueue<>();
+        private final Queue<ProviderAcceptance> accepted = new ConcurrentLinkedQueue<>();
 
         RejectingFcm(int status, int refusals, boolean reply) throws IOException {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -1034,9 +1137,10 @@ class PreparedFcmCampaignIntegrationTest {
                         exchange.getResponseBody().write(body);
                         return;
                     }
-                    accepted.add(id);
+                    var acceptance = new ProviderAcceptance(id, MESSAGE);
+                    accepted.add(acceptance);
                     if (reply) {
-                        var body = JSON.writeValueAsBytes(Map.of("name", MESSAGE));
+                        var body = JSON.writeValueAsBytes(Map.of("name", acceptance.messageName()));
                         exchange.sendResponseHeaders(200, body.length);
                         exchange.getResponseBody().write(body);
                     }
