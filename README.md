@@ -288,6 +288,7 @@ FAILED 실행은 같은 명령으로 마지막 커밋에서 재시작하며, 완
 
 테스트가 격리된 MySQL/Kafka/Redis 컨테이너를 생성·삭제하므로 `.env`와 Compose 사전 실행은 필요 없다.
 Docker가 없으면 실패하며 자동 스킵하지 않는다. Batch JVM 정지/재개 테스트는 macOS/Linux의 POSIX 신호를 사용한다.
+GitHub Actions는 기본 테스트를 [네 그룹으로 나눠 병렬 실행](CONTRIBUTING.md#ci)한다. 예를 들어 공급자 그룹은 `./gradlew test -PciTestGroup=provider`로 재현한다. 그룹을 생략하면 모든 기본 테스트를 실행한다.
 
 ```bash
 ./gradlew test

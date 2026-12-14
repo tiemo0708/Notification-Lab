@@ -3912,3 +3912,23 @@ git -C "$probe_dir" apply "$PWD/docs/experiments/prepared-fcm-rejection-probe-9e
 - 실행 JAR 검증 두 회차에서는 실제 대기 시간을 적용했다. 첫 회차의 503 재시도 간격은 12.515초와 24.077초였다. 저장소의 모의 서버를 사용한 두 번째 회차는 생성 요청부터 격리 조회까지 38.299초가 걸렸다. 두 회차 모두 선택 재발송 후 앱을 재시작하고 다시 요청해 같은 기록을 받았다. 회차별 HTTP 호출 4회, 모의 수락 1건, Kafka 끝·커밋 오프셋은 각각 2였다. [조건·재현 명령과 결과](FCM_DEVICE_SMOKE.md#모의-fcm-격리-건-선택-재발송)
 - 첫 로컬 선별 실행은 1분 50초에 Java 단위·통합 테스트 12개가 통과했다. 이후 조회 범위를 명시적 모의 행으로 좁히고 격리 경보 테스트에서 조회 API도 대조하도록 보완했다. `python3 -B -m unittest discover -s tools/fcm-smoke -v`에서 모의 서버와 기존 발송 도구 테스트 8개가 통과했다.
 - `5faff9a`에 이번 Java 코드·마이그레이션·테스트만 반영한 사본에서 `./gradlew --offline --no-daemon --console=plain build --rerun-tasks`를 실행했다. 33분 40초에 Gradle 작업 10개를 새로 실행해 테스트 473개가 통과했다. 실패·오류·스킵은 각각 0개였다. 같은 빌드에서 503 거절을 세 번 재현하자 격리 후 6.425초에 Prometheus 경보가 발생했고 71.385초에 해제됐다. Grafana 추이 쿼리의 82개 표본에서 최근 1분 신규 격리는 0 → 1 → 0건으로 바뀌었다. 경보 발생 시 조회 API의 선택 가능 원본이 같은 한 건이었고 해제 후에도 격리 보관 건수는 1건이었다. AWS, 실제 FCM, 기기 수신과 부하 실험은 실행하지 않았다.
+
+## 2026-12-14 - GitHub Actions 기본 테스트 네 그룹 분리
+
+- `5faff9a`와 `fb27dd7`을 한 번에 푸시한 [Tests #22 첫 시도](https://github.com/tiemo0708/Notification-Lab/actions/runs/49187266172/job/151313786023)는 451개 통과를 기록하고 작업 제한 40분을 넘겨 취소됐다. 같은 커밋의 [두 번째 시도](https://github.com/tiemo0708/Notification-Lab/actions/runs/49187266172/job/151328859946)는 작업 35분 25초, Gradle 35분 5초로 473개가 통과했다. 두 실행 모두 분리 전 설정이다.
+- 두 번째 로그에서 직전 테스트의 완료부터 다음 완료까지 걸린 시간을 클래스별로 합산했다. 준비형 FCM 통합 테스트가 약 554초, Worker 종료·강제 종료·재할당 세 클래스가 약 482초였다. 이 값에는 컨테이너 준비와 클래스 전환도 포함된다. 이를 기준으로 [GitHub Actions 매트릭스](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/run-job-variations)를 구성했다. 그룹별 과거 구간 합계는 `core` 약 540초, `provider` 약 572초, `recovery` 약 482초, `worker` 약 488초다. 새 CI의 실측값은 푸시 후 확인한다.
+- [Gradle 8.14.5의 TestFilter](https://github.com/gradle/gradle/blob/v8.14.5/platforms/software/testing-base/src/main/java/org/gradle/api/tasks/testing/TestFilter.java)로 한 그룹에만 배정한다. 원래 기본 태그 제외, Java 21, Docker, 캐시, 작업별 40분 제한을 유지했다. `core`에서 앱과 HTTP Mock 실행 JAR을 만들고 다른 세 작업은 `test`를 실행한다. [그룹별 명령](../CONTRIBUTING.md#ci)
+- YAML에서 네 명령을 추출해 실행 조건과 권한, 러너와 준비 단계가 기존 설정과 같은지 비교했다. 잘못된 그룹명은 실행 전에 거부했다. `test --test-dry-run`은 변경 전과 후 전체, 네 그룹 합계가 각각 58개 클래스·382개 항목으로 일치했다. 매개변수별 91건은 이 목록에 나오지 않아 실제 실행 로그로 별도 대조했다.
+- `fb27dd7` 사본 네 개에 CI 변경만 적용했다. 같은 Mac에서 네 Gradle 명령에 `--offline --rerun-tasks`를 추가해 동시에 실행했다. 16분 2초에 472개 통과, 1개 실패, 스킵 0개였다. 원격 473개와 테스트명·매개변수별 항목이 일치했고 중복과 누락은 각 0개였다.
+- 첫 실행의 `WorkerQuotaIntegrationTest.twoApplicationsShareBudgetAndWaitWithoutClaimsOrOffsets`에서 앱 두 개가 각각 `TIMEOUT` 한 번, 허가 0건, 소비자 중지를 기록했다. Redis 클라이언트 제한은 100ms다. 발송 허가 전 중지로 10초 안에 수락 상태를 관측하지 못했다. 통신 지연의 근본 원인은 이 로그만으로 특정하지 못했다. 테스트의 시간 제한, 판정 조건이나 Worker 코드는 바꾸지 않았다.
+- 코드와 설정을 그대로 두고 `worker`만 다시 실행하자 8분 16초에 108개가 통과했다. 이후 네 사본을 새로 만들어 두 번째 병렬 실행을 진행했다. Java 21과 Gradle 8.14.5를 사용했고 네 작업이 로컬 Docker의 10 CPU·약 7.75 GiB를 공유했다.
+
+| 두 번째 로컬 병렬 실행 | 클래스 | 통과 | 프로세스 시작부터 종료까지 |
+| --- | ---: | ---: | ---: |
+| `core` | 38 | 285 | 13분 26초 |
+| `provider` | 7 | 69 | 13분 13초 |
+| `recovery` | 3 | 11 | 11분 00초 |
+| `worker` | 13 | 108 | 13분 37초 |
+
+- 실행 로그의 클래스명·테스트명·매개변수 표기를 묶어 [분리 전 원격 성공 로그](https://github.com/tiemo0708/Notification-Lab/actions/runs/49187266172/job/151328859946)와 건별로 비교했다. 차이와 중복은 0건이다. JUnit XML 집계도 61개 클래스·473개 통과, 실패·오류·스킵 각 0개였다. `core`에서 앱과 HTTP Mock의 실행 JAR 두 개를 확인했다.
+- 네 작업 동시 시작부터 전체 완료까지 817.08초가 걸렸다. 직전 단일 로컬 빌드 33분 40초보다 약 20분 3초 짧았다. 성공한 한 회차씩의 관측치다. 병렬 작업의 실행 시간 합계는 커질 수 있다. 새 설정에서 GitHub의 러너 배정 대기, 실제 병렬도와 소요 시간은 아직 확인하지 않았다.

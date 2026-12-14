@@ -111,9 +111,18 @@ BREAKING CHANGE: POST /notifications 응답이 최종 처리 결과를 담은 20
 
 ## CI
 
-- `.github/workflows/test.yml`은 push와 PR에서 Java 21로 `./gradlew --no-daemon --console=plain build`를 실행한다.
-- Docker를 제공하는 GitHub hosted runner에서 실제 MySQL/Kafka 테스트와 실행 JAR 생성까지 확인한다. Gradle 의존성 캐시를 사용한다.
-- CI 결과는 원격 실행 결과를 확인한 경우에만 통과로 기록한다. 브랜치 보호 및 자동 포맷터는 현재 설정하지 않는다.
+[Tests 워크플로](.github/workflows/test.yml)는 push와 PR에서 Java 21과 Docker를 갖춘 Ubuntu 러너 네 대에 기본 테스트를 나눠 요청한다. 각 작업의 제한은 40분이다. 하나가 실패해도 다른 작업은 계속 실행하고, 모두 성공해야 CI가 통과한다. 새 커밋이 올라오면 같은 브랜치의 이전 실행은 취소한다.
+
+| 작업 | 범위 | 로컬에서 한 그룹만 재현 |
+| --- | --- | --- |
+| `recovery` | Worker 종료·강제 종료·재할당을 검증하는 `GracefulShutdownTest`, `WorkerProcessCrashTest`, `WorkerRebalanceTest` | `./gradlew test -PciTestGroup=recovery` |
+| `worker` | 위 세 클래스를 제외한 Worker와 속도 제한, 모니터링, 토폴로지 | `./gradlew test -PciTestGroup=worker` |
+| `provider` | 공급자 패키지 전체와 준비형 FCM 통합 테스트 | `./gradlew test -PciTestGroup=provider` |
+| `core` | API, 캠페인, Outbox 등 나머지 테스트와 앱·HTTP Mock 실행 JAR 생성 | `./gradlew build -PciTestGroup=core` |
+
+[Gradle 테스트 설정](build.gradle)은 표의 순서로 처음 일치한 그룹에만 각 테스트를 배정한다. 새 패키지는 기본적으로 `core`에 들어간다. 그룹을 지정하지 않은 `./gradlew test`와 `./gradlew build`는 기존 기본 테스트 전체를 실행한다. 부하·정합성 실험 등 별도 태그의 실행 방식은 그대로다.
+
+CI 결과는 원격 실행 결과를 확인한 경우에만 통과로 기록한다. 브랜치 보호 및 자동 포맷터는 현재 설정하지 않는다.
 
 ## 비밀정보와 산출물
 

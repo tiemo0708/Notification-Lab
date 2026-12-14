@@ -55,6 +55,28 @@ tasks.withType(Test).configureEach {
 
 tasks.named('test') {
     useJUnitPlatform { excludeTags 'reconciliation', 'campaign-load', 'campaign-delivery-pilot', 'producer-batching-pilot', 'outbox-query-probe', 'outbox-statistics-probe', 'outbox-lock-probe', 'api-wait-probe', 'api-failure-persistence', 'api-failure-pilot-controls', 'prepared-campaign-api-trial' }
+    // CI runs the same test task on separate runners. First matching group wins.
+    def ciGroup = providers.gradleProperty('ciTestGroup').orNull
+    if (ciGroup != null) {
+        def base = 'dev.jinhyeon.notificationlab.'
+        def groups = [
+                recovery: ['worker.GracefulShutdownTest', 'worker.WorkerProcessCrashTest',
+                           'worker.WorkerRebalanceTest'].collect { base + it },
+                worker: ['worker.*', 'ratelimit.*', 'monitoring.*', 'topology.*'].collect { base + it },
+                provider: [base + 'provider.*'],
+                core: ['*']
+        ]
+        if (!groups.containsKey(ciGroup)) throw new GradleException("Unknown ciTestGroup: $ciGroup")
+        filter {
+            for (def group : groups.entrySet()) {
+                if (group.key == ciGroup) {
+                    group.value.each { includeTestsMatching it }
+                    break
+                }
+                group.value.each { excludeTestsMatching it }
+            }
+        }
+    }
     // Provisioning lives outside Java resources; edits must invalidate the monitoring regression.
     inputs.files(fileTree('monitoring') { include '**/*.yml', '**/*.json' }, file('compose.monitoring.yml'))
             .withPropertyName('monitoringConfiguration').withPathSensitivity(PathSensitivity.RELATIVE)
