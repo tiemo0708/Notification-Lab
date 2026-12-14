@@ -1,0 +1,77 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/monitoring/MonitoringIntegrationTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/monitoring/MonitoringIntegrationTest.java
+@@ -127,6 +127,7 @@
+             // Attempts are counted before HTTP. The timer is registered only after the result commit.
+             // Both lanes need a scraped histogram baseline before the next three completions.
+             create(http, realtime); create(http, campaign);
++            waitForAttemptScrape(http);
+             await().alias("one attempt and one processed observation per lane").atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+                 assertThat(values(http, "up{job=\"notification-lab\"}")).containsExactlyInAnyOrder(1.0, 1.0);
+                 assertThat(byLane(http, ATTEMPTS)).isEqualTo(Map.of("REALTIME", 1.0, "CAMPAIGN", 1.0));
+@@ -159,6 +160,8 @@
+             var processingP95 = byLane(http, PROCESSING_P95);
+             evidence.put("attemptsPerSecond", attemptRate);
+             evidence.put("processingP95Seconds", processingP95);
++            System.out.println("P95_ACTUAL values=" + processingP95);
++            logHistories(http);
+             assertPositiveBothLanes("provider attempts per second", attemptRate);
+             assertPositiveBothLanes("processing p95 seconds", processingP95);
+             for (var panel : expected.path("panels")) {
+@@ -212,8 +215,56 @@
+         }
+     }
+
++    @org.springframework.boot.test.context.TestConfiguration(proxyBeanMethods = false)
++    static class HoldRealtime {
++        final java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
++
++        @org.springframework.context.annotation.Bean
++        @org.springframework.context.annotation.Primary
++        dev.jinhyeon.notificationlab.provider.PushProvider controlled(
++                dev.jinhyeon.notificationlab.provider.HttpPushProvider delegate) {
++            return request -> {
++                try {
++                    if (!release.await(20, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("gate timed out");
++                } catch (InterruptedException ex) {
++                    Thread.currentThread().interrupt();
++                    throw new AssertionError(ex);
++                }
++                return delegate.send(request);
++            };
++        }
++    }
++
++    private void waitForAttemptScrape(HttpClient http) throws Exception {
++        var gate = realtime.getBean(HoldRealtime.class);
++        try {
++            // Ensure that a full scrape interval remains for the following three quick successes.
++            String stamp = "timestamp(notification_provider_attempts_total{lane=\"REALTIME\"})";
++            await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
++                assertThat(values(http, "notification_provider_attempts_total{job=\"notification-lab\"}"))
++                        .containsExactlyInAnyOrder(1.0, 1.0);
++                assertThat(values(http, "notification_processing_seconds_bucket{lane=\"CAMPAIGN\",le=\"+Inf\"}")).containsExactly(1.0);
++            });
++            double previous = values(http, stamp).getFirst();
++            await().atMost(Duration.ofSeconds(7)).until(() -> values(http, stamp).getFirst() > previous);
++            var count = values(http, "notification_processing_seconds_bucket{lane=\"REALTIME\",le=\"+Inf\"}");
++            assertThat(count).isEmpty();
++            System.out.println("P95_GATE attempts=1,1 campaign_bucket=1 realtime_bucket=" + count);
++        } finally {
++            gate.release.countDown();
++        }
++    }
++
++    private void logHistories(HttpClient http) throws Exception {
++        for (var series : query(http, "notification_processing_seconds_bucket{job=\"notification-lab\",le=\"+Inf\"}[30s]")) {
++            System.out.println("P95_SAMPLES " + series.at("/metric/lane").asText() + "=" + series.path("values"));
++        }
++    }
++
+     private ServletWebServerApplicationContext application(String lane) {
+-        return (ServletWebServerApplicationContext) new SpringApplicationBuilder(NotificationLabApplication.class).run(
++        var builder = new SpringApplicationBuilder(NotificationLabApplication.class);
++        if (lane.equals("REALTIME")) builder.sources(HoldRealtime.class);
++        return (ServletWebServerApplicationContext) builder.run(
+                 "--server.port=0", "--app.provider.mode=HTTP", "--app.traffic.split-enabled=true", "--app.traffic.lane=" + lane,
+                 "--app.provider.http.base-url=http://127.0.0.1:" + port(mock),
+                 "--spring.datasource.url=" + MYSQL.getJdbcUrl(), "--spring.datasource.username=" + MYSQL.getUsername(),

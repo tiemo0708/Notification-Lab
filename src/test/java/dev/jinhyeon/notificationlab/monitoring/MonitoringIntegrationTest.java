@@ -48,6 +48,12 @@ import static org.awaitility.Awaitility.await;
 
 @Testcontainers
 class MonitoringIntegrationTest {
+    private static final String ATTEMPTS = "notification_provider_attempts_total{job=\"notification-lab\"}";
+    private static final String ACCEPTED_BUCKET = "notification_processing_seconds_bucket"
+            + "{job=\"notification-lab\",status=\"PROVIDER_ACCEPTED\",le=\"+Inf\"}";
+    private static final String PROCESSING_P95 = "histogram_quantile(0.95, sum by(lane,status,le) "
+            + "(rate(notification_processing_seconds_bucket{job=\"notification-lab\"}[30s])))";
+
     @Container
     static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4.8")
             .withDatabaseName("notification_lab").withUsername("notification_test")
@@ -118,11 +124,13 @@ class MonitoringIntegrationTest {
             });
             assertThat(get(http, grafanaUrl + "/api/datasources/uid/nl-prometheus").path("url").asText()).isEqualTo("http://prometheus:9090");
             evidence.put("dashboardPanels", panelCount);
-            // Introduce counter series before the following scrapes so rate() has an actual baseline.
+            // Attempts are counted before HTTP. The timer is registered only after the result commit.
+            // Both lanes need a scraped histogram baseline before the next three completions.
             create(http, realtime); create(http, campaign);
-            await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+            await().alias("one attempt and one processed observation per lane").atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
                 assertThat(values(http, "up{job=\"notification-lab\"}")).containsExactlyInAnyOrder(1.0, 1.0);
-                assertThat(values(http, "notification_provider_attempts_total{job=\"notification-lab\"}")).containsExactlyInAnyOrder(1.0, 1.0);
+                assertThat(byLane(http, ATTEMPTS)).isEqualTo(Map.of("REALTIME", 1.0, "CAMPAIGN", 1.0));
+                assertBucketCounts(http, evidence, "baselineBuckets", 1.0);
             });
             container(campaign).pause();
             await().atMost(Duration.ofSeconds(10)).until(() -> container(campaign).isContainerPaused());
@@ -143,18 +151,22 @@ class MonitoringIntegrationTest {
                 realtime.getBean(PipelineMetrics.class).refresh(); campaign.getBean(PipelineMetrics.class).refresh();
                 assertThat(values(http, "notification_consumer_lag{job=\"notification-lab\"}")).containsExactlyInAnyOrder(0.0, 0.0);
                 assertThat(values(http, "notification_completed_total{job=\"notification-lab\",status=\"PROVIDER_ACCEPTED\"}")).containsExactlyInAnyOrder(4.0, 4.0);
+                assertBucketCounts(http, evidence, "recoveredBuckets", 4.0);
             });
             assertThat(mock.getBean(MockPushEndpoint.class).stats().accepted()).isEqualTo(8);
+            // Check the 30-second window before unrelated dashboard queries can age out the baseline.
+            var attemptRate = byLane(http, "sum by(lane) (rate(" + ATTEMPTS + "[30s]))");
+            var processingP95 = byLane(http, PROCESSING_P95);
+            evidence.put("attemptsPerSecond", attemptRate);
+            evidence.put("processingP95Seconds", processingP95);
+            assertPositiveBothLanes("provider attempts per second", attemptRate);
+            assertPositiveBothLanes("processing p95 seconds", processingP95);
             for (var panel : expected.path("panels")) {
                 for (var target : panel.path("targets")) {
                     String expression = target.path("expr").asText().replace("$__rate_interval", "30s").replace("$lane", ".*");
                     query(http, expression); // Optional/lazy series may be empty, but every PromQL must execute successfully.
                 }
             }
-            assertThat(values(http, "sum by(lane) (rate(notification_provider_attempts_total{job=\"notification-lab\"}[30s]))"))
-                    .hasSize(2).allMatch(value -> Double.isFinite(value) && value > 0);
-            assertThat(values(http, "histogram_quantile(0.95, sum by(lane,status,le) (rate(notification_processing_seconds_bucket{job=\"notification-lab\"}[30s])))"))
-                    .hasSize(2).allMatch(value -> Double.isFinite(value) && value > 0);
             var proxied = get(http, grafanaUrl + "/api/datasources/proxy/uid/nl-prometheus/api/v1/query?query="
                     + URLEncoder.encode("up{job=\"notification-lab\"}", StandardCharsets.UTF_8));
             assertThat(proxied.path("status").asText()).isEqualTo("success");
@@ -221,6 +233,28 @@ class MonitoringIntegrationTest {
         var result = new ArrayList<Double>();
         for (var series : query(http, expression)) result.add(Double.parseDouble(series.path("value").get(1).asText()));
         return result;
+    }
+
+    private Map<String, Double> byLane(HttpClient http, String expression) throws Exception {
+        var samples = new LinkedHashMap<String, Double>();
+        for (var series : query(http, expression)) {
+            String lane = series.required("metric").required("lane").asText();
+            assertThat(samples).as(expression).doesNotContainKey(lane);
+            samples.put(lane, Double.parseDouble(series.at("/value/1").asText()));
+        }
+        return samples;
+    }
+
+    private void assertBucketCounts(HttpClient http, Map<String, Object> evidence, String phase, double count)
+            throws Exception {
+        var buckets = byLane(http, ACCEPTED_BUCKET);
+        evidence.put(phase, buckets);
+        assertThat(buckets).as(phase).isEqualTo(Map.of("REALTIME", count, "CAMPAIGN", count));
+    }
+
+    private static void assertPositiveBothLanes(String metric, Map<String, Double> samples) {
+        assertThat(samples).as(metric).containsOnlyKeys("REALTIME", "CAMPAIGN")
+                .allSatisfy((lane, value) -> assertThat(value).as("%s %s", lane, metric).isFinite().isPositive());
     }
 
     private Map<String, Object> snapshot(HttpClient http, String phase) throws Exception {

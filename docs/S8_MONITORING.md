@@ -107,11 +107,11 @@ lane은 수집 설정의 정적 라벨이므로 대상 포트와 실제 앱 역�
 Compose의 실제 이미지·환경변수·명령·메모리 설정과 원본 provisioning/dashboard를 읽는다.
 수집 대상 주소만 임시 포트로 치환한다. 사용자의 로컬 DB/토픽/예산과 분리된다.
 
-1. 두 역할의 초기 알림을 하나씩 처리해 카운터의 첫 표본을 확보한다.
+1. 두 역할에 알림을 하나씩 보내고 Prometheus가 공급자 시도와 처리 시간 히스토그램의 누적값 1을 각각 수집할 때까지 기다린다.
 2. 캠페인 Worker를 pause하고 캠페인3개/실시간3개를 추가한다.
    Outbox 8개 PUBLISHED와 실시간4개 수락을 확인한다. 캠페인은 running=1, lag=3이며 실시간 lag=0이다.
 3. 캠페인을 resume한다. DB 수락8개/수락 시도 이력8개/HTTP Mock 수락8개,
-   역할별 완료 카운터4개/lag0을 확인한다. 공급자 시도율과 처리 p95도 유한한 양수로 조회된다.
+   역할별 완료 카운터와 히스토그램 누적값이 각각 4이고 lag가 0인지 확인한다. 두 역할의 공급자 시도율과 처리 p95도 유한한 양수여야 한다.
 4. Grafana에 등록된 28개 패널의 쿼리·설명·배치·옵션을 원본과 대조한다.
    PromQL 쿼리 33개를 실행하고, Grafana datasource proxy가 Prometheus의 실제 두 대상을 읽는지도 확인한다.
    선택 기능의 빈 결과는 허용하지만 쿼리 오류는 통과시키지 않는다.
@@ -151,6 +151,48 @@ WorkerConcurrencyTest15개도 다시 통과했다. 소스168개와 구성10개�
 실제 통합 시나리오 수치는 테스트의 별도 원본을 따른다. 대량 부하·성능 개선·다중 호스트 HA·단말 도착 검증은 아니다.
 
 ![앱 미실행 상태의 대상0·업무 지표 데이터 없음](experiments/s8-monitoring-2026-11-06-no-targets.png)
+
+## 처리 시간 p95 검증의 수집 순서
+
+2026-12-14 [Tests #24의 첫 worker 실행](https://github.com/tiemo0708/Notification-Lab/actions/runs/49215031288/job/151403380937)에서 `504c262`의 [157행](https://github.com/tiemo0708/Notification-Lab/blob/504c2622a48918c8b97ac7ef71042fe9cf7cd564/src/test/java/dev/jinhyeon/notificationlab/monitoring/MonitoringIntegrationTest.java#L157)이 실패했다. 이 검사는 실시간과 캠페인 두 역할에서 처리 시간 p95가 각각 유한한 양수로 나오는지 확인한다. API p95의 50ms 성능 목표는 별도 실험에서 판정한다.
+
+[NotificationService.attempt](../src/main/java/dev/jinhyeon/notificationlab/notification/NotificationService.java#L50)는 HTTP 호출 전에 시도 횟수를 늘린다. [Worker](../src/main/java/dev/jinhyeon/notificationlab/worker/NotificationWorker.java)가 결과를 저장한 뒤 [recordCompletion](../src/main/java/dev/jinhyeon/notificationlab/notification/NotificationService.java#L95)이 처리 시간 히스토그램에 관측값을 기록한다. 기존 테스트는 두 역할의 시도 횟수가 1이 되면 추가 알림을 보냈다. 첫 수집이 두 단계 사이에 끼면 처리 시간의 첫 표본이 이미 누적 4건일 수 있다.
+
+- 30초 안에 `+Inf` 버킷의 누적 표본이 `[4]` 하나뿐이면 [Prometheus 3.13.5의 rate 계산](https://github.com/prometheus/prometheus/blob/v3.13.5/promql/functions.go#L446-L473)에 필요한 두 표본이 없어 해당 역할이 빠진다.
+- `[4, 4]`처럼 누적값이 같으면 새 관측이 0건이다. 이때 [histogram_quantile](https://prometheus.io/docs/prometheus/3.13/querying/functions/#histogram_quantile)은 `NaN`을 반환한다.
+
+[수정한 통합 테스트](../src/test/java/dev/jinhyeon/notificationlab/monitoring/MonitoringIntegrationTest.java)는 두 역할 모두 `notification_processing_seconds_bucket{status="PROVIDER_ACCEPTED",le="+Inf"}`가 1로 수집된 뒤 다음 단계로 넘어간다. 복구 후 두 역할 모두 4가 되면 대시보드의 다른 쿼리보다 먼저 30초 시도율과 p95를 검사한다. 역할 누락·중복, 0, 무한대와 `NaN`은 실패다. `build/reports/monitoring/observation-*/result.json`에 `baselineBuckets`, `recoveredBuckets`, `attemptsPerSecond`, `processingP95Seconds`를 남긴다.
+
+### 로컬 반복 검증
+
+Java 21과 Testcontainers에서 `504c262` 사본과 통합 테스트만 수정한 사본을 비교했다. 회차마다 Gradle `test --rerun`으로 새 테스트를 실행했다. 일부 회차는 컴파일 결과를 재사용했다. MySQL 8.4.8, Kafka 4.0.2, Redis 7.4.11, Prometheus 3.13.5, Grafana 13.3.0, 5초 수집 간격을 유지했다.
+
+| 조건 | 수정 전 | 수정 후 |
+| --- | --- | --- |
+| 일반 실행 | 4회 모두 통과 | 4회 모두 통과 |
+| 실시간의 첫 시도와 완료 사이에 수집 | 2회 모두 p95 검증 실패 | 본문을 실행한 2회 모두 통과 |
+| 실시간의 30초 누적 표본 | `[4]`는 결과 1개, `[4, 4]`는 실시간 `NaN` | `[1, 4]`와 `[1, 4, 4]` 모두 두 역할의 p95 확인 |
+
+수집 순서를 맞출 때 실시간 앱의 첫 공급자 요청을 HTTP 전송 직전에만 보류했다. 두 역할의 시도 횟수가 1이고 캠페인의 첫 처리 표본이 있는 상태에서 실시간의 다음 수집까지 기다렸다. 실시간 처리 표본이 비어 있음을 확인하고 보류를 해제했다. 메트릭 값을 직접 입력하지 않았다. 보류 시간도 처리 시간에 포함되므로 이 실험으로 발송 속도를 비교할 수 없다.
+
+수정본에 `-PciTestGroup=worker --tests '*MonitoringIntegrationTest'`를 적용한 추가 1회도 1분 11초에 통과했다. 본문까지 실행한 총 7회에서 역할별 히스토그램 누적값 1 → 4, HTTP Mock 수락 8건, 캠페인 lag 3 → 0, 앱 중지 후 해당 lag 시계열 소멸을 확인했다. 매회 패널 28개, 쿼리 33개와 promtool 사례 14개를 검증했다. 별도로 한 번은 Kafka 컨테이너 시작 중 `/tmp/testcontainers_start.sh: Text file busy`로 테스트 본문에 도달하지 못했다. 같은 사본의 단독 재실행은 통과했다.
+
+원인을 분리하기 위해 수집 순서를 맞춘 수정본의 임시 사본에서 `assertBucketCounts(http, evidence, "baselineBuckets", 1.0);` 한 줄만 제거했다. 대시보드 쿼리보다 먼저 검사해도 실시간 표본이 `[4]`만 남아 캠페인 p95만 조회됐고 테스트가 실패했다. 원격 첫 실패 로그에는 실제 p95 값과 버킷 표본이 없어 당시 결과가 누락인지 `NaN`인지는 알 수 없다.
+
+### 수집 시점 재현
+
+수정된 커밋의 임시 사본에만 [테스트용 패치](experiments/s8-monitoring-p95-scrape.patch)를 적용한다. 일반 검증에서는 `git apply` 단계를 생략한다. 아래 명령은 Gradle 의존성과 컨테이너 이미지를 보유한 환경에서 실행한다.
+
+```sh
+probe_dir=$(mktemp -d)
+git archive HEAD build.gradle settings.gradle compose.monitoring.yml compose.topology.yml compose.yml deploy gradle gradlew src monitoring | tar -x -C "$probe_dir"
+git -C "$probe_dir" apply "$PWD/docs/experiments/s8-monitoring-p95-scrape.patch"
+(
+  cd "$probe_dir" && ./gradlew --offline --no-daemon --console=plain test --rerun --tests '*MonitoringIntegrationTest'
+)
+```
+
+임시 사본의 JUnit XML에서 `P95_GATE`로 첫 수집 상태, `P95_ACTUAL`로 계산 결과, `P95_SAMPLES`로 직후의 누적 표본을 확인한다.
 
 ## 공식 참고
 
