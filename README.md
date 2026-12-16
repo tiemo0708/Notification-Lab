@@ -1,8 +1,10 @@
 # Notification Lab
 
-Kafka 기반 알림 시스템을 단계별로 만드는 Java/Spring 학습 프로젝트.
-현재 v0.3(S3)는 **요청과 Outbox를 MySQL에 함께 저장하고 Kafka Worker가 Mock을 호출하는 비동기 API**이다.
-S4에서 선택적 `Idempotency-Key` 접수 중복 방지, 발송 작업/시도 이력, 일시 실패의 유한 지연 재시도, Retry 토픽/DLQ, 선택 재발행을 추가했다. 실제 푸시나 단말 도착을 의미하지 않는다.
+Java와 Spring Boot로 실시간 알림과 대량 캠페인을 구현하고, 발송 성능과 장애 복구를 검증하는 학습 프로젝트다. MySQL 트랜잭션에 알림과 Outbox를 함께 저장하고 Kafka Worker에서 발송한다. 요청 멱등성, 재시도, DLQ와 선택 재발행을 지원한다.
+
+로컬 사전 준비형 캠페인 API로 합성 알림 100만 건을 두 번 발송했다. 시작 요청부터 마지막 HTTP Mock 수락까지 44.657초·40.625초가 걸렸다. 실제 FCM은 Android 에뮬레이터 단건 수신까지 검증했다.
+
+[전체 목표와 검증 범위](docs/PROJECT_STATUS.md) · [최근 작업](docs/CURRENT_STATE.md) · [실험 기록](docs/PROGRESS.md)
 
 ## 아키텍처
 
