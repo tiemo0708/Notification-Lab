@@ -54,7 +54,7 @@ tasks.withType(Test).configureEach {
 }
 
 tasks.named('test') {
-    useJUnitPlatform { excludeTags 'reconciliation', 'campaign-load', 'campaign-delivery-pilot', 'campaign-partition-latency', 'producer-batching-pilot', 'outbox-query-probe', 'outbox-statistics-probe', 'outbox-lock-probe', 'api-wait-probe', 'api-failure-persistence', 'api-failure-pilot-controls', 'prepared-campaign-api-trial' }
+    useJUnitPlatform { excludeTags 'reconciliation', 'campaign-load', 'campaign-delivery-pilot', 'campaign-partition-latency', 'producer-batching-pilot', 'outbox-query-probe', 'outbox-statistics-probe', 'outbox-lock-probe', 'api-wait-probe', 'api-failure-persistence', 'api-failure-pilot-controls', 'prepared-campaign-api-trial', 'prepared-fcm-standby', 'prepared-fcm-pause', 'prepared-fcm-heartbeat', 'prepared-fcm-load', 'prepared-fcm-kafka-delay', 'prepared-fcm-session-delay', 'prepared-fcm-short-pause', 'prepared-fcm-heartbeat-delay', 'prepared-fcm-assignment', 'prepared-fcm-kill-delay', 'prepared-fcm-fresh-kill', 'prepared-fcm-pending', 'prepared-fcm-realtime', 'prepared-fcm-realtime-probe' }
     // CI runs the same test task on separate runners. First matching group wins.
     def ciGroup = providers.gradleProperty('ciTestGroup').orNull
     if (ciGroup != null) {
@@ -148,6 +148,73 @@ tasks.register('preparedCampaignRuntime', Sync) {
         exclude '**/*.class'
     }
     into(layout.buildDirectory.dir('preparedCampaignRuntime'))
+}
+
+// Opt-in. Each case owns its Kafka group, MySQL and disposable Worker JVMs.
+[
+    preparedFcmStandbyTrial: ['prepared-fcm-standby', 'Measure prepared FCM takeover after killing the active Worker'],
+    preparedFcmPauseTrial: ['prepared-fcm-pause', 'Pause and resume the active prepared FCM Worker across a Kafka session timeout'],
+    preparedFcmHeartbeatTrial: ['prepared-fcm-heartbeat', 'Compare 3s and 1s Kafka heartbeats with the same 9s session'],
+    preparedFcmLoadTrial: ['prepared-fcm-load', 'Measure prepared FCM handoff while the standby serves campaign reads'],
+    preparedFcmKafkaDelayTrial: ['prepared-fcm-kafka-delay', 'Compare prepared FCM handoff with and without Kafka link delay'],
+    preparedFcmSessionDelayTrial: ['prepared-fcm-session-delay', 'Compare 9s and 8s Kafka sessions with 100ms round-trip delay'],
+    preparedFcmShortPauseTrial: ['prepared-fcm-short-pause', 'Observe rebalances across 6s and 7s Worker pauses with an 8s session'],
+    preparedFcmHeartbeatDelayTrial: ['prepared-fcm-heartbeat-delay', 'Compare 1s and 500ms heartbeats across 7s and 12s Worker pauses with an 8s session'],
+    preparedFcmKillDelayTrial: ['prepared-fcm-kill-delay', 'Kill the active Worker under read load with an 8s session, 500ms heartbeat and 100ms Kafka round trip'],
+    preparedFcmFreshKillTrial: ['prepared-fcm-fresh-kill', 'Time the first new campaign through durable mock FCM acceptance after killing the active Worker'],
+    preparedFcmPendingTrial: ['prepared-fcm-pending', 'Measure a new campaign behind an unconfirmed FCM receipt on the same partition'],
+    preparedFcmRealtimeTrial: ['prepared-fcm-realtime', 'Compare realtime API and HTTP acceptance during a prepared FCM receipt wait'],
+    preparedFcmRealtimeProbeTrial: ['prepared-fcm-realtime-probe', 'Exercise realtime timeout evidence and cross-JVM MySQL controls'],
+    preparedFcmAssignmentTrial: ['prepared-fcm-assignment', 'Verify prepared FCM Worker assignments before and after a delayed startup sync']
+].each { taskName, trial ->
+    tasks.register(taskName, Test) {
+        description = trial[1]
+        group = 'verification'
+        testClassesDirs = sourceSets.test.output.classesDirs
+        classpath = sourceSets.test.runtimeClasspath
+        useJUnitPlatform { includeTags trial[0] }
+        outputs.upToDateWhen { false }
+        def usesKafkaLink = taskName in ['preparedFcmKafkaDelayTrial', 'preparedFcmSessionDelayTrial',
+                                        'preparedFcmShortPauseTrial', 'preparedFcmHeartbeatDelayTrial',
+                                        'preparedFcmAssignmentTrial', 'preparedFcmKillDelayTrial', 'preparedFcmFreshKillTrial',
+                                        'preparedFcmPendingTrial', 'preparedFcmRealtimeTrial', 'preparedFcmRealtimeProbeTrial']
+        if (usesKafkaLink) systemProperty 'preparedFcm.kafkaLink', 'true'
+        if (taskName in ['preparedFcmRealtimeTrial', 'preparedFcmRealtimeProbeTrial']) {
+            systemProperty 'preparedFcm.realtimeProgress', layout.buildDirectory.dir("reports/${taskName}/progress").get().asFile.absolutePath
+            // One bit per repetition. Both modes retain the completed statements and file waits.
+            def pollOrder = providers.gradleProperty('preparedFcmRealtimePollOrder').orNull
+            if (pollOrder != null && !(pollOrder ==~ /[01]{4}/)) {
+                throw new GradleException('preparedFcmRealtimePollOrder must contain four 0/1 flags')
+            }
+            def observe = pollOrder != null || providers.gradleProperty('preparedFcmRealtimeMysql').getOrElse('false').toBoolean()
+            systemProperty 'preparedFcm.realtimePollOrder', pollOrder ?: '1111'
+            systemProperty 'preparedFcm.realtimeReadRps', providers.gradleProperty('preparedFcmRealtimeReadRps').getOrElse('0,0,0,0')
+            def jfr = providers.gradleProperty('preparedFcmRealtimeJfr').getOrElse('false').toBoolean()
+            if (jfr && !observe) throw new GradleException('preparedFcmRealtimeJfr requires MySQL observation')
+            def selectProbe = providers.gradleProperty('preparedFcmRealtimeSelectProbe').getOrElse('false').toBoolean()
+            if (selectProbe && !jfr) throw new GradleException('preparedFcmRealtimeSelectProbe requires JFR and MySQL observation')
+            def selectHistory = providers.gradleProperty('preparedFcmSelectHistory').getOrElse('false').toBoolean()
+            if (selectHistory && (!selectProbe || taskName != 'preparedFcmRealtimeProbeTrial')) {
+                throw new GradleException('preparedFcmSelectHistory requires the cross-JVM select probe trial')
+            }
+            def fixedReads = providers.gradleProperty('preparedFcmFixedReads').getOrElse('false').toBoolean()
+            if (fixedReads && (!selectProbe || taskName != 'preparedFcmRealtimeProbeTrial')) {
+                throw new GradleException('preparedFcmFixedReads requires the cross-JVM select probe trial')
+            }
+            systemProperty 'preparedFcm.fixedReads', fixedReads
+            systemProperty 'preparedFcm.selectHistory', selectHistory
+            systemProperty 'preparedFcm.realtimeSelectProbe', selectProbe
+            systemProperty 'preparedFcm.realtimeJfr', jfr
+            systemProperty 'preparedFcm.realtimeMysql', observe
+            systemProperty 'preparedFcm.realtimeTiming', observe || providers.gradleProperty('preparedFcmRealtimeTiming').getOrElse('false').toBoolean()
+        }
+        def trialMinutes = usesKafkaLink || taskName == 'preparedFcmHeartbeatTrial' ? 30 : 15
+        timeout = Duration.ofMinutes(taskName == 'preparedFcmHeartbeatDelayTrial' ? 50 : trialMinutes)
+        doFirst {
+            systemProperty 'notificationLab.testClasspath', sourceSets.test.runtimeClasspath.asPath
+        }
+        testLogging { events 'passed', 'skipped', 'failed' }
+    }
 }
 
 tasks.register('preparedCampaignApiTrial', Test) {
