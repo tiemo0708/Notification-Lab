@@ -17,7 +17,8 @@ MIB = 1024**2
 MEMORY = {"app": 896, "mock": 256, "campaign-a": 448, "campaign-b": 448, "mysql": 2048}
 
 
-def validate_topology(settings, worker_pids, coordinator_pid, exits, mock_mib=256, *, coordinator_mib=None):
+def validate_topology(settings, worker_pids, coordinator_pid, exits, mock_mib=256, *, coordinator_mib=None,
+                      mysql_cpus="0-3"):
     if coordinator_mib is None:
         coordinator_mib = MEMORY["app"] + MEMORY["mock"] - mock_mib
     allocation = {**MEMORY, "mock": mock_mib, "app": coordinator_mib}
@@ -28,7 +29,8 @@ def validate_topology(settings, worker_pids, coordinator_pid, exits, mock_mib=25
     assert pids["app"] == coordinator_pid
     assert {k: pids[k] for k in ("campaign-a", "campaign-b")} == worker_pids
     for role, row in settings.items():
-        assert row["cpus"] == "0-3" and int(row["memoryMax"]) == allocation[role] * MIB
+        assert row["cpus"] == (mysql_cpus if role == "mysql" else "0-3")
+        assert int(row["memoryMax"]) == allocation[role] * MIB
         assert row["quota"] == ("200000 100000" if role == "mysql" else "max 100000")
     assert len({r["weight"] for r in settings.values()}) == 1
     assert set(exits) == {"mock", "campaign-a", "campaign-b"}

@@ -121,7 +121,16 @@ def summarize(case, runtime, *, expected_cpu_count=4):
     cpu = report["sharedCpuConfiguration"]
     assert expected_cpu_count in (2, 4) and len(cpu["threadSiblings"]) == expected_cpu_count
     assert cpu["mysql"]["cpuMax"] == "200000 100000"
-    assert all(cpu[role]["effectiveCpuList"] == cpu["processAffinity"] for role in ("app", "mysql", "kafka", "redis"))
+    assert all(cpu[role]["effectiveCpuList"] == cpu["processAffinity"] for role in ("app", "kafka", "redis"))
+    mysql_cpu_prefix = "-Dcampaign.delivery.mysqlCpuSet="
+    mysql_cpu_flags = [flag for flag in launch["flags"] if flag.startswith(mysql_cpu_prefix)]
+    if mysql_cpu_flags:
+        flag, = mysql_cpu_flags
+        assert flag == mysql_cpu_prefix + launch["mysqlResources"]["mysql"]["cpuSet"]
+        assert mysql_cpu_flags == [option for option in launch["peerExperimentFlags"] if option.startswith(mysql_cpu_prefix)]
+        assert cpu["mysql"]["effectiveCpuList"] == flag.removeprefix(mysql_cpu_prefix)
+    else:
+        assert cpu["mysql"]["effectiveCpuList"] == cpu["processAffinity"]
     measured, warm, realtime = report["verifiedTargetMappings"], report["warmVerifiedMappings"], report["verifiedRealtimeMappings"]
     assert measured == report["targets"] == expected and warm == 2400 and realtime == report["mixedProbes"] + 50
     campaign, live = reconcile(evidence, measured, warm, realtime, request_partitions=request_partitions)

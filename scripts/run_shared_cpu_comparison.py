@@ -36,6 +36,9 @@ precheck worker sources, then compile them with CampaignHttpCalls.java and Campa
 For --campaign-completion-batch-size, layer s9-scheduled-campaign-result-batch-size.patch on the Outbox preload pilot.
 For --campaign-claim-batch-size, then layer s9-scheduled-campaign-claim-batch-size.patch.
 For --campaign-http-batch-size, then layer s9-scheduled-campaign-http-batch.patch and compile the Mock and HTTP provider.
+For --realtime-mysql-layout, additionally apply s9-scheduled-campaign-realtime-mysql.patch
+and compile CampaignDeliveryPilotTest.java and UnforcedCampaignEvidence.java.
+For --campaign-mysql-cpus, apply s9-scheduled-campaign-mysql-cpu-affinity.patch and compile SharedCpuSystem.java.
 For --receipt-sync-batch-size, compile the current Mock sources and apply s9-scheduled-campaign-receipt-sync.patch to the isolated Mock harness.
 For --receipt-group-timing, layer s9-scheduled-campaign-receipt-group-timing.patch and compile ReceiptGroupTiming.java.
 All images must be cached.
@@ -265,7 +268,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
              commit_session_waits=False, campaign_write_limit=None, schedule_lead_seconds=None,
              extended_timeouts=False, campaign_http_limit=None, receipt_directory=None, checkpoint_minutes=15,
              campaign_preload=False, campaign_preload_discovery_delay_ms=None, campaign_completion_batch_size=None,
-             campaign_claim_batch_size=None, campaign_http_batch_size=None):
+             campaign_claim_batch_size=None, campaign_http_batch_size=None, realtime_mysql_layout=None,
+             campaign_mysql_cpus=None):
     measure_mock_memory = mock_memory_profile or mock_memory_boundaries_only
     if measure_mock_memory and (not isolated_roles or (mock_memory_profile and mock_memory_boundaries_only)):
         raise ValueError("Select one Mock memory mode with isolated roles")
@@ -277,6 +281,10 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         flags.append(CAMPAIGN_CLAIM_BATCH_SIZE + str(campaign_claim_batch_size))
     if campaign_http_batch_size is not None:
         flags.append(CAMPAIGN_HTTP_BATCH_SIZE + str(campaign_http_batch_size))
+    if realtime_mysql_layout is not None:
+        flags.append(f"-Dcampaign.delivery.realtimeMysqlLayout={realtime_mysql_layout}")
+    if campaign_mysql_cpus is not None:
+        flags.append(f"-Dcampaign.delivery.mysqlCpuSet={campaign_mysql_cpus}")
     targets = 100_000 if precheck_100k else 10_000
     if receipt_sync_batch_size is not None:
         flags.append(f"-Dcampaign.delivery.receiptSyncBatchSize={receipt_sync_batch_size}")
@@ -353,7 +361,8 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
     case.mkdir()
     network = "notification-lab-cpu-" + uuid.uuid4().hex[:12]
     peers = ("mock", "campaign-a", "campaign-b") if isolated_roles else ()
-    names = {role: f"{network}-{role}" for role in (*IMAGES, *peers)}
+    mysql_roles = ("mysql", "mysql-realtime") if realtime_mysql_layout == "dedicated" else ("mysql",)
+    names = {role: f"{network}-{role}" for role in (*mysql_roles, "kafka", "redis", "app", *peers)}
     env = dict(os.environ, MYSQL_ROOT_PASSWORD=secrets.token_hex(24), MYSQL_PASSWORD=secrets.token_hex(24),
                CAMPAIGN_EXPERIMENT_FIXED_ID=campaign_id)
     label = f"notification-lab.experiment={network}"
@@ -372,8 +381,11 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
             if isolated_roles and (role == "app" or role in peers):
                 network_options += ["--pid", "container:" + names["redis"], "--volume", network + ":/lab/shared"]
             image_role = "app" if role in peers else role
+            if role == "mysql-realtime":
+                image_role = "mysql"
+            role_mask = campaign_mysql_cpus if role == "mysql" and campaign_mysql_cpus is not None else mask
             docker("create", "--pull=never", "--name", name, "--label", label, *network_options,
-                   "--cgroupns=host", "--cpuset-cpus", mask,
+                   "--cgroupns=host", "--cpuset-cpus", role_mask,
                    *options, images[image_role], *command, stdout=subprocess.DEVNULL, env=env)
             stack.callback(docker, "rm", "--force", "--volumes", name, stdout=subprocess.DEVNULL)
             return name
@@ -386,19 +398,24 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
                               "--performance-schema-instrument=wait/synch/cond/sql/Item_func_sleep::cond=ON"]
         if commit_session_waits:
             mysql_options += session_mysql_flags()
-        create("mysql", ["--cpus=2", "--memory=2g", "-e", "MYSQL_DATABASE=notification_lab",
-                         "-e", "MYSQL_USER=notification_test", "-e", "MYSQL_PASSWORD",
-                         "-e", "MYSQL_ROOT_HOST=%", "-e", "MYSQL_ROOT_PASSWORD"],
-               mysql_options)
+        if realtime_mysql_layout is not None:
+            mysql_options += ["--performance-schema-instrument=statement/sql/commit=ON",
+                              "--performance-schema-instrument=wait/synch/cond/sql/MYSQL_BIN_LOG::COND_done=ON"]
+        mysql_environment = ["-e", "MYSQL_DATABASE=notification_lab", "-e", "MYSQL_USER=notification_test",
+                             "-e", "MYSQL_PASSWORD", "-e", "MYSQL_ROOT_HOST=%", "-e", "MYSQL_ROOT_PASSWORD"]
+        create("mysql", ["--cpus=2", "--memory=2g", *mysql_environment], mysql_options)
+        if realtime_mysql_layout == "dedicated":
+            create("mysql-realtime", ["--cpus=1", "--memory=1g", *mysql_environment], mysql_options)
         kafka_options = ["--cpus=1", "--memory=1g"]
         for key, value in KAFKA_ENV.items():
             kafka_options.extend(["-e", key + "=" + value])
         create("kafka", kafka_options)
         create("redis", ["--cpus=1", "--memory=256m"],
                ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"])
-        for role in ("mysql", "kafka", "redis"):
+        for role in (*mysql_roles, "kafka", "redis"):
             docker("start", names[role], stdout=subprocess.DEVNULL)
-        wait_ready(names["mysql"], "sh", "-ec", 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u notification_test notification_lab -Nse "SELECT 1"')
+        for role in mysql_roles:
+            wait_ready(names[role], "sh", "-ec", 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u notification_test notification_lab -Nse "SELECT 1"')
         if file_io or commit_file_overlap:
             grant_file_observer(names["mysql"], env, clock_markers=commit_file_overlap,
                                 commit_overlap=commit_file_overlap, session_waits=commit_session_waits)
@@ -470,6 +487,11 @@ def run_case(root, runtime, campaign_id, index, mask, images, *, campaign_rate=2
         docker("cp", str(runtime), app + ":/runtime")
         launch = dict(startedUtc=started, cpuSet=mask, campaignRate=campaign_rate, flags=flags,
                       images=images, network="internal bridge, no published ports")
+        if realtime_mysql_layout is not None:
+            launch["realtimeMysqlLayout"] = realtime_mysql_layout
+            launch["mysqlResources"] = {role: json.loads(output("inspect", "--format",
+                '{"cpuNano":{{.HostConfig.NanoCpus}},"memoryBytes":{{.HostConfig.Memory}},"cpuSet":"{{.HostConfig.CpusetCpus}}"}',
+                names[role])) for role in mysql_roles}
         attach_timeout = (junit_minutes + 2) * 60 if use_long_timeouts else 780
         if extended_timeouts:
             launch.update(mysqlOptions=mysql_options, testAttachTimeoutSeconds=attach_timeout)
@@ -631,6 +653,10 @@ def main():
                         help="Limit campaign claims per MySQL commit while retaining five-send HTTP windows")
     parser.add_argument("--campaign-http-batch-size", type=int, choices=(1, 5),
                         help="Send one or up to five campaign notifications per HTTP Mock request")
+    parser.add_argument("--realtime-mysql-layout", choices=("shared", "dedicated"),
+                        help="Run the scheduled campaign with realtime on the campaign MySQL or its own instance")
+    parser.add_argument("--campaign-mysql-cpus",
+                        help="Run only campaign MySQL on two guest CPUs outside the shared workload CPU set")
     parser.add_argument("--schedule-lead-seconds", type=int,
                         help="Allow this many seconds for preloading, warmup and baseline before scheduled delivery")
     parser.add_argument("--campaign-preload", action="store_true",
@@ -692,6 +718,16 @@ def main():
             args.isolated_roles and args.compare == "unforced-retry" and args.campaign_http_limit is not None
             and args.campaign_claim_batch_size is not None):
         parser.error("--campaign-http-batch-size requires isolated unforced workers with bounded HTTP and grouped claims")
+    if args.realtime_mysql_layout is not None and not (
+            args.campaign_http_batch_size == 5 and args.campaign_http_limit == 2):
+        parser.error("--realtime-mysql-layout requires the unforced trial with five-item HTTP batches and four HTTP slots")
+    if args.campaign_mysql_cpus is not None:
+        mysql_cpus = sorted(cpu_ids(args.campaign_mysql_cpus))
+        if (args.realtime_mysql_layout != "dedicated" or len(mysql_cpus) != 2
+                or cpu_ids(args.campaign_cpus or args.four_cpus).intersection(mysql_cpus)):
+            parser.error("--campaign-mysql-cpus requires dedicated realtime MySQL and two disjoint CPUs")
+        first, last = mysql_cpus
+        args.campaign_mysql_cpus = f"{first}-{last}" if last == first + 1 else f"{first},{last}"
     if args.schedule_lead_seconds is not None and (args.schedule_lead_seconds <= 0 or args.compare != "unforced-retry"):
         parser.error("--schedule-lead-seconds requires a positive lead for the unforced scheduled campaign")
     if args.extended_timeouts and not (args.isolated_roles and args.compare == "unforced-retry"):
@@ -722,6 +758,14 @@ def main():
     if args.campaign_rates and args.campaign_rates[0] == args.campaign_rates[1]:
         parser.error("Choose two distinct campaign rates")
     runtime = args.runtime.resolve()
+    if args.campaign_mysql_cpus is not None:
+        helper = runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/SharedCpuSystem.class"
+        if not helper.is_file() or b"campaign.delivery.mysqlCpuSet" not in helper.read_bytes():
+            parser.error("Compile the campaign MySQL CPU affinity overlay")
+    if args.realtime_mysql_layout is not None:
+        pilot = runtime / "classes/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.class"
+        if not pilot.is_file() or b"campaign.delivery.realtimeMysqlLayout" not in pilot.read_bytes():
+            parser.error("Compile the realtime MySQL comparison overlay")
     if args.slow_receipts and not (runtime / "classes/dev/jinhyeon/notificationlab/experiments/SlowCampaignRequests.class").is_file():
         parser.error("Build the diagnostic Mock with scripts/prepare_campaign_slow_receipts.py")
     if args.receipt_group_timing and not (runtime / "classes/dev/jinhyeon/notificationlab/experiments/ReceiptGroupTiming.class").is_file():
@@ -842,7 +886,8 @@ def main():
                  campaign_preload_discovery_delay_ms=args.campaign_preload_discovery_delay_ms,
                  campaign_completion_batch_size=args.campaign_completion_batch_size,
                  campaign_claim_batch_size=args.campaign_claim_batch_size,
-                 campaign_http_batch_size=args.campaign_http_batch_size)
+                 campaign_http_batch_size=args.campaign_http_batch_size, realtime_mysql_layout=args.realtime_mysql_layout,
+                 campaign_mysql_cpus=args.campaign_mysql_cpus)
         return
     if args.compare == "warm-partitions":
         failures = []
