@@ -1,0 +1,98 @@
+{
+  "commit": "1ab9e893abccc95a88a82296b7f8114669b1f564",
+  "deadlineSeconds": 10800,
+  "provisionalApiP95Ms": 50,
+  "commonSeconds": 9174.325128375,
+  "rows": [
+    {
+      "drainSeconds": 9174.325128375,
+      "preloadSeconds": 1558.085367458,
+      "full": {
+        "samples": 41387,
+        "apiP95Ms": 23.456958999999998,
+        "jdbcCommitP95Ms": 8.825583
+      },
+      "common": {
+        "samples": 41387,
+        "apiP95Ms": 23.456958999999998,
+        "jdbcCommitP95Ms": 8.825583
+      },
+      "durationPass": true,
+      "apiPass": true,
+      "powerSamples": {
+        "AC Power": 458
+      },
+      "audit": {
+        "duplicates": 0,
+        "uniqueCampaign": 1000000,
+        "uniqueRealtime": 41437,
+        "invalid": 0
+      },
+      "sourceReport": "build/reports/campaign-completion-1m.8abnrzdz/five.json",
+      "drainStartedAtUtc": "2026-11-26T05:30:04.259464Z",
+      "preloadPlusDrainSeconds": 10732.410495832999,
+      "mysqlDurability": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtTrxCommit": 1,
+        "innodbFlushMethod": "O_DIRECT"
+      },
+      "verifiedTargetMappings": 1000000,
+      "committedCompletionRows": 1000000,
+      "kafkaEndOffsetsMatch": true,
+      "result": "PASS"
+    },
+    {
+      "drainSeconds": 9514.170333,
+      "preloadSeconds": 1437.544378167,
+      "full": {
+        "samples": 42425,
+        "apiP95Ms": 24.336375,
+        "jdbcCommitP95Ms": 9.39675
+      },
+      "common": {
+        "samples": 40830,
+        "apiP95Ms": 25.028667000000002,
+        "jdbcCommitP95Ms": 9.661667
+      },
+      "durationPass": true,
+      "apiPass": true,
+      "powerSamples": {
+        "AC Power": 474,
+        "Battery Power": 1
+      },
+      "audit": {
+        "uniqueRealtime": 42475,
+        "uniqueCampaign": 1000000,
+        "duplicates": 0,
+        "invalid": 0
+      },
+      "sourceReport": "build/reports/campaign-deadline-1m.hoo8uxr4/five-repeat.json",
+      "drainStartedAtUtc": "2026-11-26T15:13:21.890691Z",
+      "preloadPlusDrainSeconds": 10951.714711167,
+      "mysqlDurability": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtTrxCommit": 1,
+        "innodbFlushMethod": "O_DIRECT"
+      },
+      "verifiedTargetMappings": 1000000,
+      "committedCompletionRows": 1000000,
+      "kafkaEndOffsetsMatch": true,
+      "result": "PASS"
+    }
+  ],
+  "scope": "Preloaded, flexible local HTTP mock campaign. Deadline from campaign app startup to DB observation of one million provider-accepted rows. Realtime probes wait 200ms after the previous response. Both the start and end of each probe must be inside the measured window.",
+  "settings": {
+    "totalRate": 1000,
+    "httpConnectionsPerLane": 3,
+    "mockDelayMillis": 1,
+    "campaignBurst": 20,
+    "probeDelayMillis": 200,
+    "baselineProbes": 50,
+    "totalBurst": 100,
+    "campaignRate": 200,
+    "campaignWorkerMaxActive": 2,
+    "realtimeWorkerMaxActive": 3
+  }
+}

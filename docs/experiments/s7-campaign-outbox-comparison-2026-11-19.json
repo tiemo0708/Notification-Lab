@@ -1,0 +1,294 @@
+{
+  "baseCommit": "4af3225e92498cb25b15807306a57a68143151c2",
+  "sourceSha256": {
+    "build.gradle": "67f91d5159ee54d03370c8fcadf7a1b934bf2b55c12e15bac123995a92215372",
+    "src/main/java/dev/jinhyeon/notificationlab/campaign/CampaignChunk.java": "87a224906219582894fa8aeee98bc09fca77438ee6327c811f89857ef7ed27ad",
+    "src/main/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignBatchConfiguration.java": "bd9aec2cbd4323a773440e62656fb7269b7ab25d0b969f85764a77822ee040ce",
+    "src/main/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignBatchService.java": "ff2a183575501b01954710012c468722d40749c416232a7fb6403479fe1492e9",
+    "src/main/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignTargetWriter.java": "1a901a5cb2b78e3114f48b15d8e4d3fba3e80f41adf8819ad496f3d58fe7ed1a",
+    "src/main/java/dev/jinhyeon/notificationlab/config/AsyncProperties.java": "943f256f83d408c02c37f883ebba0fcbafaba5bc9fb51a4932779e19c9eab0f2",
+    "src/main/java/dev/jinhyeon/notificationlab/outbox/OutboxRelay.java": "851232ab2385ec54ce7ead6555938d4a86f943534b5eedc77fad82f649b2c73f",
+    "src/main/java/dev/jinhyeon/notificationlab/outbox/OutboxStore.java": "b39c719ced28bb199c6d926002110ddddb69c5b60b5b8d48c73c3da468466c43",
+    "src/main/java/dev/jinhyeon/notificationlab/worker/NotificationWorker.java": "30a66d0846ace464006c00526fc6df99753738d86bdecb4ec2268d1a87b72d7b",
+    "src/main/java/dev/jinhyeon/notificationlab/worker/WorkerPauseErrorHandler.java": "558988fc84036806c899a7f72bcc136a31dd4e9b6608e31b8b7d3620b9da0f25",
+    "src/main/java/dev/jinhyeon/notificationlab/worker/WorkerStore.java": "b71400e1720b1ceb03e110e8f383dca045cd2eae4c68b2be48dcedc45d190318",
+    "src/main/resources/db/migration/V10__support_campaign_chunk_events.sql": "02ce35f4616c7ecdabe2bf4cac7aba05034ce6cde139e2522cb4e09bd72e1617",
+    "src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignBatchTest.java": "5ebfbc94850414bb6130d0169cc53eda09970a47623c43b9c05aaf98c2876e59",
+    "src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java": "4ce86cbdac9c4af1d1cb6c4a607219dead909436e8fc2c115d65fbea51917485"
+  },
+  "command": "./gradlew --offline --no-daemon --console=plain campaignDeliveryPilot -PdeliveryTargets=10000 -PpublishBatchSize=1 -PgroupedOutbox=<false|true>",
+  "campaignTargetsPerRun": 10000,
+  "environment": {
+    "java": "Amazon.com Inc. 21.0.6",
+    "os": "Mac OS X 15.7.7 aarch64",
+    "infra": {
+      "kafkaCpu": 1,
+      "kafkaMemoryMiB": 1024,
+      "mysqlCpu": 2,
+      "mysqlBufferPoolMiB": 512,
+      "mysqlMemoryMiB": 2048,
+      "redis": "7.4.11",
+      "kafka": "4.0.2",
+      "mysql": "8.4.8",
+      "redisMemoryMiB": 256
+    },
+    "settings": {
+      "httpConnectionsPerLane": 3,
+      "mockDelayMillis": 1,
+      "campaignBurst": 20,
+      "probeDelayMillis": 200,
+      "baselineProbes": 50,
+      "totalBurst": 100,
+      "workersPerLane": 3,
+      "campaignRate": 200,
+      "totalRate": 1000
+    },
+    "transientQuotaRecoveryEnabled": true,
+    "campaignOffsetMode": "RECORD"
+  },
+  "runs": [
+    {
+      "result": "PASS",
+      "groupedOutbox": false,
+      "startedAtUtc": "2026-11-19T08:53:54.672361Z",
+      "finishedAtUtc": "2026-11-19T08:56:16.582751Z",
+      "preloadSeconds": 17.569593292,
+      "campaignDrainSeconds": 95.181665709,
+      "campaignPerSecond": 105.06225043983906,
+      "campaignRequestRecords": 10000,
+      "httpAudit": {
+        "uniqueRealtime": 490,
+        "uniqueCampaign": 10000,
+        "duplicates": 0,
+        "invalid": 0
+      },
+      "campaignAllowed": 10000.0,
+      "verifiedTargetMappings": 10000,
+      "mixedApiLatencyMs": {
+        "p50": 5.404958,
+        "count": 440,
+        "p95": 17.641959,
+        "max": 299.65775,
+        "p99": 67.081417
+      },
+      "campaignRequestPartitionEnds": [
+        3353,
+        3387,
+        3260
+      ],
+      "allFinalOffsetsMatch": true,
+      "relayStageTimings": {
+        "relay.claim": {
+          "meanMillis": 4.165123397963259,
+          "count": 10016,
+          "totalMillis": 41717.875954
+        },
+        "relay.ack": {
+          "meanMillis": 0.7548262606,
+          "count": 10000,
+          "totalMillis": 7548.262606
+        },
+        "relay.mark.published": {
+          "meanMillis": 2.4391540673,
+          "count": 10000,
+          "totalMillis": 24391.540673
+        },
+        "relay.run": {
+          "meanMillis": 341.4521841851852,
+          "count": 216,
+          "totalMillis": 73753.671784
+        }
+      },
+      "campaignProviderCalls": 10000,
+      "rawReport": "build/reports/campaign-outbox-comparison/individual-12970269725353695767/result.json",
+      "rawReportSha256": "f4ba61411de8f7fda95d5c89b2c3415c8644e3873109968b2204a51aa52b0694"
+    },
+    {
+      "result": "PASS",
+      "groupedOutbox": true,
+      "startedAtUtc": "2026-11-19T08:56:21.070512Z",
+      "finishedAtUtc": "2026-11-19T08:57:59.529818Z",
+      "preloadSeconds": 11.588279083,
+      "campaignDrainSeconds": 57.742333375,
+      "campaignPerSecond": 173.18316416235405,
+      "campaignRequestRecords": 100,
+      "httpAudit": {
+        "uniqueCampaign": 10000,
+        "uniqueRealtime": 319,
+        "invalid": 0,
+        "duplicates": 0
+      },
+      "campaignAllowed": 10000.0,
+      "verifiedTargetMappings": 10000,
+      "mixedApiLatencyMs": {
+        "p95": 12.232292000000001,
+        "count": 269,
+        "p50": 5.536250000000001,
+        "p99": 21.796375,
+        "max": 66.29400000000001
+      },
+      "campaignRequestPartitionEnds": [
+        37,
+        23,
+        40
+      ],
+      "allFinalOffsetsMatch": true,
+      "relayStageTimings": {
+        "relay.claim": {
+          "count": 632,
+          "meanMillis": 4.75652960443038,
+          "totalMillis": 3006.12671
+        },
+        "relay.ack": {
+          "count": 100,
+          "meanMillis": 2.79913825,
+          "totalMillis": 279.913825
+        },
+        "relay.mark.published": {
+          "count": 100,
+          "meanMillis": 4.14216124,
+          "totalMillis": 414.216124
+        },
+        "relay.run": {
+          "count": 534,
+          "meanMillis": 6.937445552434457,
+          "totalMillis": 3704.595925
+        }
+      },
+      "campaignProviderCalls": 10000,
+      "rawReport": "build/reports/campaign-outbox-comparison/grouped-16850871139668737622/result.json",
+      "rawReportSha256": "624ea8ebc82db10905a4ee366804b9875197c562b5a6d52f508a20e84602508e"
+    },
+    {
+      "result": "PASS",
+      "groupedOutbox": true,
+      "startedAtUtc": "2026-11-19T10:48:10.294911Z",
+      "finishedAtUtc": "2026-11-19T10:49:49.214469Z",
+      "preloadSeconds": 12.468322167,
+      "campaignDrainSeconds": 55.664731959,
+      "campaignPerSecond": 179.64696223392443,
+      "campaignRequestRecords": 100,
+      "httpAudit": {
+        "duplicates": 0,
+        "invalid": 0,
+        "uniqueRealtime": 313,
+        "uniqueCampaign": 10000
+      },
+      "campaignAllowed": 10000.0,
+      "verifiedTargetMappings": 10000,
+      "mixedApiLatencyMs": {
+        "max": 37.745915999999994,
+        "p99": 21.285334,
+        "p50": 4.448542,
+        "count": 263,
+        "p95": 11.602292
+      },
+      "campaignRequestPartitionEnds": [
+        33,
+        41,
+        26
+      ],
+      "allFinalOffsetsMatch": true,
+      "relayStageTimings": {
+        "relay.claim": {
+          "meanMillis": 3.456090584935897,
+          "count": 624,
+          "totalMillis": 2156.600525
+        },
+        "relay.ack": {
+          "meanMillis": 2.51403462,
+          "count": 100,
+          "totalMillis": 251.403462
+        },
+        "relay.mark.published": {
+          "meanMillis": 3.6838857899999997,
+          "count": 100,
+          "totalMillis": 368.388579
+        },
+        "relay.run": {
+          "meanMillis": 5.285560209125475,
+          "count": 526,
+          "totalMillis": 2780.20467
+        }
+      },
+      "campaignProviderCalls": 10000,
+      "rawReport": "build/reports/campaign-outbox-comparison/grouped-11927635743436970414/result.json",
+      "rawReportSha256": "8d5a37ef256940698bf91cf3e24aa0aa09cc48cb83c0366d430ab5a3e81d9b1c"
+    },
+    {
+      "result": "PASS",
+      "groupedOutbox": false,
+      "startedAtUtc": "2026-11-19T10:49:53.061458Z",
+      "finishedAtUtc": "2026-11-19T10:51:58.295218Z",
+      "preloadSeconds": 14.955059584,
+      "campaignDrainSeconds": 83.770763958,
+      "campaignPerSecond": 119.37338908612176,
+      "campaignRequestRecords": 10000,
+      "httpAudit": {
+        "uniqueRealtime": 446,
+        "uniqueCampaign": 10000,
+        "duplicates": 0,
+        "invalid": 0
+      },
+      "campaignAllowed": 10000.0,
+      "verifiedTargetMappings": 10000,
+      "mixedApiLatencyMs": {
+        "max": 29.038291,
+        "p99": 24.743667000000002,
+        "p50": 4.944541999999999,
+        "count": 396,
+        "p95": 11.725375
+      },
+      "campaignRequestPartitionEnds": [
+        3386,
+        3284,
+        3330
+      ],
+      "allFinalOffsetsMatch": true,
+      "relayStageTimings": {
+        "relay.claim": {
+          "meanMillis": 3.5027929337589785,
+          "count": 10024,
+          "totalMillis": 35111.996368
+        },
+        "relay.ack": {
+          "meanMillis": 0.6465160298,
+          "count": 10000,
+          "totalMillis": 6465.160298
+        },
+        "relay.mark.published": {
+          "meanMillis": 1.9989000057000001,
+          "count": 10000,
+          "totalMillis": 19989.000057
+        },
+        "relay.run": {
+          "meanMillis": 275.2407092901786,
+          "count": 224,
+          "totalMillis": 61653.918881
+        }
+      },
+      "campaignProviderCalls": 10000,
+      "rawReport": "build/reports/campaign-outbox-comparison/individual-18172843175736471006/result.json",
+      "rawReportSha256": "7a5a359e9112ba5d9e61562e8f5a09115e76c0f2c9a3784ee7d9ab691d532cef"
+    }
+  ],
+  "interruptedRun": {
+    "rawReport": "build/reports/campaign-outbox-comparison/grouped-2141676337078172984/result.json",
+    "rawReportSha256": "74cbfb79017a93c128fb5fa1b25c8e7c6296506da068c2cd4021aa4c655109bc",
+    "log": "build/reports/campaign-outbox-comparison/runner-20261119-175349/3-grouped.log",
+    "startedAtUtc": "2026-11-19T08:58:09.156972Z",
+    "finishedAtUtc": "2026-11-19T09:14:37.095121Z",
+    "campaignAcceptedAtFailureObservation": 3073,
+    "macSleepStartedAtKst": "2026-11-19T17:59:18+09:00",
+    "macDarkWakeAtKst": "2026-11-19T18:14:34+09:00",
+    "errorAfterWake": "Kafka CommitFailedException: consumer was not part of an active group"
+  },
+  "summary": {
+    "individualMeanDrainSeconds": 89.4762148335,
+    "groupedMeanDrainSeconds": 56.703532667000005,
+    "meanSecondsSaved": 32.77268216649999,
+    "drainTimeReductionPercent": 36.62725588860053,
+    "individualThroughput": 111.76154488216,
+    "groupedThroughput": 176.35585526437126
+  }
+}

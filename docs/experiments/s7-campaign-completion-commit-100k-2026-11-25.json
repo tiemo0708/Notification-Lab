@@ -1,0 +1,422 @@
+{
+  "scope": "Local HTTP Mock, grouped campaign success-result transactions, 100,000 targets per run",
+  "source": {
+    "base": "40c3a51e884e0c7be56d9dc459f5a033d43b576a",
+    "srcTreeSha256": "4ecb483efdac9cde09bfa4b6e444ef5645162e4cd30505efe96fc965fb18a340",
+    "gradleBuildSha256": "2a06db7e79d1af918e1f630ad6f93282051d53fe2827110f03de36e9551a3cad"
+  },
+  "matchedWith10k": {
+    "settings": {
+      "httpConnectionsPerLane": 3,
+      "mockDelayMillis": 1,
+      "campaignBurst": 20,
+      "probeDelayMillis": 200,
+      "baselineProbes": 50,
+      "totalBurst": 100,
+      "campaignRate": 200,
+      "totalRate": 1000,
+      "campaignWorkerMaxActive": 2,
+      "realtimeWorkerMaxActive": 3,
+      "recoveryCapacityPerLane": 12
+    },
+    "infra": {
+      "kafkaMemoryMiB": 1024,
+      "mysqlCpu": 2,
+      "mysqlBufferPoolMiB": 512,
+      "mysqlMemoryMiB": 2048,
+      "redis": "7.4.11",
+      "kafka": "4.0.2",
+      "mysql": "8.4.8",
+      "redisMemoryMiB": 256,
+      "kafkaCpu": 1
+    },
+    "mysqlDurability": {
+      "logBin": 1,
+      "syncBinlog": 1,
+      "innodbFlushLogAtTrxCommit": 1,
+      "innodbFlushMethod": "O_DIRECT"
+    },
+    "realtimeConsumerConfiguration": {
+      "workerMaxActive": 3,
+      "assignedPartitions": 6,
+      "configuredConsumers": 3,
+      "childContainers": 3,
+      "syncCommits": true,
+      "ackMode": "RECORD"
+    },
+    "campaignConsumerConfiguration": {
+      "workerMaxActive": 2,
+      "assignedPartitions": 6,
+      "configuredConsumers": 2,
+      "childContainers": 2,
+      "syncCommits": true,
+      "ackMode": "RECORD"
+    },
+    "groupedPartitionComparison": {
+      "deadLetterPartitions": 3,
+      "syntheticCampaignSeed": 1,
+      "campaignRequestPartitions": 3,
+      "realtimePartitionsPerTopic": 3,
+      "retryPartitions": 3,
+      "fixedSyntheticCampaignKey": true
+    },
+    "publishBatchSize": 1,
+    "groupedOutbox": true,
+    "java": "Amazon.com Inc. 21.0.6",
+    "os": "Mac OS X 15.7.7 aarch64",
+    "jvmMaxHeapBytes": 536870912
+  },
+  "commonWindowFilter": "Include a mixed probe if both its start and response fall in the first commonSeconds of drain. Baselines excluded. Nearest-rank p95 of each metric over the same probes.",
+  "powerSourcesObservedDuringRuns": [
+    "AC Power",
+    "Battery Power"
+  ],
+  "powerChanges": [
+    {
+      "time": "2026-11-25T15:37:49+09:00",
+      "source": "AC Power"
+    },
+    {
+      "time": "2026-11-25T16:42:02+09:00",
+      "source": "Battery Power"
+    }
+  ],
+  "auditedTotals": {
+    "campaign": 400000,
+    "realtimeIncludingBaseline": 15743
+  },
+  "runOrder": [
+    "single-1",
+    "five-1",
+    "five-2",
+    "single-2"
+  ],
+  "commonSeconds": 789.038971083,
+  "singleAverageSeconds": 972.661466688,
+  "fiveAverageSeconds": 793.216216208,
+  "averageTimeReductionPct": 18.44889065987443,
+  "rows": [
+    {
+      "condition": "single-1",
+      "drainSeconds": 963.491531542,
+      "perSecond": 103.78918415604244,
+      "commonWindow": {
+        "samples": 3484,
+        "apiP95Ms": 36.797667,
+        "jdbcCommitP95Ms": 15.017125
+      },
+      "completions": {
+        "waitMs": 100,
+        "commits": 100000,
+        "rows": 100000,
+        "limit": 1,
+        "commitsBySize": [
+          100000
+        ],
+        "deadlineTriggers": 0
+      },
+      "audit": {
+        "uniqueRealtime": 4321,
+        "invalid": 0,
+        "duplicates": 0,
+        "uniqueCampaign": 100000
+      },
+      "mockReplays": 0,
+      "committedAtEnd": true,
+      "partitionRecords": [
+        347,
+        338,
+        315
+      ],
+      "preloadSeconds": 110.519728917,
+      "rawSha256": "f579eb643ee0b7e6643c6ac916db7e9a690bbd0a58a5001e6259536775aee8b5",
+      "powerAtGradleStartAndEnd": [
+        "AC Power",
+        "AC Power"
+      ],
+      "gradleStartAndEndUtc": [
+        "2026-11-25T06:37:49.046529+00:00",
+        "2026-11-25T06:56:23.297913+00:00"
+      ],
+      "first600SecondsAllOnAC": {
+        "samples": 2638,
+        "apiP95Ms": 36.770209,
+        "jdbcCommitP95Ms": 15.479709,
+        "lastObservedCampaignSuccesses": 74378.0,
+        "counterAtSeconds": 598.863327375
+      }
+    },
+    {
+      "condition": "five-1",
+      "drainSeconds": 797.393461333,
+      "perSecond": 125.40860296600668,
+      "commonWindow": {
+        "samples": 3486,
+        "apiP95Ms": 20.208167,
+        "jdbcCommitP95Ms": 12.443583
+      },
+      "completions": {
+        "rows": 100000,
+        "commits": 20381,
+        "waitMs": 100,
+        "deadlineTriggers": 292,
+        "commitsBySize": [
+          234,
+          157,
+          155,
+          188,
+          19647
+        ],
+        "limit": 5
+      },
+      "audit": {
+        "uniqueCampaign": 100000,
+        "duplicates": 0,
+        "invalid": 0,
+        "uniqueRealtime": 3575
+      },
+      "mockReplays": 0,
+      "committedAtEnd": true,
+      "partitionRecords": [
+        347,
+        338,
+        315
+      ],
+      "preloadSeconds": 133.799249458,
+      "rawSha256": "dd7af160208993063ee2dbf509079bfe334563403658628c12627f0387a86459",
+      "powerAtGradleStartAndEnd": [
+        "AC Power",
+        "AC Power"
+      ],
+      "gradleStartAndEndUtc": [
+        "2026-11-25T06:56:23.323823+00:00",
+        "2026-11-25T07:12:35.852705+00:00"
+      ],
+      "first600SecondsAllOnAC": {
+        "samples": 2606,
+        "apiP95Ms": 37.245167,
+        "jdbcCommitP95Ms": 18.501708,
+        "lastObservedCampaignSuccesses": 80680.0,
+        "counterAtSeconds": 598.474453958
+      }
+    },
+    {
+      "condition": "five-2",
+      "drainSeconds": 789.038971083,
+      "perSecond": 126.73645239948596,
+      "commonWindow": {
+        "samples": 3470,
+        "apiP95Ms": 24.58875,
+        "jdbcCommitP95Ms": 12.321
+      },
+      "completions": {
+        "commits": 20366,
+        "waitMs": 100,
+        "deadlineTriggers": 277,
+        "commitsBySize": [
+          222,
+          155,
+          156,
+          165,
+          19668
+        ],
+        "limit": 5,
+        "rows": 100000
+      },
+      "audit": {
+        "uniqueRealtime": 3520,
+        "uniqueCampaign": 100000,
+        "duplicates": 0,
+        "invalid": 0
+      },
+      "mockReplays": 0,
+      "committedAtEnd": true,
+      "partitionRecords": [
+        347,
+        338,
+        315
+      ],
+      "preloadSeconds": 118.87292625,
+      "rawSha256": "203ef997ae64e55bae697ce644211b1f290cdb316d06ef4037b006aff72d547c",
+      "powerAtGradleStartAndEnd": [
+        "AC Power",
+        "AC Power"
+      ],
+      "gradleStartAndEndUtc": [
+        "2026-11-25T07:12:35.876016+00:00",
+        "2026-11-25T07:28:19.178734+00:00"
+      ],
+      "first600SecondsAllOnAC": {
+        "samples": 2615,
+        "apiP95Ms": 39.07175,
+        "jdbcCommitP95Ms": 20.979667,
+        "lastObservedCampaignSuccesses": 82360.0,
+        "counterAtSeconds": 598.87324025
+      }
+    },
+    {
+      "condition": "single-2",
+      "drainSeconds": 981.831401834,
+      "perSecond": 101.85048045235284,
+      "commonWindow": {
+        "samples": 3390,
+        "apiP95Ms": 37.107583,
+        "jdbcCommitP95Ms": 21.500208
+      },
+      "completions": {
+        "waitMs": 100,
+        "commits": 100000,
+        "rows": 100000,
+        "limit": 1,
+        "commitsBySize": [
+          100000
+        ],
+        "deadlineTriggers": 0
+      },
+      "audit": {
+        "uniqueRealtime": 4327,
+        "invalid": 0,
+        "duplicates": 0,
+        "uniqueCampaign": 100000
+      },
+      "mockReplays": 0,
+      "committedAtEnd": true,
+      "partitionRecords": [
+        347,
+        338,
+        315
+      ],
+      "preloadSeconds": 123.052960209,
+      "rawSha256": "443a2954c3095206ede16b97dbf0dac2d40df8bfdd5b304ef278ccc64fd43528",
+      "powerAtGradleStartAndEnd": [
+        "AC Power",
+        "Battery Power"
+      ],
+      "gradleStartAndEndUtc": [
+        "2026-11-25T07:28:19.206809+00:00",
+        "2026-11-25T07:47:18.360556+00:00"
+      ],
+      "first600SecondsAllOnAC": {
+        "samples": 2532,
+        "apiP95Ms": 79.895917,
+        "jdbcCommitP95Ms": 44.287458,
+        "lastObservedCampaignSuccesses": 70696.0,
+        "counterAtSeconds": 597.98283725
+      }
+    }
+  ],
+  "pairwise": [
+    {
+      "single": "single-1",
+      "five": "five-1",
+      "sharedSeconds": 797.393461333,
+      "singleP95": {
+        "samples": 3521,
+        "apiP95Ms": 37.18025,
+        "jdbcCommitP95Ms": 15.034292
+      },
+      "fiveP95": {
+        "samples": 3525,
+        "apiP95Ms": 19.774542,
+        "jdbcCommitP95Ms": 12.175833
+      },
+      "timeReductionPct": 17.239183196885165
+    },
+    {
+      "single": "single-2",
+      "five": "five-2",
+      "sharedSeconds": 789.038971083,
+      "singleP95": {
+        "samples": 3390,
+        "apiP95Ms": 37.107583,
+        "jdbcCommitP95Ms": 21.500208
+      },
+      "fiveP95": {
+        "samples": 3470,
+        "apiP95Ms": 24.58875,
+        "jdbcCommitP95Ms": 12.321
+      },
+      "timeReductionPct": 19.636001699566307
+    }
+  ],
+  "batteryFollowup": {
+    "scope": "One 100k campaign with a single success-result transaction per recipient; preceding four runs retained.",
+    "condition": "single-battery",
+    "preloadSeconds": 109.673017,
+    "drainSeconds": 923.002285125,
+    "campaignPerSecond": 108.34209363464062,
+    "campaignSuccessCommits": 100000,
+    "commonSecondsAcrossFiveRuns": 789.038971083,
+    "commonWindow": {
+      "single-1": {
+        "samples": 3484,
+        "apiP95Ms": 36.797667,
+        "jdbcCommitP95Ms": 15.017125
+      },
+      "five-1": {
+        "samples": 3486,
+        "apiP95Ms": 20.208167,
+        "jdbcCommitP95Ms": 12.443583
+      },
+      "five-2": {
+        "samples": 3470,
+        "apiP95Ms": 24.58875,
+        "jdbcCommitP95Ms": 12.321
+      },
+      "single-2": {
+        "samples": 3390,
+        "apiP95Ms": 37.107583,
+        "jdbcCommitP95Ms": 21.500208
+      },
+      "single-battery": {
+        "samples": 3525,
+        "apiP95Ms": 21.549958,
+        "jdbcCommitP95Ms": 11.882208
+      }
+    },
+    "first600Seconds": {
+      "samples": 2697,
+      "apiP95Ms": 19.986875,
+      "jdbcCommitP95Ms": 11.506209,
+      "lastObservedCampaignSuccesses": 76400,
+      "counterAtSeconds": 598.040426584
+    },
+    "powerAtStartAndEnd": [
+      {
+        "utc": "2026-11-25T08:01:13.173712+00:00",
+        "source": "Battery Power",
+        "percent": 100
+      },
+      {
+        "utc": "2026-11-25T08:19:00.834776+00:00",
+        "source": "Battery Power",
+        "percent": 92
+      }
+    ],
+    "powerLogChanges": [
+      {
+        "time": "2026-11-25 17:01:13 +0900",
+        "source": "Battery Power"
+      }
+    ],
+    "accepted": {
+      "invalid": 0,
+      "uniqueRealtime": 4187,
+      "uniqueCampaign": 100000,
+      "duplicates": 0
+    },
+    "mockRequests": 104187,
+    "mockReplays": 0,
+    "partitions": [
+      347,
+      338,
+      315
+    ],
+    "committedAtEnd": true,
+    "retryAndDlqRecords": 0,
+    "freshLoadTestsPassed": 1,
+    "rawSha256": "c7900896e8d4bf6937dd760134ace374aa8a85f493d6a576dff002177bd5121c",
+    "junitSha256": "e7f3c06ce236fa26fe15c888ebf04789538dbbc85b33d075bd7fef9ea584fb7f",
+    "powerLogSha256": "441b036d0fed8b38648227cc1cacdfa54b6859f56b9c4088fea730f3d8131497"
+  }
+}

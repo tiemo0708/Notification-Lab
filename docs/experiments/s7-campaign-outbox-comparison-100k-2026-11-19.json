@@ -1,0 +1,353 @@
+{
+  "baseCommit": "4af3225e92498cb25b15807306a57a68143151c2",
+  "sourceSha256": {
+    "build.gradle": "5abc0c1d306e306dcb3dea4da2eac89dc19546c8994ca93a5c50f8bba896ca5d",
+    "src/main/java/dev/jinhyeon/notificationlab/campaign/CampaignChunk.java": "87a224906219582894fa8aeee98bc09fca77438ee6327c811f89857ef7ed27ad",
+    "src/main/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignBatchConfiguration.java": "bd9aec2cbd4323a773440e62656fb7269b7ab25d0b969f85764a77822ee040ce",
+    "src/main/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignBatchService.java": "ff2a183575501b01954710012c468722d40749c416232a7fb6403479fe1492e9",
+    "src/main/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignTargetWriter.java": "1a901a5cb2b78e3114f48b15d8e4d3fba3e80f41adf8819ad496f3d58fe7ed1a",
+    "src/main/java/dev/jinhyeon/notificationlab/config/AsyncProperties.java": "943f256f83d408c02c37f883ebba0fcbafaba5bc9fb51a4932779e19c9eab0f2",
+    "src/main/java/dev/jinhyeon/notificationlab/outbox/OutboxRelay.java": "851232ab2385ec54ce7ead6555938d4a86f943534b5eedc77fad82f649b2c73f",
+    "src/main/java/dev/jinhyeon/notificationlab/outbox/OutboxStore.java": "b39c719ced28bb199c6d926002110ddddb69c5b60b5b8d48c73c3da468466c43",
+    "src/main/java/dev/jinhyeon/notificationlab/worker/NotificationWorker.java": "30a66d0846ace464006c00526fc6df99753738d86bdecb4ec2268d1a87b72d7b",
+    "src/main/java/dev/jinhyeon/notificationlab/worker/WorkerPauseErrorHandler.java": "558988fc84036806c899a7f72bcc136a31dd4e9b6608e31b8b7d3620b9da0f25",
+    "src/main/java/dev/jinhyeon/notificationlab/worker/WorkerStore.java": "b71400e1720b1ceb03e110e8f383dca045cd2eae4c68b2be48dcedc45d190318",
+    "src/main/resources/db/migration/V10__support_campaign_chunk_events.sql": "02ce35f4616c7ecdabe2bf4cac7aba05034ce6cde139e2522cb4e09bd72e1617",
+    "src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignBatchTest.java": "5ebfbc94850414bb6130d0169cc53eda09970a47623c43b9c05aaf98c2876e59",
+    "src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java": "4ce86cbdac9c4af1d1cb6c4a607219dead909436e8fc2c115d65fbea51917485"
+  },
+  "command": "./gradlew --offline --no-daemon --console=plain campaignDeliveryLoad -PpublishBatchSize=1 -PgroupedOutbox=<false|true>",
+  "targetsPerRun": 100000,
+  "environment": {
+    "java": "Amazon.com Inc. 21.0.6",
+    "os": "Mac OS X 15.7.7 aarch64",
+    "availableProcessors": 10,
+    "infra": {
+      "mysqlCpu": 2,
+      "mysqlBufferPoolMiB": 512,
+      "mysqlMemoryMiB": 2048,
+      "redis": "7.4.11",
+      "kafka": "4.0.2",
+      "mysql": "8.4.8",
+      "redisMemoryMiB": 256,
+      "kafkaCpu": 1,
+      "kafkaMemoryMiB": 1024
+    },
+    "settings": {
+      "httpConnectionsPerLane": 3,
+      "mockDelayMillis": 1,
+      "campaignBurst": 20,
+      "probeDelayMillis": 200,
+      "baselineProbes": 50,
+      "totalBurst": 100,
+      "workersPerLane": 3,
+      "campaignRate": 200,
+      "totalRate": 1000
+    },
+    "bounds": {
+      "latencyArrayBytes": 800000,
+      "queryPageRows": 1000,
+      "maxResourceSamples": 1802,
+      "maxRealtimeProbes": 20000,
+      "campaignAuditBytes": 12504,
+      "drainLimitSeconds": 3600
+    },
+    "transientQuotaRecoveryEnabled": true,
+    "campaignOffsetMode": "RECORD",
+    "publishBatchSize": 1
+  },
+  "runs": [
+    {
+      "result": "PASS",
+      "groupedOutbox": false,
+      "startedAtUtc": "2026-11-19T12:17:09.939817Z",
+      "finishedAtUtc": "2026-11-19T12:51:09.165337Z",
+      "preloadSeconds": 237.00877175,
+      "campaignDrainSeconds": 1763.165229625,
+      "campaignPerSecond": 56.71618196626335,
+      "campaignRequestRecords": 100000,
+      "mixedApiLatencyMs": {
+        "p50": 9.341541999999999,
+        "count": 7037,
+        "p95": 217.228333,
+        "max": 4005.0958750000004,
+        "p99": 744.945333
+      },
+      "httpAudit": {
+        "uniqueCampaign": 100000,
+        "duplicates": 0,
+        "invalid": 0,
+        "uniqueRealtime": 7087
+      },
+      "campaignAllowed": 100000.0,
+      "verifiedTargetMappings": 100000,
+      "campaignOffsets": [
+        {
+          "end": 33161,
+          "partition": 2,
+          "topic": "notification.requested.v1.campaign",
+          "committed": 33161
+        },
+        {
+          "end": 0,
+          "partition": 1,
+          "topic": "notification.requested.v1.retry.campaign",
+          "committed": 0
+        },
+        {
+          "end": 0,
+          "partition": 0,
+          "topic": "notification.requested.v1.retry.campaign",
+          "committed": 0
+        },
+        {
+          "end": 0,
+          "partition": 2,
+          "topic": "notification.requested.v1.retry.campaign",
+          "committed": 0
+        },
+        {
+          "end": 33465,
+          "partition": 1,
+          "topic": "notification.requested.v1.campaign",
+          "committed": 33465
+        },
+        {
+          "end": 33374,
+          "partition": 0,
+          "topic": "notification.requested.v1.campaign",
+          "committed": 33374
+        },
+        {
+          "end": 0,
+          "partition": 0,
+          "topic": "notification.requested.v1.dlq.campaign",
+          "committed": 0
+        },
+        {
+          "end": 0,
+          "partition": 1,
+          "topic": "notification.requested.v1.dlq.campaign",
+          "committed": 0
+        },
+        {
+          "end": 0,
+          "partition": 2,
+          "topic": "notification.requested.v1.dlq.campaign",
+          "committed": 0
+        }
+      ],
+      "realtimeOffsets": [
+        {
+          "end": 0,
+          "partition": 1,
+          "topic": "notification.requested.v1.retry",
+          "committed": 0
+        },
+        {
+          "end": 0,
+          "partition": 0,
+          "topic": "notification.requested.v1.retry",
+          "committed": 0
+        },
+        {
+          "end": 0,
+          "partition": 2,
+          "topic": "notification.requested.v1.retry",
+          "committed": 0
+        },
+        {
+          "end": 2381,
+          "partition": 2,
+          "topic": "notification.requested.v1",
+          "committed": 2381
+        },
+        {
+          "end": 0,
+          "partition": 0,
+          "topic": "notification.requested.v1.dlq",
+          "committed": 0
+        },
+        {
+          "end": 2338,
+          "partition": 1,
+          "topic": "notification.requested.v1",
+          "committed": 2338
+        },
+        {
+          "end": 0,
+          "partition": 1,
+          "topic": "notification.requested.v1.dlq",
+          "committed": 0
+        },
+        {
+          "end": 2368,
+          "partition": 0,
+          "topic": "notification.requested.v1",
+          "committed": 2368
+        },
+        {
+          "end": 0,
+          "partition": 2,
+          "topic": "notification.requested.v1.dlq",
+          "committed": 0
+        }
+      ],
+      "mockAccepted": 107087,
+      "relayMarkCalls": 100000,
+      "rawReport": "build/reports/campaign-outbox-comparison/individual-17581162142180644444/result.json",
+      "rawReportSha256": "0ba120192ca4849562e633f64a3861d07439e40dd4f0705b0893b7c4bec42d79",
+      "junit": "build/reports/campaign-outbox-comparison/runner-100k-0s5p9o29/1-individual.xml",
+      "junitSha256": "05a228355df8cbf58b8543c52d9a8717fa7c5d22562d0132de5db7ba6bc48a8d"
+    },
+    {
+      "result": "PASS",
+      "groupedOutbox": true,
+      "startedAtUtc": "2026-11-19T13:10:17.496585Z",
+      "finishedAtUtc": "2026-11-19T13:27:34.062473Z",
+      "preloadSeconds": 156.36240125,
+      "campaignDrainSeconds": 845.029678208,
+      "campaignPerSecond": 118.33903894602088,
+      "campaignRequestRecords": 1000,
+      "mixedApiLatencyMs": {
+        "max": 1427.634542,
+        "p99": 722.381125,
+        "p50": 8.685333,
+        "count": 3431,
+        "p95": 204.407
+      },
+      "httpAudit": {
+        "uniqueRealtime": 3481,
+        "uniqueCampaign": 100000,
+        "duplicates": 0,
+        "invalid": 0
+      },
+      "campaignAllowed": 100000.0,
+      "verifiedTargetMappings": 100000,
+      "campaignOffsets": [
+        {
+          "committed": 349,
+          "end": 349,
+          "partition": 2,
+          "topic": "notification.requested.v1.campaign"
+        },
+        {
+          "committed": 0,
+          "end": 0,
+          "partition": 1,
+          "topic": "notification.requested.v1.retry.campaign"
+        },
+        {
+          "committed": 0,
+          "end": 0,
+          "partition": 0,
+          "topic": "notification.requested.v1.retry.campaign"
+        },
+        {
+          "committed": 0,
+          "end": 0,
+          "partition": 2,
+          "topic": "notification.requested.v1.retry.campaign"
+        },
+        {
+          "committed": 324,
+          "end": 324,
+          "partition": 1,
+          "topic": "notification.requested.v1.campaign"
+        },
+        {
+          "committed": 327,
+          "end": 327,
+          "partition": 0,
+          "topic": "notification.requested.v1.campaign"
+        },
+        {
+          "committed": 0,
+          "end": 0,
+          "partition": 0,
+          "topic": "notification.requested.v1.dlq.campaign"
+        },
+        {
+          "committed": 0,
+          "end": 0,
+          "partition": 1,
+          "topic": "notification.requested.v1.dlq.campaign"
+        },
+        {
+          "committed": 0,
+          "end": 0,
+          "partition": 2,
+          "topic": "notification.requested.v1.dlq.campaign"
+        }
+      ],
+      "realtimeOffsets": [
+        {
+          "committed": 0,
+          "end": 0,
+          "partition": 1,
+          "topic": "notification.requested.v1.retry"
+        },
+        {
+          "committed": 0,
+          "end": 0,
+          "partition": 0,
+          "topic": "notification.requested.v1.retry"
+        },
+        {
+          "committed": 0,
+          "end": 0,
+          "partition": 2,
+          "topic": "notification.requested.v1.retry"
+        },
+        {
+          "committed": 1162,
+          "end": 1162,
+          "partition": 2,
+          "topic": "notification.requested.v1"
+        },
+        {
+          "committed": 0,
+          "end": 0,
+          "partition": 0,
+          "topic": "notification.requested.v1.dlq"
+        },
+        {
+          "committed": 1179,
+          "end": 1179,
+          "partition": 1,
+          "topic": "notification.requested.v1"
+        },
+        {
+          "committed": 0,
+          "end": 0,
+          "partition": 1,
+          "topic": "notification.requested.v1.dlq"
+        },
+        {
+          "committed": 1140,
+          "end": 1140,
+          "partition": 0,
+          "topic": "notification.requested.v1"
+        },
+        {
+          "committed": 0,
+          "end": 0,
+          "partition": 2,
+          "topic": "notification.requested.v1.dlq"
+        }
+      ],
+      "mockAccepted": 103481,
+      "relayMarkCalls": 1000,
+      "rawReport": "build/reports/campaign-outbox-comparison/grouped-4321941067713014174/result.json",
+      "rawReportSha256": "c7108523ba022468fe4de509d6e48b4fef2e43e70480333d4957c8ceced34e33",
+      "junit": "build/reports/campaign-outbox-comparison/runner-100k-0s5p9o29/2-grouped-retry.xml",
+      "junitSha256": "f2b8fd6d93a5f56017722e2979c4fff7ac9e0d6a8855724921fc37b52c36b775"
+    }
+  ],
+  "comparison": {
+    "drainSecondsSaved": 918.135551417,
+    "drainTimeReductionPercent": 52.07314300386211,
+    "mixedApiP95MillisSaved": 12.821332999999981,
+    "mixedApiP95ReductionPercent": 5.902237900062503
+  }
+}
