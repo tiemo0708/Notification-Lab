@@ -12,6 +12,7 @@ import dev.jinhyeon.notificationlab.config.AsyncProperties;
 import dev.jinhyeon.notificationlab.config.TrafficRouting;
 import dev.jinhyeon.notificationlab.notification.Notification;
 import dev.jinhyeon.notificationlab.notification.NotificationService;
+import dev.jinhyeon.notificationlab.notification.NotificationStatus;
 import dev.jinhyeon.notificationlab.outbox.OutboxRelay;
 import dev.jinhyeon.notificationlab.outbox.OutboxStore;
 import dev.jinhyeon.notificationlab.worker.CampaignCompletionBatch;
@@ -39,10 +40,11 @@ import org.junit.jupiter.api.AfterAll;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.springframework.aop.framework.Advised;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.common.TopicPartition;
@@ -273,30 +275,6 @@ class CampaignBatchTest {
         assertThat(endOffset()).isZero();
     }
 
-    private void assertMockReceiptsMatch(Path ledger, int expected) throws Exception {
-        try (var connection = DriverManager.getConnection("jdbc:h2:file:" + ledger + ";WRITE_DELAY=0", "sa", "");
-             var query = connection.createStatement();
-             var rows = query.executeQuery("SELECT notification_id, provider_id FROM mock_acceptance")) {
-            int matched = 0;
-            while (rows.next()) {
-                assertThat(db().queryForObject("SELECT provider_message_id FROM notification WHERE notification_id=?",
-                        String.class, rows.getString(1))).isEqualTo("http-mock-" + rows.getString(2));
-                matched++;
-            }
-            assertThat(matched).isEqualTo(expected);
-        }
-    }
-
-    private Campaign publishSevenTargets() throws Exception {
-        app.close();
-        app = application(false, "--app.campaign.batch.grouped-outbox=true");
-        var campaign = requested(7);
-        assertThat(run(campaign).getStatus()).isEqualTo(BatchStatus.COMPLETED);
-        relay(template()).relay();
-        assertThat(endOffset()).isOne();
-        return campaign;
-    }
-
     private ConfigurableApplicationContext precheckWorker(int port) {
         return application(false, "--spring.profiles.active=campaign-flexible", "--app.provider.mode=HTTP",
                 "--app.provider.http.base-url=http://127.0.0.1:" + port, "--app.worker.campaign-claim-batch-enabled=true",
@@ -515,22 +493,416 @@ class CampaignBatchTest {
                 assertThat(provider.stats().requests()).isEqualTo(2 * batchSize);
                 assertThat(provider.stats().accepted()).isEqualTo(batchSize);
                 assertThat(provider.stats().idempotencyReplays()).isEqualTo(batchSize);
-                try (var connection = DriverManager.getConnection("jdbc:h2:file:" + ledger + ";WRITE_DELAY=0", "sa", "");
-                     var query = connection.createStatement();
-                     var rows = query.executeQuery("SELECT notification_id, provider_id FROM mock_acceptance")) {
-                    int matched = 0;
-                    while (rows.next()) {
-                        assertThat(db().queryForObject("SELECT provider_message_id FROM notification WHERE notification_id=?",
-                                String.class, rows.getString(1))).isEqualTo("http-mock-" + rows.getString(2));
-                        matched++;
-                    }
-                    assertThat(matched).isEqualTo(batchSize);
-                }
+                assertMockReceiptsMatch(ledger, batchSize);
                 System.out.printf("CAMPAIGN_COMPLETION_CRASH targets=%d beforeCommitVisible=0 finalDb=%d httpRequests=%d "
                         + "firstAcceptances=%d replayedReceipts=%d matchedReceipts=%d offsetBefore=0 offsetAfter=1%n",
                         batchSize, batchSize, 2 * batchSize, batchSize, batchSize, batchSize);
             } finally {
                 stopCompletionWorker(replacement);
+            }
+        }
+    }
+
+    private void assertMockReceiptsMatch(Path ledger, int expected) throws Exception {
+        try (var connection = DriverManager.getConnection("jdbc:h2:file:" + ledger + ";WRITE_DELAY=0", "sa", "");
+             var query = connection.createStatement();
+             var rows = query.executeQuery("SELECT notification_id, provider_id FROM mock_acceptance")) {
+            int matched = 0;
+            while (rows.next()) {
+                assertThat(db().queryForObject("SELECT provider_message_id FROM notification WHERE notification_id=?",
+                        String.class, rows.getString(1))).isEqualTo("http-mock-" + rows.getString(2));
+                matched++;
+            }
+            assertThat(matched).isEqualTo(expected);
+        }
+    }
+
+    private Campaign publishSevenTargets() throws Exception {
+        app.close();
+        app = application(false, "--app.campaign.batch.grouped-outbox=true");
+        var campaign = requested(7);
+        assertThat(run(campaign).getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        relay(template()).relay();
+        assertThat(endOffset()).isOne();
+        return campaign;
+    }
+
+    private ArrayList<String> claimExperimentArgs(String endpoint) {
+        var args = arguments(true);
+        args.add("--app.worker.campaign-claim-batch-enabled=true");
+        args.add("--app.worker.campaign-attempt-multirow-enabled=true");
+        args.add("--app.worker.campaign-event-lookup-batch-enabled=true");
+        args.addAll(List.of("--spring.profiles.active=campaign-flexible", "--app.provider.mode=HTTP",
+                "--app.provider.http.base-url=" + endpoint, "--spring.kafka.consumer.properties.session.timeout.ms=6000",
+                "--spring.kafka.consumer.properties.heartbeat.interval.ms=1000"));
+        return args;
+    }
+
+    private void assertSevenAccepted(MockPushEndpoint provider, Path ledger) throws Exception {
+        assertThat(committedOffset(app)).isOne();
+        assertThat(endOffset()).isOne();
+        assertThat(count("SELECT COUNT(*) FROM notification WHERE status='PROVIDER_ACCEPTED'")).isEqualTo(7);
+        assertThat(count("SELECT COUNT(DISTINCT provider_message_id) FROM notification")).isEqualTo(7);
+        assertThat(count("SELECT COUNT(*) FROM delivery_attempt WHERE outcome='PROVIDER_ACCEPTED'")).isEqualTo(7);
+        assertThat(count("SELECT COUNT(*) FROM outbox_event")).isOne();
+        assertThat(provider.stats().requests()).isEqualTo(7);
+        assertThat(provider.stats().accepted()).isEqualTo(7);
+        assertThat(provider.stats().idempotencyReplays()).isZero();
+        assertMockReceiptsMatch(ledger, 7);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0,false", "3,false", "7,false", "3,true", "7,true"})
+    void claimGroupCommitsBeforeHttpAndRollsBackTogether(int failingOrdinal, boolean failAttemptInsert,
+                                                         @TempDir Path directory) throws Exception {
+        publishSevenTargets();
+        var ledger = directory.resolve("mock-acceptances");
+        try (var mock = startHttpMock(ledger.toString())) {
+            String endpoint = "http://127.0.0.1:" + mock.getWebServer().getPort();
+            var provider = mock.getBean(MockPushEndpoint.class);
+            if (failAttemptInsert) {
+                root("""
+                        CREATE TRIGGER fail_claim BEFORE INSERT ON delivery_attempt FOR EACH ROW
+                        BEGIN IF EXISTS (SELECT 1 FROM delivery_task t JOIN notification n USING (notification_id)
+                            WHERE t.task_id=NEW.task_id AND n.recipient_id='synthetic-v1-%d')
+                        THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='attempt insert test'; END IF; END
+                        """.formatted(failingOrdinal));
+            } else if (failingOrdinal > 0) {
+                root("""
+                        CREATE TRIGGER fail_claim BEFORE UPDATE ON notification FOR EACH ROW
+                        BEGIN IF NEW.status='PROCESSING' AND NEW.recipient_id='synthetic-v1-%d'
+                        THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='claim test'; END IF; END
+                        """.formatted(failingOrdinal));
+            }
+            var args = claimExperimentArgs(endpoint);
+            args.add("--spring.datasource.password=" + MYSQL.getPassword());
+            try (var worker = new SpringApplicationBuilder(NotificationLabApplication.class)
+                    .web(WebApplicationType.NONE).run(args.toArray(String[]::new))) {
+                var listener = worker.getBean(KafkaListenerEndpointRegistry.class).getListenerContainer("notification-worker");
+                if (failingOrdinal > 0) {
+                    await().atMost(Duration.ofSeconds(25)).until(() -> !listener.isRunning());
+                    int committedPrefix = failingOrdinal == 7 ? 5 : 0;
+                    assertThat(committedOffset(app)).isZero();
+                    assertThat(provider.stats().requests()).isEqualTo(committedPrefix);
+                    assertThat(count("SELECT COUNT(*) FROM delivery_attempt")).isEqualTo(committedPrefix);
+                    assertThat(count("SELECT COUNT(*) FROM delivery_task WHERE attempt_count=0")).isEqualTo(7 - committedPrefix);
+                    assertThat(count("SELECT COUNT(*) FROM notification WHERE status='QUEUED' AND worker_token IS NULL")).isEqualTo(7 - committedPrefix);
+                } else {
+                    await().atMost(Duration.ofSeconds(25)).until(() -> committedOffset(app) == 1);
+                    var meters = worker.getBean(MeterRegistry.class);
+                    for (String size : List.of("5", "2")) {
+                        assertThat(meters.get("notification.worker.campaign.claim.commits").tag("size", size).counter().count()).isOne();
+                    }
+                    assertSevenAccepted(provider, ledger);
+                }
+            } finally {
+                if (failingOrdinal > 0) root("DROP TRIGGER fail_claim");
+            }
+            if (failingOrdinal > 0) {
+                try (var replacement = application(true, "--spring.profiles.active=campaign-flexible",
+                        "--app.worker.campaign-claim-batch-enabled=true", "--app.worker.campaign-attempt-multirow-enabled=true",
+                        "--app.provider.mode=HTTP", "--app.provider.http.base-url=" + endpoint)) {
+                    await().atMost(Duration.ofSeconds(25)).until(() -> committedOffset(replacement) == 1);
+                    assertSevenAccepted(provider, ledger);
+                }
+            }
+            assertThat(count("SELECT COUNT(*) FROM delivery_attempt")).isEqualTo(7);
+        }
+    }
+
+    @Test
+    void limitedQuotaCommitsOnlyThePermittedPrefix(@TempDir Path directory) throws Exception {
+        publishSevenTargets();
+        quotaKey += ":limited";
+        try (Jedis redis = new Jedis("127.0.0.1", REDIS.getMappedPort(6379), 3000)) {
+            redis.eval(new ClassPathResource("redis/initialize-split-quota.lua").getContentAsString(StandardCharsets.UTF_8),
+                    List.of(quotaKey), List.of("100", "100", "2", "2"));
+            redis.hset(quotaKey, "campaign_credit", "2000"); // Start with exactly one full two-target burst.
+        }
+        var ledger = directory.resolve("mock-acceptances");
+        try (var mock = startHttpMock(ledger.toString())) {
+            var args = claimExperimentArgs("http://127.0.0.1:" + mock.getWebServer().getPort());
+            args.remove("--app.traffic.campaign-rate=50");
+            args.remove("--app.traffic.campaign-burst=50");
+            args.addAll(List.of("--app.traffic.campaign-rate=2", "--app.traffic.campaign-burst=2",
+                    "--spring.datasource.password=" + MYSQL.getPassword()));
+            try (var worker = new SpringApplicationBuilder(NotificationLabApplication.class)
+                    .web(WebApplicationType.NONE).run(args.toArray(String[]::new))) {
+                await().atMost(Duration.ofSeconds(30)).until(() -> committedOffset(app) == 1);
+                var meters = worker.getBean(MeterRegistry.class);
+                assertThat(meters.get("notification.rate.limit.decisions").tag("outcome", "limited").counter().count()).isPositive();
+                assertThat(meters.get("notification.rate.limit.decisions").tag("outcome", "allowed").counter().count()).isEqualTo(7);
+                assertThat(meters.find("notification.worker.campaign.claim.commits").tag("size", "5").counter()).isNull();
+                assertThat(meters.get("notification.worker.campaign.claim.commits").tag("size", "2").counter().count()).isPositive();
+                assertSevenAccepted(mock.getBean(MockPushEndpoint.class), ledger);
+            }
+        }
+    }
+
+    @Test
+    void quotaStateFailureDiscardsReservedPrefix(@TempDir Path directory) throws Exception {
+        publishSevenTargets();
+        var ledger = directory.resolve("mock-acceptances");
+        try (var mock = startHttpMock(ledger.toString());
+             var worker = application(false, "--spring.profiles.active=campaign-flexible", "--app.provider.mode=HTTP",
+                     "--app.provider.http.base-url=http://127.0.0.1:" + mock.getWebServer().getPort(),
+                     "--app.worker.campaign-claim-batch-enabled=true", "--app.worker.campaign-attempt-multirow-enabled=true")) {
+            var checks = new AtomicInteger();
+            var store = (Advised) worker.getBean(WorkerStore.class);
+            store.addAdvice(0, (MethodInterceptor) call -> {
+                var result = call.proceed();
+                if (call.getMethod().getName().equals("claim") && checks.incrementAndGet() == 3) {
+                    try (var redis = new Jedis("127.0.0.1", REDIS.getMappedPort(6379), 3000)) { redis.del(quotaKey); }
+                }
+                return result;
+            });
+            var listener = worker.getBean(KafkaListenerEndpointRegistry.class).getListenerContainer("notification-worker");
+            listener.start();
+            await().atMost(Duration.ofSeconds(20)).until(() -> !listener.isRunning());
+            var meters = worker.getBean(MeterRegistry.class);
+            assertThat(meters.get("notification.rate.limit.decisions").tag("outcome", "allowed").counter().count()).isEqualTo(2);
+            assertThat(meters.get("notification.rate.limit.decisions").tag("outcome", "unavailable").counter().count()).isOne();
+            assertThat(count("SELECT COUNT(*) FROM delivery_attempt")).isZero();
+            assertThat(mock.getBean(MockPushEndpoint.class).stats().requests()).isZero();
+            assertThat(committedOffset(app)).isZero();
+            try (var redis = new Jedis("127.0.0.1", REDIS.getMappedPort(6379), 3000)) {
+                redis.eval(new ClassPathResource("redis/initialize-split-quota.lua").getContentAsString(StandardCharsets.UTF_8),
+                        List.of(quotaKey), List.of("100", "100", "50", "50"));
+            }
+            listener.start();
+            await().atMost(Duration.ofSeconds(30)).until(() -> committedOffset(app) == 1);
+            assertSevenAccepted(mock.getBean(MockPushEndpoint.class), ledger);
+        }
+    }
+
+    @Test
+    void competingOwnerBetweenPermitAndCommitKeepsItsLease(@TempDir Path directory) throws Exception {
+        publishSevenTargets();
+        var ledger = directory.resolve("mock-acceptances");
+        try (var mock = startHttpMock(ledger.toString());
+             var worker = application(false, "--spring.profiles.active=campaign-flexible", "--app.provider.mode=HTTP",
+                     "--app.provider.http.base-url=http://127.0.0.1:" + mock.getWebServer().getPort(),
+                     "--app.worker.campaign-claim-batch-enabled=true", "--app.worker.campaign-attempt-multirow-enabled=true")) {
+            var store = worker.getBean(WorkerStore.class);
+            var competitor = app.getBean(WorkerStore.class);
+            var token = UUID.randomUUID().toString();
+            var competingClaim = new AtomicReference<WorkerStore.Claim>();
+            var campaignId = UUID.fromString(db().queryForObject("SELECT campaign_id FROM campaign_target LIMIT 1", String.class));
+            var third = CampaignTargetIds.of(campaignId, 3);
+            ((Advised) store).addAdvice(0, (MethodInterceptor) call -> {
+                if (call.getMethod().getName().equals("claimCampaignBatch") && competingClaim.get() == null) {
+                    competingClaim.set(competitor.claim(third.notificationId(), (UUID) call.getArguments()[0], token,
+                            third.taskId(), true, true).orElseThrow());
+                }
+                return call.proceed();
+            });
+            var listener = worker.getBean(KafkaListenerEndpointRegistry.class).getListenerContainer("notification-worker");
+            listener.start();
+            var meters = worker.getBean(MeterRegistry.class);
+            await().atMost(Duration.ofSeconds(20)).until(() -> meters.counter("notification.worker.campaign.lease.pauses").count() > 0);
+            assertThat(count("SELECT COUNT(*) FROM delivery_attempt")).isOne();
+            assertThat(count("SELECT COUNT(*) FROM notification WHERE status='QUEUED'")).isEqualTo(6);
+            assertThat(committedOffset(app)).isZero();
+            assertThat(mock.getBean(MockPushEndpoint.class).stats().requests()).isZero();
+            var accepted = worker.getBean(NotificationService.class).attempt(competingClaim.get().notification());
+            competitor.complete(accepted, token);
+            await().atMost(Duration.ofSeconds(50)).until(() -> committedOffset(app) == 1);
+            assertSevenAccepted(mock.getBean(MockPushEndpoint.class), ledger);
+        }
+    }
+
+    @Test
+    void groupedAttemptInsertSkipsTargetsCompletedAfterQuotaAdmission(@TempDir Path directory) throws Exception {
+        publishSevenTargets();
+        var ledger = directory.resolve("mock-acceptances");
+        try (var mock = startHttpMock(ledger.toString());
+             var worker = application(false, "--spring.profiles.active=campaign-flexible", "--app.provider.mode=HTTP",
+                     "--app.provider.http.base-url=http://127.0.0.1:" + mock.getWebServer().getPort(),
+                     "--app.worker.campaign-claim-batch-enabled=true", "--app.worker.campaign-attempt-multirow-enabled=true",
+                     "--app.worker.campaign-event-lookup-batch-enabled=true")) {
+            var campaignId = UUID.fromString(db().queryForObject("SELECT campaign_id FROM campaign_target LIMIT 1", String.class));
+            var competitor = app.getBean(WorkerStore.class);
+            var service = worker.getBean(NotificationService.class);
+            var groups = new AtomicInteger();
+            ((Advised) worker.getBean(WorkerStore.class)).addAdvice(0, (MethodInterceptor) call -> {
+                if (call.getMethod().getName().equals("claimCampaignBatch")) {
+                    // The first group has four new attempts. The final two targets need none.
+                    var completed = groups.getAndIncrement() == 0 ? List.of(3) : List.of(6, 7);
+                    for (int ordinal : completed) {
+                        var target = CampaignTargetIds.of(campaignId, ordinal);
+                        var token = UUID.randomUUID().toString();
+                        var claim = competitor.claim(target.notificationId(), (UUID) call.getArguments()[0], token,
+                                target.taskId(), true, true).orElseThrow();
+                        competitor.complete(service.attempt(claim.notification()), token);
+                    }
+                }
+                return call.proceed();
+            });
+            worker.getBean(KafkaListenerEndpointRegistry.class).getListenerContainer("notification-worker").start();
+            await().atMost(Duration.ofSeconds(30)).until(() -> committedOffset(app) == 1);
+            assertThat(groups.get()).isEqualTo(2);
+            assertSevenAccepted(mock.getBean(MockPushEndpoint.class), ledger);
+            assertThat(count("SELECT COUNT(*) FROM delivery_attempt")).isEqualTo(7);
+        }
+    }
+
+    private ConfigurableApplicationContext eventLookupWorker(int mockPort) {
+        return application(false, "--spring.profiles.active=campaign-flexible", "--app.provider.mode=HTTP",
+                "--app.provider.http.base-url=http://127.0.0.1:" + mockPort, "--app.worker.campaign-claim-batch-enabled=true",
+                "--app.worker.campaign-attempt-multirow-enabled=true", "--app.worker.campaign-event-lookup-batch-enabled=true");
+    }
+
+    @Test
+    void batchEventLookupRejectsPartialMembershipAndReplaysAfterRepair(@TempDir Path directory) throws Exception {
+        var campaign = publishSevenTargets();
+        var other = requested(1);
+        assertThat(run(other).getStatus()).isEqualTo(BatchStatus.COMPLETED);
+        var third = CampaignTargetIds.of(campaign.campaignId(), 3);
+        var event = new CampaignChunk(campaign.campaignId(), 1, 7).eventId();
+        var otherEvent = new CampaignChunk(other.campaignId(), 1, 1).eventId();
+        var ledger = directory.resolve("mock-acceptances");
+        try (var mock = startHttpMock(ledger.toString()); var worker = eventLookupWorker(mock.getWebServer().getPort())) {
+            var provider = mock.getBean(MockPushEndpoint.class);
+            var groups = new AtomicInteger();
+            ((Advised) worker.getBean(WorkerStore.class)).addAdvice(0, (MethodInterceptor) call -> {
+                if (call.getMethod().getName().equals("claimCampaignBatch") && groups.getAndIncrement() == 0) {
+                    assertThat(db().update("UPDATE campaign_target SET event_id=? WHERE notification_id=? AND event_id=?",
+                            otherEvent.toString(), third.notificationId().toString(), event.toString())).isOne();
+                }
+                return call.proceed();
+            });
+            var listener = worker.getBean(KafkaListenerEndpointRegistry.class).getListenerContainer("notification-worker");
+            listener.start();
+            await().atMost(Duration.ofSeconds(25)).until(() -> groups.get() > 0 && !listener.isRunning());
+            assertThat(committedOffset(app)).isZero();
+            assertThat(provider.stats().requests()).isZero();
+            assertThat(count("SELECT COUNT(*) FROM delivery_attempt")).isZero();
+            assertThat(count("SELECT COUNT(*) FROM notification WHERE status='QUEUED' AND worker_token IS NULL")).isEqualTo(8);
+            assertThat(db().update("UPDATE campaign_target SET event_id=? WHERE notification_id=? AND event_id=?",
+                    event.toString(), third.notificationId().toString(), otherEvent.toString())).isOne();
+            listener.start();
+            await().atMost(Duration.ofSeconds(30)).until(() -> committedOffset(app) == 1);
+            assertThat(provider.stats().requests()).isEqualTo(7);
+            assertThat(provider.stats().accepted()).isEqualTo(7);
+            assertThat(count("SELECT COUNT(*) FROM delivery_attempt WHERE attempt_no=1 AND outcome='PROVIDER_ACCEPTED'")).isEqualTo(7);
+            assertMockReceiptsMatch(ledger, 7);
+        }
+    }
+
+    @Test
+    void batchEventLookupLeavesStaleTargetToItsDurableRetry(@TempDir Path directory) throws Exception {
+        var campaign = publishSevenTargets();
+        var third = CampaignTargetIds.of(campaign.campaignId(), 3);
+        var ledger = directory.resolve("mock-acceptances");
+        try (var mock = startHttpMock(ledger.toString()); var worker = eventLookupWorker(mock.getWebServer().getPort())) {
+            var provider = mock.getBean(MockPushEndpoint.class);
+            var competitor = app.getBean(WorkerStore.class);
+            var groups = new AtomicInteger();
+            ((Advised) worker.getBean(WorkerStore.class)).addAdvice(0, (MethodInterceptor) call -> {
+                if (call.getMethod().getName().equals("claimCampaignBatch") && groups.getAndIncrement() == 0) {
+                    var token = UUID.randomUUID().toString();
+                    var claim = competitor.claim(third.notificationId(), (UUID) call.getArguments()[0], token,
+                            third.taskId(), true, true).orElseThrow();
+                    assertThat(competitor.complete(claim.notification().completed(NotificationStatus.RETRYABLE_FAILURE,
+                            null, "PROVIDER_UNAVAILABLE", Instant.now()), token)).isTrue();
+                }
+                return call.proceed();
+            });
+            worker.getBean(KafkaListenerEndpointRegistry.class).getListenerContainer("notification-worker").start();
+            await().atMost(Duration.ofSeconds(30)).until(() -> committedOffset(app) == 1);
+            assertThat(provider.stats().requests()).isEqualTo(6);
+            assertThat(count("SELECT COUNT(*) FROM notification WHERE status='WAITING_RETRY'")).isOne();
+            assertThat(count("SELECT COUNT(*) FROM delivery_attempt")).isEqualTo(7);
+            // Chunk events have generation zero by schema. A retry event can carry a future generation.
+            var retryId = UUID.fromString(db().queryForObject(
+                    "SELECT event_id FROM outbox_event WHERE event_type='NOTIFICATION_RETRY'", String.class));
+            assertThat(db().update("UPDATE outbox_event SET retry_generation=2 WHERE event_id=? AND retry_generation=1",
+                    retryId.toString())).isOne();
+            assertThatThrownBy(() -> competitor.claim(third.notificationId(), retryId, UUID.randomUUID().toString(), third.taskId()))
+                    .isInstanceOf(IllegalStateException.class).hasMessage("Future retry generation");
+            assertThat(count("SELECT COUNT(*) FROM delivery_attempt")).isEqualTo(7);
+            assertThat(db().update("UPDATE outbox_event SET retry_generation=1 WHERE event_id=?", retryId.toString())).isOne();
+            var relay = relay(template());
+            await().atMost(Duration.ofSeconds(30)).until(() -> {
+                relay.relay();
+                return committedOffset(app) == 2;
+            });
+            assertThat(provider.stats().requests()).isEqualTo(7);
+            assertThat(provider.stats().accepted()).isEqualTo(7);
+            assertThat(count("SELECT COUNT(*) FROM delivery_attempt WHERE outcome='PROVIDER_ACCEPTED'")).isEqualTo(7);
+            assertThat(count("SELECT COUNT(*) FROM delivery_attempt WHERE attempt_no=2 AND outcome='PROVIDER_ACCEPTED'")).isOne();
+            assertMockReceiptsMatch(ledger, 7);
+        }
+    }
+
+    @Test
+    void openCircuitStopsTheChunkBeforeASecondClaim() throws Exception {
+        publishSevenTargets();
+        try (var mock = startHttpMock(":memory:", Mode.SERVER_ERROR);
+             var worker = application(true, "--spring.profiles.active=campaign-flexible", "--app.provider.mode=HTTP",
+                     "--app.provider.http.base-url=http://127.0.0.1:" + mock.getWebServer().getPort(),
+                     "--app.worker.campaign-claim-batch-enabled=true", "--app.circuit-breaker.enabled=true",
+                     "--app.circuit-breaker.failure-threshold=1", "--app.circuit-breaker.open-ms=60000")) {
+            var meters = worker.getBean(MeterRegistry.class);
+            await().atMost(Duration.ofSeconds(20)).until(() -> meters.counter("notification.provider.circuit.decisions",
+                    "outcome", "deferred").count() > 0);
+            assertThat(worker.containsBean("campaignClaimBatches")).isFalse();
+            assertThat(meters.find("notification.worker.campaign.claim.commits").counters()).isEmpty();
+            assertThat(count("SELECT COUNT(*) FROM delivery_attempt")).isOne();
+            assertThat(count("SELECT COUNT(*) FROM delivery_task WHERE attempt_count=0")).isEqualTo(6);
+            assertThat(mock.getBean(MockPushEndpoint.class).stats().requests()).isOne();
+            assertThat(committedOffset(app)).isZero();
+        }
+    }
+
+    @Test
+    @Timeout(140)
+    void killAfterClaimCommitBeforeHttpAndRestartWithLiveLeases(@TempDir Path directory) throws Exception {
+        publishSevenTargets();
+        var ledger = directory.resolve("mock-acceptances");
+        try (var mock = startHttpMock(ledger.toString())) {
+            String endpoint = "http://127.0.0.1:" + mock.getWebServer().getPort();
+            var provider = mock.getBean(MockPushEndpoint.class);
+            var marker = directory.resolve("claimed");
+            var log = directory.resolve("claim-worker.log");
+            var cmd = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                    "-Xmx256m", "-cp", System.getProperty("notificationLab.testClasspath"), CampaignClaimExperiment.class.getName()));
+            cmd.addAll(claimExperimentArgs(endpoint));
+            cmd.add("--experiment.hold-after-claim-commit=" + marker);
+            var builder = new ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(log.toFile());
+            builder.environment().put("SPRING_DATASOURCE_PASSWORD", MYSQL.getPassword());
+            var child = builder.start();
+            try {
+                await().atMost(Duration.ofSeconds(40)).until(() -> Files.exists(marker) || !child.isAlive());
+                assertThat(child.isAlive()).as("candidate worker: %s", workerExitDetails(log)).isTrue();
+                assertThat(marker).hasContent("5");
+                assertThat(count("SELECT COUNT(*) FROM delivery_attempt WHERE outcome='STARTED'")).isEqualTo(5);
+                assertThat(count("SELECT COUNT(*) FROM notification WHERE status='QUEUED'")).isEqualTo(2);
+                assertThat(provider.stats().requests()).isZero();
+                assertThat(committedOffset(app)).isZero();
+            } finally {
+                stopCompletionWorker(child);
+            }
+            assertThat(child.exitValue()).isNotZero();
+            assertThat(count("SELECT COUNT(*) FROM notification WHERE status='PROCESSING' AND worker_lease_until > UTC_TIMESTAMP(6)")).isEqualTo(5);
+            try (var replacement = application(true, "--spring.profiles.active=campaign-flexible", "--app.worker.campaign-claim-batch-enabled=true",
+                    "--app.worker.campaign-attempt-multirow-enabled=true",
+                    "--app.worker.campaign-event-lookup-batch-enabled=true",
+                    "--app.provider.mode=HTTP", "--app.provider.http.base-url=" + endpoint,
+                    "--spring.kafka.consumer.properties.session.timeout.ms=6000", "--spring.kafka.consumer.properties.heartbeat.interval.ms=1000")) {
+                var listener = replacement.getBean(KafkaListenerEndpointRegistry.class).getListenerContainer("notification-worker");
+                var meters = replacement.getBean(MeterRegistry.class);
+                await().atMost(Duration.ofSeconds(20)).until(() -> meters.counter("notification.worker.campaign.lease.pauses").count() > 0
+                        || !listener.isRunning());
+                assertThat(listener.isRunning()).as("a live lease must retain the record").isTrue();
+                assertThat(committedOffset(replacement)).isZero();
+                assertThat(provider.stats().requests()).isZero();
+                await().atMost(Duration.ofSeconds(55)).until(() -> !listener.isRunning() || committedOffset(replacement) == 1);
+                assertThat(listener.isRunning()).as("a live lease must defer the uncommitted record").isTrue();
+                assertSevenAccepted(provider, ledger);
+                assertThat(count("SELECT COUNT(*) FROM delivery_attempt WHERE outcome='UNKNOWN' AND attempt_no=1")).isEqualTo(5);
+                assertThat(count("SELECT COUNT(*) FROM delivery_attempt WHERE outcome='PROVIDER_ACCEPTED' AND attempt_no=2")).isEqualTo(5);
+                assertThat(count("SELECT COUNT(*) FROM delivery_attempt")).isEqualTo(12);
             }
         }
     }

@@ -2,9 +2,9 @@ package dev.jinhyeon.notificationlab.worker;
 
 import dev.jinhyeon.notificationlab.campaign.CampaignChunk;
 import dev.jinhyeon.notificationlab.config.TrafficProperties;
+import dev.jinhyeon.notificationlab.notification.JdbcNotificationStore;
 import dev.jinhyeon.notificationlab.notification.Notification;
 import dev.jinhyeon.notificationlab.notification.NotificationStatus;
-import dev.jinhyeon.notificationlab.notification.NotificationStore;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -12,6 +12,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataAccessException;
@@ -23,18 +24,24 @@ import org.springframework.transaction.annotation.Transactional;
 @Profile("!memory & !sync")
 public class WorkerStore {
     private final JdbcTemplate jdbc;
-    private final NotificationStore notifications;
+    private final JdbcNotificationStore notifications;
     private final RetryPolicy retries;
     private final TrafficProperties traffic;
     private final boolean guardedCampaignResultUpdate;
+    private final boolean multirowCampaignAttempts;
+    private final boolean batchCampaignEventLookup;
 
-    public WorkerStore(JdbcTemplate jdbc, NotificationStore notifications, RetryPolicy retries, TrafficProperties traffic,
+    public WorkerStore(JdbcTemplate jdbc, JdbcNotificationStore notifications, RetryPolicy retries, TrafficProperties traffic,
+                       @Value("${app.worker.campaign-attempt-multirow-enabled:false}") boolean multirowCampaignAttempts,
+                       @Value("${app.worker.campaign-event-lookup-batch-enabled:false}") boolean batchCampaignEventLookup,
                        @Value("${app.worker.campaign-guarded-result-update-enabled:false}") boolean guardedCampaignResultUpdate) {
         this.jdbc = jdbc;
         this.notifications = notifications;
         this.retries = retries;
         this.traffic = traffic;
         this.guardedCampaignResultUpdate = guardedCampaignResultUpdate && traffic.lane() == TrafficProperties.Lane.CAMPAIGN;
+        this.multirowCampaignAttempts = multirowCampaignAttempts;
+        this.batchCampaignEventLookup = batchCampaignEventLookup;
     }
 
     public enum Disposition { SEND, EXHAUSTED, NEEDS_PERMIT }
@@ -42,6 +49,71 @@ public class WorkerStore {
         public boolean send() { return disposition == Disposition.SEND; }
         public boolean needsPermit() { return disposition == Disposition.NEEDS_PERMIT; }
     }
+    static final int LEASE_SECONDS = 30;
+    static final int MAX_CAMPAIGN_CLAIMS = 5;
+    record CampaignClaimRequest(UUID notificationId, UUID taskId, String token) { }
+    private record StartedAttempt(String taskId, int number, String token) { }
+    private static final String INSERT_ATTEMPTS =
+            "INSERT INTO delivery_attempt (task_id, attempt_no, lease_token, outcome, started_at) VALUES ";
+    private static final String ATTEMPT_VALUES = "(?, ?, ?, 'STARTED', UTC_TIMESTAMP(6))";
+
+    @Transactional
+    public List<Optional<Claim>> claimCampaignBatch(UUID eventId, List<CampaignClaimRequest> requests) {
+        if (requests.isEmpty() || requests.size() > MAX_CAMPAIGN_CLAIMS) {
+            throw new IllegalArgumentException("Invalid campaign claim count");
+        }
+        try {
+            var attempts = new ArrayList<StartedAttempt>(requests.size());
+            Consumer<StartedAttempt> recordAttempt = multirowCampaignAttempts ? attempts::add : this::insertAttempt;
+            var claims = new ArrayList<Optional<Claim>>(requests.size());
+            Integer batchGeneration = null;
+            for (var request : requests) {
+                var notification = lockNotification(request.notificationId());
+                if (batchCampaignEventLookup && batchGeneration == null) {
+                    // Take the first consistent read after the first notification lock, just as for a single claim.
+                    batchGeneration = campaignEventGeneration(eventId, requests);
+                }
+                int generation = batchGeneration != null ? batchGeneration : eventGeneration(request.notificationId(), eventId, true);
+                claims.add(claimLocked(notification, generation, request.token(), request.taskId(), true, true, recordAttempt));
+            }
+            if (!attempts.isEmpty()) insertAttempts(attempts);
+            return List.copyOf(claims);
+        } catch (DataAccessException failure) {
+            throw claimFailure(failure);
+        }
+    }
+
+    private int campaignEventGeneration(UUID eventId, List<CampaignClaimRequest> requests) {
+        var ids = requests.stream().map(request -> request.notificationId().toString()).distinct().toList();
+        var placeholders = String.join(", ", Collections.nCopies(ids.size(), "?"));
+        var parameters = new ArrayList<String>(ids.size() + 1);
+        parameters.add(eventId.toString());
+        parameters.addAll(ids);
+        var generations = jdbc.queryForList("""
+                SELECT o.retry_generation FROM campaign_target c JOIN outbox_event o ON o.event_id = c.event_id
+                WHERE c.event_id = ? AND o.event_type = 'CAMPAIGN_CHUNK_REQUESTED' AND c.notification_id IN (%s)
+                """.formatted(placeholders), Integer.class, parameters.toArray());
+        // notification_id is unique in campaign_target, and every match joins the same outbox row.
+        if (generations.size() != ids.size()) throw new IllegalStateException("Unknown notification event");
+        return generations.getFirst();
+    }
+
+    private void insertAttempt(StartedAttempt attempt) {
+        jdbc.update(INSERT_ATTEMPTS + ATTEMPT_VALUES, attempt.taskId(), attempt.number(), attempt.token());
+    }
+
+    private void insertAttempts(List<StartedAttempt> attempts) {
+        var values = String.join(", ", Collections.nCopies(attempts.size(), ATTEMPT_VALUES));
+        jdbc.update(INSERT_ATTEMPTS + values, ps -> {
+            int index = 1;
+            for (var attempt : attempts) {
+                ps.setString(index++, attempt.taskId());
+                ps.setInt(index++, attempt.number());
+                ps.setString(index++, attempt.token());
+            }
+        });
+    }
+
     private record Task(String id, int attempts, int limit, int generation) { }
 
     record ChunkTarget(long ordinal, UUID notificationId, UUID taskId, boolean pending) { }
@@ -114,24 +186,30 @@ public class WorkerStore {
     public Optional<Claim> claim(UUID id, UUID eventId, String token, UUID expectedTaskId,
                                  boolean sendPermitted, boolean grouped) {
         try {
-            return claimInTransaction(id, eventId, token, expectedTaskId, sendPermitted, grouped);
+            var notification = lockNotification(id);
+            return claimLocked(notification, eventGeneration(id, eventId, grouped), token, expectedTaskId, sendPermitted, grouped,
+                    this::insertAttempt);
         } catch (DataAccessException failure) {
-            // A commit error from the transaction proxy has an uncertain outcome.
-            if (WorkerDatabaseUnavailable.isConnectionFailure(failure)) throw new WorkerDatabaseUnavailable();
-            throw failure;
+            throw claimFailure(failure);
         }
     }
 
-    private Optional<Claim> claimInTransaction(UUID id, UUID eventId, String token, UUID expectedTaskId,
-                                              boolean sendPermitted, boolean grouped) {
+    // Translate statement failures here. A later commit error from the proxy has an uncertain outcome.
+    private static RuntimeException claimFailure(DataAccessException failure) {
+        return WorkerDatabaseUnavailable.isConnectionFailure(failure) ? new WorkerDatabaseUnavailable() : failure;
+    }
+
+    private Notification lockNotification(UUID id) {
         // One lock order for every claim/completion; no provider I/O while this lock is held.
-        var roles = jdbc.queryForList("SELECT traffic_class FROM notification WHERE notification_id = ? FOR UPDATE",
-                String.class, id.toString());
-        if (roles.isEmpty()) throw new IllegalStateException("Unknown notification");
-        if (!traffic.lane().name().equals(roles.getFirst())) {
+        var locked = notifications.findForUpdate(id)
+                .orElseThrow(() -> new IllegalStateException("Unknown notification"));
+        if (!traffic.lane().name().equals(locked.trafficClass())) {
             throw new IllegalStateException("Worker traffic class mismatch");
         }
-        Notification notification = notifications.find(id).orElseThrow();
+        return locked.notification();
+    }
+
+    private int eventGeneration(UUID id, UUID eventId, boolean grouped) {
         var events = grouped ? jdbc.queryForList("""
                 SELECT o.retry_generation FROM campaign_target c JOIN outbox_event o ON o.event_id = c.event_id
                 WHERE c.notification_id = ? AND c.event_id = ? AND o.event_type = 'CAMPAIGN_CHUNK_REQUESTED'
@@ -140,12 +218,18 @@ public class WorkerStore {
                     AND event_type IN ('NOTIFICATION_REQUESTED', 'NOTIFICATION_RETRY')
                 """, Integer.class, eventId.toString(), id.toString());
         if (events.size() != 1) throw new IllegalStateException("Unknown notification event");
+        return events.getFirst();
+    }
+
+    private Optional<Claim> claimLocked(Notification notification, int eventGeneration, String token, UUID expectedTaskId,
+                                        boolean sendPermitted, boolean grouped, Consumer<StartedAttempt> recordAttempt) {
+        UUID id = notification.notificationId();
         Task task = task(id);
         if (expectedTaskId != null && !expectedTaskId.toString().equals(task.id())) {
             throw new IllegalStateException("Task identity mismatch");
         }
-        if (events.getFirst() < task.generation()) return Optional.empty(); // A durable successor owns this work.
-        if (events.getFirst() > task.generation()) throw new IllegalStateException("Future retry generation");
+        if (eventGeneration < task.generation()) return Optional.empty(); // A durable successor owns this work.
+        if (eventGeneration > task.generation()) throw new IllegalStateException("Future retry generation");
         if (notification.status() != NotificationStatus.QUEUED && notification.status() != NotificationStatus.PROCESSING
                 && notification.status() != NotificationStatus.WAITING_RETRY) {
             return Optional.empty(); // Completed replay never consumes an attempt.
@@ -157,10 +241,15 @@ public class WorkerStore {
             if (!Boolean.TRUE.equals(due)) throw new IllegalStateException("Retry is not due");
         }
         if (notification.status() == NotificationStatus.PROCESSING) {
-            Boolean expired = jdbc.queryForObject("""
-                    SELECT worker_lease_until <= UTC_TIMESTAMP(6) FROM notification WHERE notification_id = ?
-                    """, Boolean.class, id.toString());
-            if (!Boolean.TRUE.equals(expired)) throw new IllegalStateException("Worker lease is active or absent");
+            Long remainingMicros = jdbc.queryForObject("""
+                    SELECT TIMESTAMPDIFF(MICROSECOND, UTC_TIMESTAMP(6), worker_lease_until)
+                    FROM notification WHERE notification_id = ?
+                    """, Long.class, id.toString());
+            if (remainingMicros == null) throw new IllegalStateException("Worker lease is active or absent");
+            if (remainingMicros > 0) {
+                if (grouped) throw new ActiveCampaignLease(remainingMicros);
+                throw new IllegalStateException("Worker lease is active or absent");
+            }
         }
         // Return before any writes. Redis admission happens after this transaction releases its locks.
         // The next claim revalidates identity/generation/status/lease under the same lock order.
@@ -186,14 +275,26 @@ public class WorkerStore {
         }
         jdbc.update("""
                 UPDATE notification SET status = 'PROCESSING', worker_token = ?, error_code = NULL,
-                    worker_lease_until = TIMESTAMPADD(SECOND, 30, UTC_TIMESTAMP(6)) WHERE notification_id = ?
-                """, token, id.toString());
+                    worker_lease_until = TIMESTAMPADD(SECOND, ?, UTC_TIMESTAMP(6)) WHERE notification_id = ?
+                """, token, LEASE_SECONDS, id.toString());
         jdbc.update("UPDATE delivery_task SET attempt_count = attempt_count + 1, next_attempt_at = NULL WHERE task_id = ?", task.id());
-        jdbc.update("""
-                INSERT INTO delivery_attempt (task_id, attempt_no, lease_token, outcome, started_at)
-                VALUES (?, ?, ?, 'STARTED', UTC_TIMESTAMP(6))
-                """, task.id(), task.attempts() + 1, token);
-        return Optional.of(new Claim(notifications.find(id).orElseThrow(), Disposition.SEND));
+        recordAttempt.accept(new StartedAttempt(task.id(), task.attempts() + 1, token));
+        // The row stays locked. Of the fields exposed by Notification, the UPDATE changes only status and error_code.
+        var processing = new Notification(notification.notificationId(), notification.recipientId(),
+                notification.title(), notification.body(), NotificationStatus.PROCESSING,
+                notification.providerMessageId(), null, notification.createdAt(), notification.completedAt());
+        return Optional.of(new Claim(processing, Disposition.SEND));
+    }
+
+    static final class ActiveCampaignLease extends RuntimeException {
+        private final long delayMs;
+
+        ActiveCampaignLease(long remainingMicros) {
+            super("Campaign target still has an active worker lease");
+            delayMs = Math.min(30_000L, Math.ceilDiv(remainingMicros, 1000L));
+        }
+
+        long delayMs() { return delayMs; }
     }
 
     private Task task(UUID id) {

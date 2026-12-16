@@ -1261,7 +1261,12 @@ class AsyncNotificationTest {
         UUID retryEvent = UUID.fromString(jdbc().queryForObject(
                 "SELECT event_id FROM outbox_event WHERE retry_generation = 1", String.class));
         var store = app.getBean(WorkerStore.class);
+        var notifications = app.getBean(JdbcNotificationStore.class);
+        assertThat(notifications.find(UUID.fromString(id)).orElseThrow().errorCode()).isNotNull();
         var claim = store.claim(UUID.fromString(id), retryEvent, "active-retry").orElseThrow();
+        assertThat(claim.send()).isTrue();
+        assertThat(claim.notification().errorCode()).isNull();
+        assertThat(claim.notification()).isEqualTo(notifications.find(UUID.fromString(id)).orElseThrow());
         kafka().send(topic, id, original).get(10, TimeUnit.SECONDS);
         awaitCommitted(3);
         assertThat(container().isRunning()).isTrue();

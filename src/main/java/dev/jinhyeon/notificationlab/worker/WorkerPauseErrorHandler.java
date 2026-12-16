@@ -85,6 +85,9 @@ public class WorkerPauseErrorHandler extends CommonContainerStoppingErrorHandler
         ensureRunning();
         Throwable cause = failure;
         for (int depth = 0; cause != null && depth < 8; depth++, cause = cause.getCause()) {
+            if (cause instanceof WorkerStore.ActiveCampaignLease lease) {
+                return defer(failure, record, consumer, container, lease.delayMs(), "campaign.lease");
+            }
             if (cause instanceof NotificationWorker.ChunkDeferred) {
                 return defer(failure, record, consumer, container, 10, "campaign.chunk");
             }

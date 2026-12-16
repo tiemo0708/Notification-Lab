@@ -74,6 +74,18 @@ public class JdbcNotificationStore implements NotificationStore {
                 ROW_MAPPER, notificationId.toString()).stream().findFirst();
     }
 
+    public record LockedNotification(Notification notification, String trafficClass) { }
+
+    /** Reads the row under a write lock in the caller's transaction. */
+    public Optional<LockedNotification> findForUpdate(UUID notificationId) {
+        return jdbc.query("""
+                SELECT notification_id, recipient_id, title, body, status, provider_message_id,
+                       error_code, created_at, completed_at, traffic_class
+                FROM notification WHERE notification_id = ? FOR UPDATE
+                """, (rs, row) -> new LockedNotification(ROW_MAPPER.mapRow(rs, row), rs.getString("traffic_class")),
+                notificationId.toString()).stream().findFirst();
+    }
+
     public Optional<Notification> findByIdempotencyKey(String key) {
         return jdbc.query("SELECT * FROM notification WHERE idempotency_key = ?",
                 ROW_MAPPER, keyBytes(key)).stream().findFirst();
