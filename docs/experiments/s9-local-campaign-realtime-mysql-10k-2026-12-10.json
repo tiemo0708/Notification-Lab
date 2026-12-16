@@ -1,0 +1,302 @@
+{
+  "conditions": {
+    "environment": {
+      "images": {
+        "mysql": "mysql:8.4.8",
+        "kafka": "apache/kafka:4.0.2",
+        "redis": "redis:7.4.11-alpine",
+        "app": "eclipse-temurin:21-jre"
+      },
+      "imageIds": {
+        "mysql": "sha256:6bcfd5ef06fdf8de754cd4a1f18991f84b2fccd10f26c8b15755597ff690468f",
+        "kafka": "sha256:d6d91fc218402c6de180183ec7bab31599ecf316810a6e232ac880db00812900",
+        "redis": "sha256:ec4f171e9ff071bb2a1c936057d3be00206069b028b6c0d61df2477e1dd02c42",
+        "app": "sha256:8cc62d631faba61f72d3a2892781669474e2c23a0f44eade44db1a0bf2ad6eb0"
+      },
+      "docker": {
+        "vcpus": 10,
+        "memoryBytes": 8319438848,
+        "cgroup": "2",
+        "architecture": "aarch64"
+      }
+    },
+    "runtime": {
+      "lib": {
+        "files": 121,
+        "sha256": "b1aaaa2bf8f03d88b72211c1f4436701e95211c397b0e540a35b69cf88a9bf3f"
+      },
+      "classes": {
+        "files": 400,
+        "sha256": "f83ad1ea66cd2923ee97cd2913b72650a349e55d3c754c6a4539c31a737629dd"
+      }
+    },
+    "flags": [
+      "-Xms128m",
+      "-Xmx768m",
+      "-XX:ActiveProcessorCount=4",
+      "-Djunit.jupiter.execution.timeout.test.method.default=10m",
+      "-Dcampaign.delivery.load=false",
+      "-Dcampaign.delivery.targets=10000",
+      "-Dcampaign.delivery.partitionComparison=true",
+      "-Dcampaign.delivery.consumerComparison=true",
+      "-Dcampaign.delivery.resultCommitSize=10",
+      "-Dcampaign.delivery.apiTiming=true",
+      "-Dcampaign.delivery.campaignWorkerDbTiming=true",
+      "-Dcampaign.delivery.transientQuotaRecovery=true",
+      "-Dapp.worker.campaign-claim-batch-enabled=true",
+      "-Dapp.worker.campaign-attempt-multirow-enabled=true",
+      "-Dapp.worker.campaign-event-lookup-batch-enabled=false",
+      "-Dcampaign.delivery.mysqlCpuLimit=2",
+      "-Dcampaign.delivery.campaignRate=1000",
+      "-Dcampaign.delivery.claimBatchSize=10",
+      "-Dcampaign.delivery.httpBatchSize=5",
+      "-Dcampaign.delivery.workerWriteLimit=1",
+      "-Dcampaign.delivery.workerHttpLimit=2",
+      "-Dapp.worker.campaign-preload-enabled=true",
+      "-Dapp.worker.campaign-preload-discovery-delay-ms=10000",
+      "-Dapp.worker.campaign-guarded-result-update-enabled=false",
+      "-Dapp.worker.campaign-precheck-batch-enabled=true",
+      "-Dcampaign.delivery.httpCpuWindow=true",
+      "-Dcampaign.delivery.isolatedRoles=true",
+      "-Dcampaign.delivery.warmHttpTiming=true",
+      "-Dcampaign.delivery.campaignConsumers=2",
+      "-Dcampaign.delivery.campaignPartitions=4",
+      "-Dcampaign.delivery.scheduleLeadSeconds=100",
+      "-Dcampaign.delivery.balancedPartitionRouting=true",
+      "-Dcampaign.delivery.twoWorkerProcesses=true",
+      "-Dcampaign.delivery.observeUnforced=true"
+    ],
+    "peerExperimentFlags": [
+      "-Dcampaign.delivery.load=false",
+      "-Dcampaign.delivery.targets=10000",
+      "-Dcampaign.delivery.partitionComparison=true",
+      "-Dcampaign.delivery.consumerComparison=true",
+      "-Dcampaign.delivery.resultCommitSize=10",
+      "-Dcampaign.delivery.apiTiming=true",
+      "-Dcampaign.delivery.campaignWorkerDbTiming=true",
+      "-Dcampaign.delivery.transientQuotaRecovery=true",
+      "-Dapp.worker.campaign-claim-batch-enabled=true",
+      "-Dapp.worker.campaign-attempt-multirow-enabled=true",
+      "-Dapp.worker.campaign-event-lookup-batch-enabled=false",
+      "-Dcampaign.delivery.mysqlCpuLimit=2",
+      "-Dcampaign.delivery.campaignRate=1000",
+      "-Dcampaign.delivery.claimBatchSize=10",
+      "-Dcampaign.delivery.httpBatchSize=5",
+      "-Dcampaign.delivery.workerWriteLimit=1",
+      "-Dcampaign.delivery.workerHttpLimit=2",
+      "-Dapp.worker.campaign-preload-enabled=true",
+      "-Dapp.worker.campaign-preload-discovery-delay-ms=10000",
+      "-Dapp.worker.campaign-guarded-result-update-enabled=false",
+      "-Dapp.worker.campaign-precheck-batch-enabled=true",
+      "-Dcampaign.delivery.httpCpuWindow=true",
+      "-Dcampaign.delivery.mockMemoryProfile=true",
+      "-Dcampaign.delivery.isolatedRoles=true",
+      "-Dcampaign.delivery.warmHttpTiming=true",
+      "-Dcampaign.delivery.campaignConsumers=2",
+      "-Dcampaign.delivery.campaignPartitions=4",
+      "-Dcampaign.delivery.scheduleLeadSeconds=100",
+      "-Dcampaign.delivery.balancedPartitionRouting=true",
+      "-Dcampaign.delivery.twoWorkerProcesses=true",
+      "-Dcampaign.delivery.observeUnforced=true"
+    ],
+    "campaignRate": 1000,
+    "receiptStorage": "volume",
+    "durability": {
+      "logBin": 1,
+      "syncBinlog": 1,
+      "innodbFlushLogAtCommit": 1,
+      "innodbBufferPoolSize": 536870912
+    }
+  },
+  "runs": [
+    {
+      "layout": "shared",
+      "startUtc": "2026-12-10T05:30:25.348924+00:00",
+      "finishUtc": "2026-12-10T05:33:15.618454+00:00",
+      "mysqlResources": {
+        "mysql": {
+          "cpuNano": 2000000000,
+          "memoryBytes": 2147483648,
+          "cpuSet": "0-3"
+        }
+      },
+      "sameMysqlServerUuid": true,
+      "acceptanceMs": {
+        "first": 436.41213,
+        "p95": 15042.977303,
+        "last": 15857.863512
+      },
+      "acceptedPerSecond": 630.6019718502922,
+      "http": {
+        "mockObservedRequests": 2110,
+        "workerCallAttempts": 2110,
+        "itemAttemptsAtMock": 10000,
+        "singleRequests": 0,
+        "batchRequests": 2110,
+        "batchRequestsBySize": {
+          "1": 64,
+          "2": 40,
+          "3": 54,
+          "4": 66,
+          "5": 1886
+        },
+        "meanItemsPerRequest": 4.739336492890995,
+        "mockObservedPeak": 4
+      },
+      "workerHttpPeaks": {
+        "campaign-a": 2,
+        "campaign-b": 2
+      },
+      "realtimeApi": {
+        "count": 71,
+        "meanMs": 19.246514126760562,
+        "p95Ms": 52.679959,
+        "over50Ms": 4,
+        "metP95Goal": false,
+        "jdbcCommit": {
+          "count": 71,
+          "meanMs": 2.7168579436619718,
+          "p95Ms": 7.732334
+        }
+      },
+      "mysqlWaits": {
+        "shared": {
+          "commit": {
+            "count": 6526,
+            "totalMs": 6248.021246,
+            "meanMs": 0.9574044201654919
+          },
+          "groupCompletionWait": {
+            "count": 72,
+            "totalMs": 108.044015394,
+            "meanMs": 1.5006113249166666
+          }
+        }
+      },
+      "reconciliation": {
+        "campaign": 10000,
+        "warm": 2400,
+        "realtime": 121,
+        "matchedReceipts": 12521,
+        "lost": 0,
+        "duplicateAcceptances": 0,
+        "idempotentReplays": 0,
+        "outboxMatched": 245,
+        "repeatedKafkaEvents": 0,
+        "lag": 0,
+        "dlq": 0
+      },
+      "junit": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "temporaryDockerResourcesRemoved": true,
+      "rawReportSha256": "fd63f7e423bab646f1a5cae5cb1c8d80b43174b9f1ecc7c86b6adf4d2ea6ad3a",
+      "checkpointSha256": "5022b1ef6db326329d56c9cc5a6d673000581f1b83eb19f74ef3b3602082f113"
+    },
+    {
+      "layout": "dedicated",
+      "startUtc": "2026-12-10T05:33:18.357531+00:00",
+      "finishUtc": "2026-12-10T05:35:39.636132+00:00",
+      "mysqlResources": {
+        "mysql": {
+          "cpuNano": 2000000000,
+          "memoryBytes": 2147483648,
+          "cpuSet": "0-3"
+        },
+        "mysql-realtime": {
+          "cpuNano": 1000000000,
+          "memoryBytes": 1073741824,
+          "cpuSet": "0-3"
+        }
+      },
+      "sameMysqlServerUuid": false,
+      "acceptanceMs": {
+        "first": 251.35321,
+        "p95": 14781.378383,
+        "last": 16168.167217
+      },
+      "acceptedPerSecond": 618.4992934440653,
+      "http": {
+        "mockObservedRequests": 2109,
+        "workerCallAttempts": 2109,
+        "itemAttemptsAtMock": 10000,
+        "singleRequests": 0,
+        "batchRequests": 2109,
+        "batchRequestsBySize": {
+          "1": 52,
+          "2": 58,
+          "3": 57,
+          "4": 49,
+          "5": 1893
+        },
+        "meanItemsPerRequest": 4.74158368895211,
+        "mockObservedPeak": 4
+      },
+      "workerHttpPeaks": {
+        "campaign-a": 2,
+        "campaign-b": 2
+      },
+      "realtimeApi": {
+        "count": 73,
+        "meanMs": 17.93782416438356,
+        "p95Ms": 31.177584,
+        "over50Ms": 3,
+        "metP95Goal": true,
+        "jdbcCommit": {
+          "count": 73,
+          "meanMs": 2.3027996712328767,
+          "p95Ms": 6.496542
+        }
+      },
+      "mysqlWaits": {
+        "campaign": {
+          "commit": {
+            "count": 5497,
+            "totalMs": 5413.128339,
+            "meanMs": 0.9847422847007459
+          },
+          "groupCompletionWait": {
+            "count": 22,
+            "totalMs": 52.858629952,
+            "meanMs": 2.402664997818182
+          }
+        },
+        "realtime": {
+          "commit": {
+            "count": 1195,
+            "totalMs": 811.464523,
+            "meanMs": 0.679049810041841
+          },
+          "groupCompletionWait": {
+            "count": 0,
+            "totalMs": 0.0,
+            "meanMs": null
+          }
+        }
+      },
+      "reconciliation": {
+        "campaign": 10000,
+        "warm": 2400,
+        "realtime": 123,
+        "matchedReceipts": 12523,
+        "lost": 0,
+        "duplicateAcceptances": 0,
+        "idempotentReplays": 0,
+        "outboxMatched": 247,
+        "repeatedKafkaEvents": 0,
+        "lag": 0,
+        "dlq": 0
+      },
+      "junit": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "temporaryDockerResourcesRemoved": true,
+      "rawReportSha256": "2fdd2074af95e122defd62fa391b2f81c39974467ef8c9c9fb39ad3227e780f1",
+      "checkpointSha256": "a1baf99841a88b05c4aa49461a9fcf689ea21feb775a730446fa2b469a9cb97c"
+    }
+  ]
+}

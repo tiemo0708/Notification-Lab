@@ -1,0 +1,53 @@
+--- a/CampaignDeliveryPilotTest.java
++++ b/CampaignDeliveryPilotTest.java
+@@ -95,6 +95,8 @@
+     private int relayInstances;
+     private int campaignConsumers = 3;
+     private int completionSize;
++    private final int campaignRate = Integer.parseInt(System.getProperty("campaign.delivery.campaignRate", "200"));
++    private final int totalRate = 800 + campaignRate;
+     private ApiRequestTiming apiRequestTiming;
+     private ApiDbObservation apiDbObservation;
+     private ApiFailurePilotSupport failureSupport;
+@@ -130,6 +132,7 @@
+         int targets = Integer.getInteger("campaign.delivery.targets", 10_000);
+         completionSize = Integer.getInteger("campaign.delivery.resultCommitSize", 1);
+         assertThat(completionSize).isIn(1, 5);
++        assertThat(campaignRate).isIn(200, 1000);
+         ApiFailureObservationPlan observation = failureWindow ? new ApiFailureObservationPlan(
+                 ApiFailureObservationPlan.Profile.valueOf(System.getProperty("campaign.delivery.failureProfile", "PILOT")),
+                 ApiFailurePilotSupport.Mode.valueOf(System.getProperty("campaign.delivery.failureMode", "NONE"))) : null;
+@@ -190,7 +193,7 @@
+         report.put("verificationVersion", "paged-latency-and-target-mapping-v2");
+         report.put("diagnosticsVersion", "live-pools-and-cgroup-counters-v1");
+         report.put("redisConnectionsPerLane", Map.of("CAMPAIGN", 4, "REALTIME", 3));
+-        var settings = new LinkedHashMap<String, Object>(Map.of("totalRate", 1000, "totalBurst", 100, "campaignRate", 200,
++        var settings = new LinkedHashMap<String, Object>(Map.of("totalRate", totalRate, "totalBurst", 100, "campaignRate", campaignRate,
+                 "campaignBurst", 20, "workersPerLane", 3, "httpConnectionsPerLane", Map.of("CAMPAIGN", 4, "REALTIME", 3),
+                 "probeDelayMillis", 200, "baselineProbes", BASELINE_PROBES, "mockDelayMillis", 1));
+         if (consumerComparison) {
+@@ -265,8 +268,10 @@
+             }
+             try (var connection = new Jedis("127.0.0.1", redis.getMappedPort(6379))) {
+                 assertThat(connection.eval(new ClassPathResource("redis/initialize-split-quota.lua")
+-                        .getContentAsString(StandardCharsets.UTF_8), List.of(quotaKey), List.of("1000", "100", "200", "20")))
++                        .getContentAsString(StandardCharsets.UTF_8), List.of(quotaKey), List.of(String.valueOf(totalRate), "100", String.valueOf(campaignRate), "20")))
+                         .isEqualTo("QUOTA_INITIALIZED_EMPTY");
++                assertThat(connection.hmget(quotaKey, "rate", "burst", "campaign_rate", "campaign_burst"))
++                        .containsExactly(String.valueOf(totalRate), "100", String.valueOf(campaignRate), "20");
+             }
+             var audit = new Audit(campaignId, targets, maxProbes);
+             var mockApplication = new SpringApplication(MockServerApplication.class, AuditConfiguration.class);
+@@ -592,10 +597,10 @@
+                         "--app.worker.campaign-completion-batch-enabled=" + (lane.equals("CAMPAIGN") && completionSize == 5),
+                         "--app.campaign.batch.chunk-size=100", "--app.async.relay-enabled=" + (live && !(lane.equals("CAMPAIGN") && relayInstances > 0)), "--app.async.worker-enabled=" + live,
+                         "--app.traffic.split-enabled=true", "--app.traffic.lane=" + lane,
+-                        "--app.traffic.campaign-rate=200", "--app.traffic.campaign-burst=20",
++                        "--app.traffic.campaign-rate=" + campaignRate, "--app.traffic.campaign-burst=20",
+                         "--app.rate-limit.transient-recovery-enabled=" + Boolean.getBoolean("campaign.delivery.transientQuotaRecovery"),
+                         "--app.rate-limit.client-enabled=true", "--app.rate-limit.pause-enabled=true", "--app.rate-limit.max-connections=" + (lane.equals("CAMPAIGN") ? 4 : 3),
+-                        "--app.rate-limit.rate-per-second=1000", "--app.rate-limit.burst=100",
++                        "--app.rate-limit.rate-per-second=" + totalRate, "--app.rate-limit.burst=100",
+                         "--app.rate-limit.port=" + redis.getMappedPort(6379), "--app.rate-limit.key=" + quotaKey,
+                         "--spring.datasource.url=" + jdbcUrl, "--spring.datasource.username=" + dbUser,
+                         "--spring.datasource.password=" + dbPassword, "--spring.datasource.hikari.maximum-pool-size=4",

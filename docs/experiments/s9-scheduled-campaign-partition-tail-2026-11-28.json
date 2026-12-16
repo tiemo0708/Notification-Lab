@@ -1,0 +1,160 @@
+{
+  "dateKst": "2026-11-28",
+  "applicationCommit": "027f254aceedf421013f5aac213ead2bf63173f6",
+  "metric": "Unique HTTP Mock HTTP 202 response completion from scheduledAt, and Kafka group committed offset observed by polling",
+  "seoul100kExistingRun": {
+    "rawReportSha256": "0f2b3acca4aeb37898b761d56adcafa5c371065ce6507c717de0fc99d987dd28",
+    "campaignRequestRecordsByPartition": [
+      324,
+      325,
+      351
+    ],
+    "midRun": {
+      "startSeconds": 102.168978085,
+      "endSeconds": 797.85715751,
+      "dbCompletionsPerSecond": 101.88041438131268,
+      "activeWorkerSampleCounts": {
+        "3": 311,
+        "2": 1
+      },
+      "sampleCount": 312
+    },
+    "tail": {
+      "startSeconds": 980.768173464,
+      "endSeconds": 1046.172519339,
+      "dbCompletionsPerSecond": 43.513928041406324,
+      "activeWorkerSampleCounts": {
+        "3": 1,
+        "2": 1,
+        "1": 29,
+        "0": 1
+      },
+      "sampleCount": 32
+    },
+    "sampledPartitionCommitHistoryAvailable": false
+  },
+  "local10000FreshRun": {
+    "rawReportSha256": "b65be920f6b5d530dc20fc96a908875097492ac42f71e408a86a8991a41ce804",
+    "testSourceSha256": "639383c17c1d860780b9c9bbacca87dc4cc412a0cc56c06f0fc8b65f07e51881",
+    "workers": 3,
+    "campaignRequestPartitionCount": 3,
+    "campaignRequestRecordsByPartition": [
+      36,
+      31,
+      33
+    ],
+    "campaignTargetCount": 10000,
+    "campaignAllowancePerSecond": 200,
+    "campaignTargetsPerRecord": 100,
+    "realtimeProbeDelayAfterResponseMs": 200,
+    "mySqlDurability": {
+      "campaign": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      },
+      "realtime": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      }
+    },
+    "kafkaPartitionAcceptanceElapsedMs": [
+      {
+        "lastMs": 75928.632,
+        "p95Ms": 73359.087,
+        "partition": 0,
+        "firstMs": 218.743,
+        "targets": 3600
+      },
+      {
+        "lastMs": 68296.125,
+        "p95Ms": 65256.093,
+        "partition": 1,
+        "firstMs": 144.764,
+        "targets": 3100
+      },
+      {
+        "lastMs": 71595.005,
+        "p95Ms": 68711.052,
+        "partition": 2,
+        "firstMs": 120.149,
+        "targets": 3300
+      }
+    ],
+    "wholeCampaignAcceptanceElapsedMs": {
+      "p95Target": 9500,
+      "p95AcceptedAtUtc": "2026-11-28T14:30:24.917153Z",
+      "p95": 69917.153,
+      "first": 120.149,
+      "firstAcceptedAtUtc": "2026-11-28T14:29:15.120149Z",
+      "last": 75928.632
+    },
+    "kafkaPartitionLastCommitObservation": [
+      {
+        "partition": 0,
+        "lastObservedIncompleteSeconds": 74.665473375,
+        "firstObservedFullyCommittedSeconds": 77.358540292
+      },
+      {
+        "partition": 1,
+        "lastObservedIncompleteSeconds": 66.258185584,
+        "firstObservedFullyCommittedSeconds": 68.370031167
+      },
+      {
+        "partition": 2,
+        "lastObservedIncompleteSeconds": 70.475618167,
+        "firstObservedFullyCommittedSeconds": 72.576698959
+      }
+    ],
+    "lastPartition": 0,
+    "lastOnlyMockAcceptanceSeconds": 4.333626999999993,
+    "offsetSamplesInLastOnlyMockWindow": 2,
+    "offsetSamplesOnlyLastPartitionIncompleteInThatWindow": 2,
+    "activeWorkerSampleCountsInThatWindow": {
+      "1": 2
+    },
+    "mixedRealtimeApiP95Ms": 13.299,
+    "mixedRealtimeProbes": 357,
+    "httpAudit": {
+      "uniqueRealtime": 407,
+      "uniqueCampaign": 10000,
+      "duplicates": 0,
+      "invalid": 0
+    },
+    "verifiedCampaignDbAccepted": 10000,
+    "verifiedRealtimeDbAccepted": 407,
+    "verifiedTargetMappings": 10000,
+    "campaignRetryAndDlqRecordCount": 0,
+    "kafkaAllOffsetsMatch": true,
+    "junit": {
+      "executed": 1,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "discardedLocalRun": {
+    "reason": "Mac clamshell sleep during campaign drain, then campaign consumers exceeded 60000 ms max.poll.interval.ms and failed the group offset commit",
+    "sleepSeconds": 193,
+    "lastCampaignDbCompletionSample": 9214,
+    "junit": {
+      "executed": 1,
+      "passed": 0,
+      "failed": 1,
+      "skipped": 0
+    }
+  },
+  "offlineKeyReplay": {
+    "kafkaClientVersion": "3.9.2",
+    "seoul100kCountsWithFourPartitions": [
+      247,
+      242,
+      257,
+      254
+    ],
+    "liveFourPartitionThroughputMeasured": false
+  }
+}

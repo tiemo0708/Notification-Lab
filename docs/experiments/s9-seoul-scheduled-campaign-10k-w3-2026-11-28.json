@@ -1,0 +1,127 @@
+{
+  "dateKst": "2026-11-28",
+  "region": "ap-northeast-2",
+  "applicationCommit": "027f254aceedf421013f5aac213ead2bf63173f6",
+  "scope": "Scheduled synthetic campaign with HTTP Mock, one fresh run per layout, 3 campaign workers in both",
+  "executionOrder": [
+    "shared database",
+    "split database"
+  ],
+  "acceptanceDefinition": "Elapsed from scheduledAt to unique HTTP Mock 202 response completion",
+  "campaignAllowancePerSecond": 200,
+  "completionCommitBatchMax": 1,
+  "mixedRealtimeProbeDelayAfterResponseMs": 200,
+  "campaignPartitions": 3,
+  "commonRealtimeWindowMs": 117117.119381,
+  "mysqlDurability": {
+    "campaign": {
+      "logBin": 1,
+      "syncBinlog": 1,
+      "innodbFlushLogAtCommit": 1,
+      "innodbBufferPoolSize": 536870912
+    },
+    "realtime": {
+      "logBin": 1,
+      "syncBinlog": 1,
+      "innodbFlushLogAtCommit": 1,
+      "innodbBufferPoolSize": 536870912
+    }
+  },
+  "applicationHost": {
+    "instanceType": "m7i-flex.large",
+    "zone": "ap-northeast-2d",
+    "kernel": "7.0.0-1018-aws"
+  },
+  "separateRealtimeMysqlHost": {
+    "instanceType": "t3.small",
+    "zone": "ap-northeast-2c",
+    "route": "same VPC private IPv4"
+  },
+  "cases": [
+    {
+      "database": "SHARED_INSTANCE",
+      "workers": 3,
+      "targets": 10000,
+      "scheduledAtUtc": "2026-11-28T01:36:09Z",
+      "preparedAtUtc": "2026-11-28T01:35:09.044227Z",
+      "mockAcceptanceElapsedMs": {
+        "p95AcceptedAtUtc": "2026-11-28T01:38:02.368731842Z",
+        "p95": 113368.731842,
+        "first": 226.292585,
+        "firstAcceptedAtUtc": "2026-11-28T01:36:09.226292585Z",
+        "last": 123152.483134,
+        "p95Target": 9500
+      },
+      "dbCompleteSeconds": 123.242749102,
+      "realtimeFullWindowCount": 534,
+      "realtimeFullWindowP95Ms": 32.346581,
+      "realtimeCommonWindowCount": 506,
+      "realtimeCommonWindowP95Ms": 32.560185999999995,
+      "realtimeCommonWindowCommitP95Ms": 9.6854,
+      "kafkaAllOffsetsMatch": true,
+      "audit": {
+        "uniqueCampaign": 10000,
+        "duplicates": 0,
+        "invalid": 0,
+        "uniqueRealtime": 584
+      },
+      "case": "shared",
+      "preparationSeconds": 22.457350756,
+      "realtimeWorkers": 3,
+      "campaignRequestPartitionRecordCounts": {
+        "2": 33,
+        "1": 31,
+        "0": 36
+      }
+    },
+    {
+      "database": "EXTERNAL_INSTANCE",
+      "workers": 3,
+      "targets": 10000,
+      "scheduledAtUtc": "2026-11-28T01:40:20Z",
+      "preparedAtUtc": "2026-11-28T01:39:19.580775Z",
+      "mockAcceptanceElapsedMs": {
+        "p95Target": 9500,
+        "p95AcceptedAtUtc": "2026-11-28T01:42:07.766237426Z",
+        "p95": 107766.237426,
+        "first": 214.498846,
+        "firstAcceptedAtUtc": "2026-11-28T01:40:20.214498846Z",
+        "last": 117117.119381
+      },
+      "dbCompleteSeconds": 117.193400623,
+      "realtimeFullWindowCount": 507,
+      "realtimeFullWindowP95Ms": 28.962339,
+      "realtimeCommonWindowCount": 507,
+      "realtimeCommonWindowP95Ms": 28.962339,
+      "realtimeCommonWindowCommitP95Ms": 8.067587,
+      "kafkaAllOffsetsMatch": true,
+      "audit": {
+        "uniqueRealtime": 557,
+        "uniqueCampaign": 10000,
+        "duplicates": 0,
+        "invalid": 0
+      },
+      "case": "split",
+      "preparationSeconds": 22.430433503,
+      "realtimeWorkers": 3,
+      "campaignRequestPartitionRecordCounts": {
+        "2": 33,
+        "1": 31,
+        "0": 36
+      }
+    }
+  ],
+  "differencesSplitMinusShared": {
+    "campaign95PercentAcceptMs": -5602.494415999987,
+    "campaign95PercentAcceptPercent": -4.941833894559291,
+    "realtimeP95MsCommonWindow": -3.5978469999999945,
+    "realtimeCommitP95MsCommonWindow": -1.617813
+  },
+  "cleanup": {
+    "experimentContainersStopped": true,
+    "dedicatedDockerDaemonStopped": true,
+    "temporarySshAndMysqlRulesRemoved": true,
+    "originalInboundRuleCount": 2,
+    "bothExistingEc2InstancesStopped": true
+  }
+}

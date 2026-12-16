@@ -1,0 +1,55 @@
+--- a/CampaignDeliveryPilotTest.java
++++ b/CampaignDeliveryPilotTest.java
+@@ -100,6 +100,7 @@
+     private ApiRequestTiming apiRequestTiming;
+     private ApiDbObservation apiDbObservation;
+     private ApiFailurePilotSupport failureSupport;
++    private CampaignClaimCommitHistory claimHistory;
+     private final Map<String, DeliveryTiming> timings = new LinkedHashMap<>();
+ 
+     @Test
+@@ -309,7 +310,9 @@
+                         report.put("campaignRequestPartitionProgress", partitionProgress);
+                         var samples = new ArrayList<Map<String, Object>>();
+                         report.put("samples", samples);
+-                        try (var campaign = application(mysql, kafka, redis, "CAMPAIGN", true);
++                        try (var probe = claimHistory = Boolean.getBoolean("campaign.delivery.claimCommitHistory")
++                                     ? new CampaignClaimCommitHistory(DriverManager.getConnection(mysql.getJdbcUrl(), "root", mysql.getPassword())) : null;
++                             var campaign = application(mysql, kafka, redis, "CAMPAIGN", true);
+                              var relays = scaling ? CampaignRelayGroup.start(campaign, relayInstances) : null) {
+                             try (var mysqlObserver = DriverManager.getConnection(mysql.getJdbcUrl(), "root", mysql.getPassword())) {
+                                 ready(campaign);
+@@ -462,6 +465,12 @@
+                 assertThat(snapshot).containsEntry("activeCalls", 0).containsEntry("pools", 1)
+                         .containsEntry("poolsClosed", true).containsEntry("wrappedConsumers", campaignConsumers);
+                 report.put("campaignWorkerDbTiming", snapshot);
++                if (claimHistory != null) {
++                    var history = claimHistory.snapshot();
++                    report.put("claimCommitHistory", history);
++                    assertThat(history).containsEntry("successfulJdbcCommits", targets).containsEntry("errors", 0)
++                            .containsEntry("matched", Math.min(200, targets / 50)).containsEntry("unmatched", 0);
++                }
+             }
+         } catch (Exception | AssertionError failure) {
+             primaryFailure = failure;
+@@ -495,7 +504,10 @@
+     private MySQLContainer<?> mysql() {
+         return new MySQLContainer<>("mysql:8.4.8")
+                      .withDatabaseName("notification_lab").withUsername("notification_test").withPassword(UUID.randomUUID().toString())
+-                     .withCommand("--default-time-zone=+00:00", "--innodb-buffer-pool-size=536870912")
++                     .withCommand(Boolean.getBoolean("campaign.delivery.claimCommitHistory")
++                             ? new String[]{"--default-time-zone=+00:00", "--innodb-buffer-pool-size=536870912",
++                                     "--performance-schema-events-waits-history-size=64", "--performance-schema-events-stages-history-size=32"}
++                             : new String[]{"--default-time-zone=+00:00", "--innodb-buffer-pool-size=536870912"})
+                      .withUrlParam("connectionTimeZone", "UTC").withUrlParam("forceConnectionTimeZoneToSession", "true")
+                      .withUrlParam("connectTimeout", "3000").withUrlParam("socketTimeout", "60000")
+                      .withCreateContainerCmdModifier(cmd -> limit(cmd, 2048, 2));
+@@ -587,7 +599,7 @@
+                     observer = apiDbObservation;
+                 } catch (Exception setupFailure) { throw new IllegalStateException("DB observation setup failed", setupFailure); }
+             }
+-            var timing = traceCampaign ? DeliveryTiming.forCampaignClaims()
++            var timing = traceCampaign ? DeliveryTiming.forCampaignClaims(claimHistory)
+                     : failure == null ? new DeliveryTiming(observer) : new DeliveryTiming(observer, failure::dataSource);
+             timings.put(lane, timing);
+             builder.sources(DeliveryTiming.Wiring.class)

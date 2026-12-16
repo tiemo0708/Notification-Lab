@@ -1,0 +1,298 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -87,6 +87,16 @@
+     private String campaignCompression = "none";
+     private int campaignPartitions = 3;
+     private final String cpuMask = System.getProperty("campaign.delivery.sharedCpuSet");
++    private final String realtimeMysqlLayout = System.getProperty("campaign.delivery.realtimeMysqlLayout");
++
++    private boolean dedicatedRealtimeMysql() {
++        return "dedicated".equals(realtimeMysqlLayout);
++    }
++
++    private String databaseUrl(String lane) {
++        return dedicatedRealtimeMysql() && lane.equals("REALTIME")
++                ? SharedCpuSystem.JDBC_URL.replace("//mysql:", "//mysql-realtime:") : SharedCpuSystem.JDBC_URL;
++    }
+     private static final int BASELINE_PROBES = 50;
+     private static final int QUERY_PAGE = 1000;
+     private final ObjectMapper mapper = new ObjectMapper();
+@@ -179,7 +189,7 @@
+         TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+         report.put("startedAtUtc", Instant.now().toString());
+         report.put("scope", "scheduled campaign / HTTP Mock / same JVM independent app contexts");
+-        report.put("realtimeDatabaseLayout", "SHARED_INSTANCE");
++        report.put("realtimeDatabaseLayout", dedicatedRealtimeMysql() ? "SECOND_LOCAL_CONTAINER" : "SHARED_INSTANCE");
+         report.put("campaignRequestRecords", campaignRecords);
+         report.put("realtimeProbeSpacingAfterResponseMs", 200);
+         report.put("acceptanceTimer", "Mock HTTP 202 response completion, unique recipients only");
+@@ -700,8 +710,10 @@
+                 UUID target = CampaignTargetIds.of(campaignId, DelayedCampaignResponse.ORDINAL).notificationId();
+                 delayedReply.observePendingSchedule(() -> CampaignRetryEvidence.pendingDue(campaignJdbc, target));
+             }
+-            assertThat(jdbc.queryForObject("SELECT @@server_uuid", String.class))
+-                    .isEqualTo(campaignJdbc.queryForObject("SELECT @@server_uuid", String.class));
++            boolean sameMysql = jdbc.queryForObject("SELECT @@server_uuid", String.class)
++                    .equals(campaignJdbc.queryForObject("SELECT @@server_uuid", String.class));
++            assertThat(sameMysql).isEqualTo(!dedicatedRealtimeMysql());
++            report.put("sameMysqlServerUuid", sameMysql);
+             report.put("mysqlDurability", Map.of("campaign", durability(campaignJdbc), "realtime", durability(jdbc)));
+             assertThat(offsets(admin, campaign)).hasSize(campaignPartitions + 6).allSatisfy(row -> assertThat(row.get("end")).isEqualTo(0L));
+             assertThat(Instant.now()).isBefore(scheduledAt.minusSeconds(1));
+@@ -710,7 +722,7 @@
+                 var service = batch.getBean(CampaignService.class);
+                 var draft = service.create(new CampaignRequest("worker warmup", "WARMUP", "synthetic body", WARM_TARGETS),
+                         "fixed-warmup").campaign().campaignId();
+-                assertThat(jdbc.update("UPDATE campaign SET campaign_id=? WHERE campaign_id=? AND status='DRAFT'",
++                assertThat(campaignJdbc.update("UPDATE campaign SET campaign_id=? WHERE campaign_id=? AND status='DRAFT'",
+                         WARM_ID.toString(), draft.toString())).isEqualTo(1);
+                 service.start(WARM_ID);
+                 assertThat(batch.getBean(CampaignBatchService.class).execute(WARM_ID).getStatus()).isEqualTo(BatchStatus.COMPLETED);
+@@ -721,7 +733,7 @@
+             if (isolated) IsolatedCampaignMock.post("warm-check", true);
+             int auditedWarm = isolated ? IsolatedCampaignMock.receive("warm-count", Integer.class, Duration.ofSeconds(15)) : audit.warmCount();
+             assertThat(auditedWarm).isEqualTo(WARM_TARGETS);
+-            assertThat(accepted(jdbc, "CAMPAIGN")).isEqualTo(WARM_TARGETS);
++            assertThat(accepted(campaignJdbc, "CAMPAIGN")).isEqualTo(WARM_TARGETS);
+             verifyTargetMappings(campaignJdbc, WARM_ID, WARM_TARGETS);
+             var before = workers.snapshot();
+             report.put("workerBefore", before);
+@@ -773,6 +785,7 @@
+             }
+             var window = httpCpuWindow && !isolated ? new CampaignCpuWindow() : null;
+             if (CampaignCommitSync.ENABLED) commitSync = CampaignCommitSync.arm(output, drainStart);
++            if (realtimeMysqlLayout != null) report.put("mysqlCommitWaitsBefore", mysqlCommitWaits());
+             while (Instant.now().isBefore(scheduledAt)) Thread.sleep(5);
+             if (window != null) audit.startCpuWindow(window);
+             long nextSample = 0;
+@@ -822,6 +835,14 @@
+                         && (delayedReply == null || ((Number) delayedReply.snapshot().get("firstReplyHeldMs")).longValue() > 0)
+                         && (!observeUnforced || campaignJdbc.queryForObject(
+                                 "SELECT COUNT(*) FROM outbox_event WHERE status <> 'PUBLISHED'", Long.class) == 0));
++                if (realtimeMysqlLayout != null) report.put("mysqlCommitWaitsAfter", mysqlCommitWaits());
++                if (dedicatedRealtimeMysql()) {
++                    assertThat(campaignJdbc.queryForObject(
++                            "SELECT COUNT(*) FROM notification WHERE traffic_class='REALTIME'", Long.class)).isZero();
++                    assertThat(jdbc.queryForObject(
++                            "SELECT COUNT(*) FROM notification WHERE traffic_class='CAMPAIGN'", Long.class)).isZero();
++                    report.put("crossLaneNotifications", 0);
++                }
+                 saveRetryEvidence(output, admin, realtime, campaign, workers, audit, mock, campaignId, scheduledAt);
+                 if (httpCpuWindow) report.put("campaignCpuWindow", isolated ? peerSnapshot.cpu() : audit.cpuObservations());
+                 var afterOwner = CampaignWorkerProcesses.ownership(admin, routing, perProcess, campaignPartitions);
+@@ -906,7 +927,8 @@
+         var db = campaign.getBean(JdbcTemplate.class);
+         var routing = campaign.getBean(TrafficRouting.class);
+         if (observeUnforced) {
+-            var observation = new UnforcedCampaignEvidence(db, campaignId, WARM_ID, probes.stream().map(Probe::id).toList());
++            var databases = dedicatedRealtimeMysql() ? List.of(db, realtime.getBean(JdbcTemplate.class)) : List.of(db);
++            var observation = new UnforcedCampaignEvidence(databases, campaignId, WARM_ID, probes.stream().map(Probe::id).toList());
+             evidence.capture("mockConfiguration", () -> isolated ? peerReady : Map.of("mode", mock.config().mode().name(),
+                     "delayMs", mock.config().responseDelayMs(), "delayedResponses", report.get("delayedResponseAdviceCount")));
+             evidence.capture("deliveries", () -> {
+@@ -942,7 +964,9 @@
+         });
+         evidence.capture("discardedMockHttpSamples", () -> isolated ? peerSnapshot.discarded() : WarmHttpTimings.discardedAt());
+         report.put("retryEvidence", evidence.save(mapper, output));
+-        if (httpCpuWindow && !Boolean.getBoolean("campaign.delivery.precheck100k")) {
++        // The per-item HTTP timers do not describe calls made by the batch provider.
++        if (httpCpuWindow && Integer.getInteger(HTTP_BATCH_SIZE_PROPERTY, 1) == 1
++                && !Boolean.getBoolean("campaign.delivery.precheck100k")) {
+             if (isolated) {
+                 for (String worker : durations.keySet()) {
+                     var trace = "window-" + worker + ".bin";
+@@ -1019,8 +1043,41 @@
+         return result;
+     }
+ 
++    private Map<String, Map<String, Map<String, Long>>> mysqlCommitWaits() throws java.sql.SQLException {
++        var byInstance = new LinkedHashMap<String, Map<String, Map<String, Long>>>();
++        byInstance.put(dedicatedRealtimeMysql() ? "campaign" : "shared", mysqlCommitWaits(databaseUrl("CAMPAIGN")));
++        if (dedicatedRealtimeMysql()) byInstance.put("realtime", mysqlCommitWaits(databaseUrl("REALTIME")));
++        return byInstance;
++    }
++
++    private static Map<String, Map<String, Long>> mysqlCommitWaits(String url) throws java.sql.SQLException {
++        // Read per-instance cumulative data at the start and end, without sampling active transactions.
++        var measurements = new LinkedHashMap<String, Map<String, Long>>();
++        try (var connection = DriverManager.getConnection(url, "root", System.getenv("MYSQL_ROOT_PASSWORD"));
++             var query = connection.prepareStatement("""
++                    SELECT 'commit' AS part, i.ENABLED, i.TIMED, s.COUNT_STAR, s.SUM_TIMER_WAIT
++                    FROM performance_schema.events_statements_summary_global_by_event_name s
++                    JOIN performance_schema.setup_instruments i ON i.NAME = s.EVENT_NAME
++                    WHERE s.EVENT_NAME = 'statement/sql/commit'
++                    UNION ALL
++                    SELECT 'groupCompletionWait', i.ENABLED, i.TIMED, s.COUNT_STAR, s.SUM_TIMER_WAIT
++                    FROM performance_schema.events_waits_summary_global_by_event_name s
++                    JOIN performance_schema.setup_instruments i ON i.NAME = s.EVENT_NAME
++                    WHERE s.EVENT_NAME = 'wait/synch/cond/sql/MYSQL_BIN_LOG::COND_done'
++                    """);
++             var rows = query.executeQuery()) {
++            while (rows.next()) {
++                assertThat(rows.getString(2)).isEqualTo("YES");
++                assertThat(rows.getString(3)).isEqualTo("YES");
++                measurements.put(rows.getString(1), Map.of("count", rows.getLong(4), "sumPicoseconds", rows.getLong(5)));
++            }
++        }
++        assertThat(measurements.keySet()).containsExactlyInAnyOrder("commit", "groupCompletionWait");
++        return measurements;
++    }
++
+     private ConfigurableApplicationContext application(String lane, boolean live) {
+-        String jdbcUrl = SharedCpuSystem.JDBC_URL;
++        String jdbcUrl = databaseUrl(lane);
+         String dbUser = "notification_test";
+         String dbPassword = SharedCpuSystem.PASSWORD;
+         var builder = new SpringApplicationBuilder(NotificationLabApplication.class)
+--- a/scripts/experiments/UnforcedCampaignEvidence.java
++++ b/scripts/experiments/UnforcedCampaignEvidence.java
+@@ -27,13 +27,17 @@
+ /** Read-only checks after drain. Persist synthetic ordinals and offsets, never payloads or IDs. */
+ final class UnforcedCampaignEvidence {
+     private static final int MAX_RECORDS = 20_000;
+-    private final JdbcTemplate db;
++    private final List<JdbcTemplate> databases;
+     private final String main;
+     private final String warm;
+     private final Map<String, Integer> probes = new HashMap<>();
+ 
+     UnforcedCampaignEvidence(JdbcTemplate db, UUID main, UUID warm, List<String> probeIds) {
+-        this.db = db;
++        this(List.of(db), main, warm, probeIds);
++    }
++
++    UnforcedCampaignEvidence(List<JdbcTemplate> databases, UUID main, UUID warm, List<String> probeIds) {
++        this.databases = List.copyOf(databases);
+         this.main = main.toString();
+         this.warm = warm.toString();
+         for (int i = 0; i < probeIds.size(); i++) probes.put(probeIds.get(i), i + 1);
+@@ -113,43 +117,47 @@
+         int[] matched = {0};
+         int[] mismatchedHistories = {0};
+         int[] nonAccepted = {0};
+-        var histories = new HashMap<String, List<Map<String, Object>>>();
+-        db.query("""
+-                SELECT a.task_id, a.attempt_no, a.outcome, COALESCE(a.error_code,'') AS error_code
+-                FROM delivery_attempt a JOIN delivery_task t USING(task_id)
+-                WHERE t.attempt_count>1 OR t.retry_generation>0 ORDER BY a.task_id, a.attempt_no""", row -> {
+-            histories.computeIfAbsent(row.getString(1), id -> new ArrayList<>()).add(
+-                    Map.of("attempt", row.getInt(2), "outcome", row.getString(3), "errorCode", row.getString(4)));
+-        });
+-        db.query("""
+-                SELECT n.notification_id, n.status, n.provider_message_id, c.campaign_id, c.target_ordinal,
+-                       t.task_id, t.attempt_count, t.retry_generation, a.actual, a.successes, a.finished
+-                FROM notification n LEFT JOIN delivery_task t USING(notification_id)
+-                LEFT JOIN campaign_target c ON c.notification_id=n.notification_id
+-                LEFT JOIN (SELECT task_id, COUNT(*) actual, SUM(outcome='PROVIDER_ACCEPTED') successes,
+-                                  COUNT(completed_at) finished FROM delivery_attempt GROUP BY task_id) a ON a.task_id=t.task_id
+-                ORDER BY c.campaign_id, c.target_ordinal, n.notification_id""", row -> {
+-            String id = row.getString("notification_id");
+-            Target who = target(row.getString("campaign_id"), row.getInt("target_ordinal"), id);
+-            counts.merge(who.cohort(), 1, Integer::sum);
+-            String receipt = receipts.remove(id);
+-            boolean sameReceipt = receipt != null && receipt.equals(row.getString("provider_message_id"));
+-            if (sameReceipt) matched[0]++;
+-            if (!"PROVIDER_ACCEPTED".equals(row.getString("status"))) nonAccepted[0]++;
+-            int attempts = row.getInt("attempt_count");
+-            if (attempts == 0 || attempts != row.getInt("actual") || attempts != row.getInt("finished")
+-                    || row.getInt("successes") != 1) mismatchedHistories[0]++;
+-            int generation = row.getInt("retry_generation");
+-            if (attempts > 1 || generation > 0) {
+-                multi.add(Map.of("cohort", who.cohort(), "ordinal", who.ordinal(), "attempts", attempts,
+-                        "generation", generation, "receiptMatched", sameReceipt,
+-                        "history", histories.getOrDefault(row.getString("task_id"), List.of())));
+-            }
+-        });
++        long totalAttempts = 0;
++        for (var db : databases) {
++            var histories = new HashMap<String, List<Map<String, Object>>>();
++            db.query("""
++                    SELECT a.task_id, a.attempt_no, a.outcome, COALESCE(a.error_code,'') AS error_code
++                    FROM delivery_attempt a JOIN delivery_task t USING(task_id)
++                    WHERE t.attempt_count>1 OR t.retry_generation>0 ORDER BY a.task_id, a.attempt_no""", row -> {
++                histories.computeIfAbsent(row.getString(1), id -> new ArrayList<>()).add(
++                        Map.of("attempt", row.getInt(2), "outcome", row.getString(3), "errorCode", row.getString(4)));
++            });
++            db.query("""
++                    SELECT n.notification_id, n.status, n.provider_message_id, c.campaign_id, c.target_ordinal,
++                           t.task_id, t.attempt_count, t.retry_generation, a.actual, a.successes, a.finished
++                    FROM notification n LEFT JOIN delivery_task t USING(notification_id)
++                    LEFT JOIN campaign_target c ON c.notification_id=n.notification_id
++                    LEFT JOIN (SELECT task_id, COUNT(*) actual, SUM(outcome='PROVIDER_ACCEPTED') successes,
++                                      COUNT(completed_at) finished FROM delivery_attempt GROUP BY task_id) a ON a.task_id=t.task_id
++                    ORDER BY c.campaign_id, c.target_ordinal, n.notification_id""", row -> {
++                String id = row.getString("notification_id");
++                Target who = target(row.getString("campaign_id"), row.getInt("target_ordinal"), id);
++                counts.merge(who.cohort(), 1, Integer::sum);
++                String receipt = receipts.remove(id);
++                boolean sameReceipt = receipt != null && receipt.equals(row.getString("provider_message_id"));
++                if (sameReceipt) matched[0]++;
++                if (!"PROVIDER_ACCEPTED".equals(row.getString("status"))) nonAccepted[0]++;
++                int attempts = row.getInt("attempt_count");
++                if (attempts == 0 || attempts != row.getInt("actual") || attempts != row.getInt("finished")
++                        || row.getInt("successes") != 1) mismatchedHistories[0]++;
++                int generation = row.getInt("retry_generation");
++                if (attempts > 1 || generation > 0) {
++                    multi.add(Map.of("cohort", who.cohort(), "ordinal", who.ordinal(), "attempts", attempts,
++                            "generation", generation, "receiptMatched", sameReceipt,
++                            "history", histories.getOrDefault(row.getString("task_id"), List.of())));
++                }
++            });
++            totalAttempts += db.queryForObject("SELECT COUNT(*) FROM delivery_attempt", Long.class);
++        }
+         return Map.of("dbByCohort", counts, "h2Rows", stored, "matchedReceipts", matched[0],
+                 "h2WithoutNotification", receipts.size(), "nonAccepted", nonAccepted[0],
+                 "invalidAttemptHistories", mismatchedHistories[0], "multiAttemptTargets", multi,
+-                "attempts", db.queryForObject("SELECT COUNT(*) FROM delivery_attempt", Long.class));
++                "attempts", totalAttempts);
+     }
+ 
+     private record Outbox(String topic, String key, String type, JsonNode payload, Target who,
+@@ -159,25 +167,28 @@
+             ObjectMapper mapper) throws Exception {
+         var events = new HashMap<String, Outbox>();
+         // Keep production identifiers in memory only. Compare the complete serialized event against its Outbox row.
+-        for (var row : db.queryForList("""
+-                SELECT o.event_id, o.notification_id, o.event_type, o.payload, o.traffic_class, o.status,
+-                       o.retry_generation, c.campaign_id, c.target_ordinal, t.task_id
+-                FROM outbox_event o LEFT JOIN campaign_target c ON c.notification_id=o.notification_id
+-                LEFT JOIN delivery_task t ON t.notification_id=o.notification_id LIMIT 20001""")) {
+-            String nid = (String) row.get("notification_id");
+-            String id = (String) row.get("event_id");
+-            String type = (String) row.get("event_type");
+-            var payload = mapper.readTree((String) row.get("payload"));
+-            boolean chunk = type.equals(CampaignChunk.EVENT_TYPE);
+-            Target who = chunk ? target(payload.path("campaignId").asText(), payload.path("firstOrdinal").asInt(), null)
+-                    : target((String) row.get("campaign_id"), row.get("target_ordinal") instanceof Number n ? n.intValue() : 0, nid);
+-            var lane = "CAMPAIGN".equals(row.get("traffic_class")) ? campaign : realtime;
+-            boolean link = id.equals(payload.path("eventId").asText()) && !who.cohort().equals("unknown")
+-                    && (chunk ? nid == null && payload.path("targetCount").asInt() == CampaignChunk.SIZE
+-                              : nid != null && nid.equals(payload.path("notificationId").asText())
+-                                && payload.path("taskId").asText().equals(row.get("task_id")));
+-            events.put(id, new Outbox(lane.destination(type), chunk ? id : nid, type, payload, who,
+-                    ((Number) row.get("retry_generation")).intValue(), link, "PUBLISHED".equals(row.get("status"))));
++        for (var db : databases) {
++            for (var row : db.queryForList("""
++                    SELECT o.event_id, o.notification_id, o.event_type, o.payload, o.traffic_class, o.status,
++                           o.retry_generation, c.campaign_id, c.target_ordinal, t.task_id
++                    FROM outbox_event o LEFT JOIN campaign_target c ON c.notification_id=o.notification_id
++                    LEFT JOIN delivery_task t ON t.notification_id=o.notification_id LIMIT 20001""")) {
++                String nid = (String) row.get("notification_id");
++                String id = (String) row.get("event_id");
++                String type = (String) row.get("event_type");
++                var payload = mapper.readTree((String) row.get("payload"));
++                boolean chunk = type.equals(CampaignChunk.EVENT_TYPE);
++                Target who = chunk ? target(payload.path("campaignId").asText(), payload.path("firstOrdinal").asInt(), null)
++                        : target((String) row.get("campaign_id"), row.get("target_ordinal") instanceof Number n ? n.intValue() : 0, nid);
++                var lane = "CAMPAIGN".equals(row.get("traffic_class")) ? campaign : realtime;
++                boolean link = id.equals(payload.path("eventId").asText()) && !who.cohort().equals("unknown")
++                        && (chunk ? nid == null && payload.path("targetCount").asInt() == CampaignChunk.SIZE
++                                  : nid != null && nid.equals(payload.path("notificationId").asText())
++                                    && payload.path("taskId").asText().equals(row.get("task_id")));
++                var event = new Outbox(lane.destination(type), chunk ? id : nid, type, payload, who,
++                        ((Number) row.get("retry_generation")).intValue(), link, "PUBLISHED".equals(row.get("status")));
++                if (events.putIfAbsent(id, event) != null) throw new IllegalStateException("Duplicate Outbox ID across databases");
++            }
+         }
+         if (events.size() > MAX_RECORDS) throw new IllegalStateException("Outbox limit exceeded");
+         var topics = List.of(campaign.topic(), campaign.retryTopic(), campaign.deadLetterTopic(),

@@ -1,0 +1,411 @@
+{
+  "dateKst": "2026-12-02",
+  "environment": "Seoul EC2, one m7i-flex.large (2 vCPU), fresh test containers per run",
+  "scope": "Prepared synthetic campaign. Elapsed time from schedule to unique HTTP Mock 202, client-side realtime API latency.",
+  "order": [
+    "single",
+    "grouped"
+  ],
+  "targetsPerRun": 10000,
+  "settings": {
+    "profile": "campaign-flexible",
+    "topology": "shared MySQL",
+    "campaignConsumers": 4,
+    "campaignPartitions": 4,
+    "partitionRouting": "default-key-hash",
+    "sameSyntheticCampaign": true,
+    "chunkTargets": 100,
+    "campaignRatePerSecond": 200,
+    "campaignBurst": 20,
+    "realtimeReservedRatePerSecond": 800,
+    "maxSuccessResultsPerCommit": 5,
+    "providerMode": "HTTP Mock",
+    "responseDelayMs": 1,
+    "scheduleLeadSeconds": 100,
+    "claimJdbcTiming": true,
+    "claimCommitHistory": false
+  },
+  "runtimeArchiveSha256": "cf684860d55f90fd0739fb9e9fc8593493b32f59b8b9b2891f5d9f22c287ef81",
+  "runnerSha256": "dbcce6ad739e1d6be4127509a4ffd644e233bcc70a9d250ab4126eb81c1b2cb0",
+  "macReference": "s9-local-campaign-worker-claim-batches-10k-2026-12-01.json",
+  "runs": [
+    {
+      "rawReportSha256": "e78a2530481a4a9abcab3496c603f64b9003d670d46e2342e77ccb5eeeab5086",
+      "startedAtUtc": "2026-12-01T17:32:57.604468430Z",
+      "finishedAtUtc": "2026-12-01T17:36:37.310808049Z",
+      "targets": 10000,
+      "junit": {
+        "found": 1,
+        "started": 1,
+        "successful": 1,
+        "aborted": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "preparedAtUtc": "2026-12-01T17:33:46.453960Z",
+      "scheduledAtUtc": "2026-12-01T17:34:56Z",
+      "acceptanceSeconds": {
+        "first": 0.255654,
+        "p95": 88.911742,
+        "last": 97.875996
+      },
+      "acceptancesPerSecond": 102.1701,
+      "mixedRealtimeApiMs": {
+        "max": 109.55450499999999,
+        "p95": 38.884046,
+        "count": 406,
+        "p50": 21.269523,
+        "p99": 56.100465
+      },
+      "groupedClaims": false,
+      "admittedCommits": 10000,
+      "groupedCommitsBySize": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 0,
+        "5": 0
+      },
+      "claim": {
+        "STORE_CALL": {
+          "calls": 10000,
+          "msPerTarget": 14.730746
+        },
+        "ACQUIRE": {
+          "calls": 10000,
+          "msPerTarget": 0.386563
+        },
+        "PREPARE": {
+          "calls": 60000,
+          "msPerTarget": 0.147768
+        },
+        "EXECUTE": {
+          "calls": 60000,
+          "msPerTarget": 6.485891
+        },
+        "COMMIT": {
+          "calls": 10000,
+          "msPerTarget": 6.592759
+        },
+        "ROLLBACK": {
+          "calls": 0,
+          "msPerTarget": 0.0
+        },
+        "AUTOCOMMIT_STATE": {
+          "calls": 30000,
+          "msPerTarget": 0.892265
+        },
+        "ISOLATION_STATE": {
+          "calls": 0,
+          "msPerTarget": 0.0
+        },
+        "READ_ONLY_STATE": {
+          "calls": 0,
+          "msPerTarget": 0.0
+        },
+        "CONNECTION_STATE": {
+          "calls": 0,
+          "msPerTarget": 0.0
+        },
+        "RELEASE": {
+          "calls": 10000,
+          "msPerTarget": 0.016014
+        },
+        "STATEMENT_CLOSE": {
+          "calls": 60000,
+          "msPerTarget": 0.033234
+        },
+        "COMMIT_SYNC": {
+          "calls": 0,
+          "msPerTarget": 0.0
+        },
+        "COMMIT_ASYNC_SUBMIT": {
+          "calls": 0,
+          "msPerTarget": 0.0
+        }
+      },
+      "otherClaimTimeMsPerTarget": 0.176252,
+      "sql": {
+        "LOCK_NOTIFICATION": {
+          "calls": 10000,
+          "msPerTarget": 0.909497
+        },
+        "CHECK_EVENT": {
+          "calls": 10000,
+          "msPerTarget": 1.235764
+        },
+        "LOCK_TASK": {
+          "calls": 10000,
+          "msPerTarget": 0.965278
+        },
+        "MARK_PROCESSING": {
+          "calls": 10000,
+          "msPerTarget": 1.241964
+        },
+        "INCREMENT_ATTEMPT": {
+          "calls": 10000,
+          "msPerTarget": 1.044473
+        },
+        "INSERT_ATTEMPT": {
+          "calls": 10000,
+          "msPerTarget": 1.088915
+        },
+        "READ_NOTIFICATION": {
+          "calls": 0,
+          "msPerTarget": 0.0
+        },
+        "OTHER": {
+          "calls": 0,
+          "msPerTarget": 0.0
+        }
+      },
+      "verifiedCampaignDbAccepted": 10000,
+      "verifiedRealtimeDbAccepted": 456,
+      "verifiedTargetMappings": 10000,
+      "httpAudit": {
+        "invalid": 0,
+        "duplicates": 0,
+        "uniqueCampaign": 10000,
+        "uniqueRealtime": 456
+      },
+      "mockRequests": 10456,
+      "idempotencyReplays": 0,
+      "matchedOffsetPartitions": 19,
+      "retryAndDlqRecords": 0,
+      "resultCommits": {
+        "verifiedSuccessResults": 10000,
+        "total": 2570,
+        "commitsBySize": {
+          "1": 27,
+          "2": 250,
+          "3": 684,
+          "4": 624,
+          "5": 985
+        }
+      },
+      "poolClosed": true,
+      "activeCalls": 0,
+      "hostSamples": {
+        "seconds": 97.9204,
+        "samples": 45,
+        "cpuBusyPercentExcludingIdleIowaitAndSteal": 86.372,
+        "iowaitPercent": 7.666,
+        "ebsCompletedWrites": 160982,
+        "ebsMeanWriteAwaitMs": 0.9726
+      },
+      "goals": {
+        "rateOver100": true,
+        "mixedRealtimeApiP95AtMost50ms": true
+      },
+      "remoteHashVerified": true
+    },
+    {
+      "rawReportSha256": "13a29c3edd7128142a1d9a2fffd4fef525d8370fcbe2996b06cdc8a785e467fe",
+      "startedAtUtc": "2026-12-01T17:36:38.127466050Z",
+      "finishedAtUtc": "2026-12-01T17:40:03.958750468Z",
+      "targets": 10000,
+      "junit": {
+        "found": 1,
+        "started": 1,
+        "successful": 1,
+        "aborted": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "preparedAtUtc": "2026-12-01T17:37:23.516061Z",
+      "scheduledAtUtc": "2026-12-01T17:38:34Z",
+      "acceptanceSeconds": {
+        "first": 0.369739,
+        "p95": 79.467261,
+        "last": 86.687973
+      },
+      "acceptancesPerSecond": 115.3563,
+      "mixedRealtimeApiMs": {
+        "count": 362,
+        "p50": 21.888302,
+        "p99": 57.961639000000005,
+        "max": 62.385571,
+        "p95": 41.681223
+      },
+      "groupedClaims": true,
+      "admittedCommits": 2000,
+      "groupedCommitsBySize": {
+        "1": 0,
+        "2": 0,
+        "3": 0,
+        "4": 0,
+        "5": 2000
+      },
+      "claim": {
+        "STORE_CALL": {
+          "calls": 2000,
+          "msPerTarget": 8.961614
+        },
+        "ACQUIRE": {
+          "calls": 2000,
+          "msPerTarget": 0.036451
+        },
+        "PREPARE": {
+          "calls": 60000,
+          "msPerTarget": 0.145212
+        },
+        "EXECUTE": {
+          "calls": 60000,
+          "msPerTarget": 7.036846
+        },
+        "COMMIT": {
+          "calls": 2000,
+          "msPerTarget": 1.36995
+        },
+        "ROLLBACK": {
+          "calls": 0,
+          "msPerTarget": 0.0
+        },
+        "AUTOCOMMIT_STATE": {
+          "calls": 6000,
+          "msPerTarget": 0.185937
+        },
+        "ISOLATION_STATE": {
+          "calls": 0,
+          "msPerTarget": 0.0
+        },
+        "READ_ONLY_STATE": {
+          "calls": 0,
+          "msPerTarget": 0.0
+        },
+        "CONNECTION_STATE": {
+          "calls": 0,
+          "msPerTarget": 0.0
+        },
+        "RELEASE": {
+          "calls": 2000,
+          "msPerTarget": 0.001725
+        },
+        "STATEMENT_CLOSE": {
+          "calls": 60000,
+          "msPerTarget": 0.030797
+        },
+        "COMMIT_SYNC": {
+          "calls": 0,
+          "msPerTarget": 0.0
+        },
+        "COMMIT_ASYNC_SUBMIT": {
+          "calls": 0,
+          "msPerTarget": 0.0
+        }
+      },
+      "otherClaimTimeMsPerTarget": 0.154696,
+      "sql": {
+        "LOCK_NOTIFICATION": {
+          "calls": 10000,
+          "msPerTarget": 1.114292
+        },
+        "CHECK_EVENT": {
+          "calls": 10000,
+          "msPerTarget": 1.355735
+        },
+        "LOCK_TASK": {
+          "calls": 10000,
+          "msPerTarget": 1.054823
+        },
+        "MARK_PROCESSING": {
+          "calls": 10000,
+          "msPerTarget": 1.266638
+        },
+        "INCREMENT_ATTEMPT": {
+          "calls": 10000,
+          "msPerTarget": 1.108816
+        },
+        "INSERT_ATTEMPT": {
+          "calls": 10000,
+          "msPerTarget": 1.136542
+        },
+        "READ_NOTIFICATION": {
+          "calls": 0,
+          "msPerTarget": 0.0
+        },
+        "OTHER": {
+          "calls": 0,
+          "msPerTarget": 0.0
+        }
+      },
+      "verifiedCampaignDbAccepted": 10000,
+      "verifiedRealtimeDbAccepted": 412,
+      "verifiedTargetMappings": 10000,
+      "httpAudit": {
+        "uniqueRealtime": 412,
+        "invalid": 0,
+        "duplicates": 0,
+        "uniqueCampaign": 10000
+      },
+      "mockRequests": 10412,
+      "idempotencyReplays": 0,
+      "matchedOffsetPartitions": 19,
+      "retryAndDlqRecords": 0,
+      "resultCommits": {
+        "total": 2011,
+        "commitsBySize": {
+          "1": 9,
+          "2": 1,
+          "3": 2,
+          "4": 12,
+          "5": 1987
+        },
+        "verifiedSuccessResults": 10000
+      },
+      "poolClosed": true,
+      "activeCalls": 0,
+      "hostSamples": {
+        "seconds": 86.8875,
+        "samples": 40,
+        "cpuBusyPercentExcludingIdleIowaitAndSteal": 88.968,
+        "iowaitPercent": 5.597,
+        "ebsCompletedWrites": 118717,
+        "ebsMeanWriteAwaitMs": 0.9753
+      },
+      "goals": {
+        "rateOver100": true,
+        "mixedRealtimeApiP95AtMost50ms": true
+      },
+      "remoteHashVerified": true
+    }
+  ],
+  "actualJvm": "Ubuntu 21.0.13.1",
+  "infrastructure": {
+    "mysql": "8.4.8",
+    "kafka": "4.0.2",
+    "redis": "7.4.11",
+    "mysqlMemoryMiB": 2048,
+    "mysqlBufferPoolMiB": 512,
+    "mysqlCpu": 2,
+    "kafkaMemoryMiB": 1024,
+    "kafkaCpu": 1,
+    "redisMemoryMiB": 256
+  },
+  "targetsByPartition": {
+    "0": 2400,
+    "1": 2300,
+    "2": 2200,
+    "3": 3100
+  },
+  "groupedVsSingle": {
+    "throughputChangePercent": 12.9061,
+    "firstChangeMs": 114.085,
+    "p95ChangeSeconds": -9.4445,
+    "lastChangeSeconds": -11.188,
+    "apiP95ChangeMs": 2.7972
+  },
+  "cleanup": {
+    "temporaryDirectoryRemoved": true,
+    "containerListMatchedBeforeAndAfter": true,
+    "temporary2222ListenerAbsent": true,
+    "original22ListenerPresent": true,
+    "originalInboundRuleCount": 2,
+    "finalInboundRuleCount": 2,
+    "originalRuleIdsMatched": true,
+    "temporaryRulesRemoved": 2,
+    "experimentInstanceFinalState": "stopped",
+    "secondInstanceStartedForThisRun": false,
+    "secondInstanceFinalState": "stopped"
+  }
+}

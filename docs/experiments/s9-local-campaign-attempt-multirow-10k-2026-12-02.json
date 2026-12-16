@@ -1,0 +1,1163 @@
+{
+  "dateKst": "2026-12-02",
+  "scope": "Local scheduled synthetic campaign; HTTP Mock acceptance",
+  "environment": "Mac Docker Desktop; fresh MySQL, Kafka, Redis and HTTP Mock per run",
+  "settings": {
+    "profile": "campaign-flexible",
+    "topology": "shared MySQL",
+    "campaignConsumers": 4,
+    "campaignPartitions": 4,
+    "partitionRouting": "default-key-hash",
+    "sameSyntheticCampaign": true,
+    "chunkTargets": 100,
+    "campaignRatePerSecond": 200,
+    "campaignBurst": 20,
+    "realtimeReservedRatePerSecond": 800,
+    "maxSuccessResultsPerCommit": 5,
+    "providerMode": "HTTP Mock",
+    "responseDelayMs": 1,
+    "scheduleLeadSeconds": 100,
+    "claimJdbcTiming": true,
+    "claimCommitHistory": false
+  },
+  "containerLimitsAndVersions": {
+    "kafka": "4.0.2",
+    "redis": "7.4.11",
+    "mysqlMemoryMiB": 2048,
+    "mysqlBufferPoolMiB": 512,
+    "mysqlCpu": 2,
+    "kafkaMemoryMiB": 1024,
+    "kafkaCpu": 1,
+    "redisMemoryMiB": 256,
+    "mysql": "8.4.8"
+  },
+  "mysqlDurability": {
+    "logBin": 1,
+    "syncBinlog": 1,
+    "innodbFlushLogAtCommit": 1,
+    "innodbBufferPoolSize": 536870912
+  },
+  "java": "Amazon.com Inc. 21.0.6",
+  "os": "Mac OS X 15.7.7 aarch64",
+  "prototypeComparison": {
+    "order": [
+      "baseline",
+      "candidate",
+      "candidate",
+      "baseline"
+    ],
+    "runs": [
+      {
+        "rawReportSha256": "016b6f0c59c781ce60704a7a8d38126bda0d120667b34040e413d2255728783f",
+        "startedAtUtc": "2026-12-02T05:19:03.240090Z",
+        "finishedAtUtc": "2026-12-02T05:22:10.162730Z",
+        "targets": 10000,
+        "junit": {
+          "found": 1,
+          "started": 1,
+          "successful": 1,
+          "aborted": 0,
+          "failed": 0,
+          "skipped": 0
+        },
+        "preparedAtUtc": "2026-12-02T05:19:39.605795Z",
+        "scheduledAtUtc": "2026-12-02T05:20:56Z",
+        "acceptanceSeconds": {
+          "first": 0.27662,
+          "p95": 63.021581,
+          "last": 70.242385
+        },
+        "acceptancesPerSecond": 142.3642,
+        "mixedRealtimeApiMs": {
+          "p95": 33.426292000000004,
+          "count": 308,
+          "p50": 14.626083999999999,
+          "p99": 65.101208,
+          "max": 360.02087500000005
+        },
+        "groupedClaims": true,
+        "admittedCommits": 2000,
+        "groupedCommitsBySize": {
+          "1": 0,
+          "2": 0,
+          "3": 0,
+          "4": 0,
+          "5": 2000
+        },
+        "claim": {
+          "STORE_CALL": {
+            "calls": 2000,
+            "msPerTarget": 5.298995
+          },
+          "ACQUIRE": {
+            "calls": 2000,
+            "msPerTarget": 0.01186
+          },
+          "PREPARE": {
+            "calls": 60000,
+            "msPerTarget": 0.063356
+          },
+          "EXECUTE": {
+            "calls": 60000,
+            "msPerTarget": 3.514329
+          },
+          "COMMIT": {
+            "calls": 2000,
+            "msPerTarget": 1.433936
+          },
+          "ROLLBACK": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "AUTOCOMMIT_STATE": {
+            "calls": 6000,
+            "msPerTarget": 0.185524
+          },
+          "ISOLATION_STATE": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "READ_ONLY_STATE": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "CONNECTION_STATE": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "RELEASE": {
+            "calls": 2000,
+            "msPerTarget": 0.000872
+          },
+          "STATEMENT_CLOSE": {
+            "calls": 60000,
+            "msPerTarget": 0.010228
+          },
+          "COMMIT_SYNC": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "COMMIT_ASYNC_SUBMIT": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          }
+        },
+        "otherClaimTimeMsPerTarget": 0.078889,
+        "sql": {
+          "LOCK_NOTIFICATION": {
+            "calls": 10000,
+            "msPerTarget": 0.586583
+          },
+          "CHECK_EVENT": {
+            "calls": 10000,
+            "msPerTarget": 0.624829
+          },
+          "LOCK_TASK": {
+            "calls": 10000,
+            "msPerTarget": 0.508991
+          },
+          "MARK_PROCESSING": {
+            "calls": 10000,
+            "msPerTarget": 0.644018
+          },
+          "INCREMENT_ATTEMPT": {
+            "calls": 10000,
+            "msPerTarget": 0.532793
+          },
+          "INSERT_ATTEMPT": {
+            "calls": 10000,
+            "msPerTarget": 0.617115
+          },
+          "READ_NOTIFICATION": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "OTHER": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          }
+        },
+        "verifiedCampaignDbAccepted": 10000,
+        "verifiedRealtimeDbAccepted": 358,
+        "verifiedTargetMappings": 10000,
+        "httpAudit": {
+          "invalid": 0,
+          "duplicates": 0,
+          "uniqueCampaign": 10000,
+          "uniqueRealtime": 358
+        },
+        "mockRequests": 10358,
+        "idempotencyReplays": 0,
+        "matchedOffsetPartitions": 19,
+        "retryAndDlqRecords": 0,
+        "resultCommits": {
+          "total": 2004,
+          "commitsBySize": {
+            "1": 2,
+            "2": 2,
+            "3": 1,
+            "4": 4,
+            "5": 1995
+          },
+          "verifiedSuccessResults": 10000
+        },
+        "poolClosed": true,
+        "activeCalls": 0,
+        "insertMode": "baseline",
+        "workerStageMsPerTarget": {
+          "worker.handler": 24.315868,
+          "worker.claim.initial": 3.226894,
+          "worker.claim.admitted": 5.302264,
+          "worker.provider": 10.442869,
+          "worker.complete": 4.738057
+        }
+      },
+      {
+        "rawReportSha256": "811d89e491d87413496b347b87bd6bd6e2958dca9adb71a347fe308772d67110",
+        "startedAtUtc": "2026-12-02T05:22:11.536974Z",
+        "finishedAtUtc": "2026-12-02T05:25:18.009041Z",
+        "targets": 10000,
+        "junit": {
+          "found": 1,
+          "started": 1,
+          "successful": 1,
+          "aborted": 0,
+          "failed": 0,
+          "skipped": 0
+        },
+        "preparedAtUtc": "2026-12-02T05:22:55.724464Z",
+        "scheduledAtUtc": "2026-12-02T05:24:03Z",
+        "acceptanceSeconds": {
+          "first": 0.259958,
+          "p95": 64.932276,
+          "last": 71.402917
+        },
+        "acceptancesPerSecond": 140.0503,
+        "mixedRealtimeApiMs": {
+          "p99": 172.808709,
+          "p50": 13.910708000000001,
+          "count": 302,
+          "p95": 59.480917,
+          "max": 478.441042
+        },
+        "groupedClaims": true,
+        "admittedCommits": 2040,
+        "groupedCommitsBySize": {
+          "1": 16,
+          "2": 20,
+          "3": 24,
+          "4": 28,
+          "5": 1952
+        },
+        "claim": {
+          "STORE_CALL": {
+            "calls": 2040,
+            "msPerTarget": 5.556727
+          },
+          "ACQUIRE": {
+            "calls": 2040,
+            "msPerTarget": 0.023732
+          },
+          "PREPARE": {
+            "calls": 52040,
+            "msPerTarget": 0.058113
+          },
+          "EXECUTE": {
+            "calls": 52040,
+            "msPerTarget": 3.738733
+          },
+          "COMMIT": {
+            "calls": 2040,
+            "msPerTarget": 1.414208
+          },
+          "ROLLBACK": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "AUTOCOMMIT_STATE": {
+            "calls": 6120,
+            "msPerTarget": 0.227375
+          },
+          "ISOLATION_STATE": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "READ_ONLY_STATE": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "CONNECTION_STATE": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "RELEASE": {
+            "calls": 2040,
+            "msPerTarget": 0.000932
+          },
+          "STATEMENT_CLOSE": {
+            "calls": 52040,
+            "msPerTarget": 0.008365
+          },
+          "COMMIT_SYNC": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "COMMIT_ASYNC_SUBMIT": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          }
+        },
+        "otherClaimTimeMsPerTarget": 0.085269,
+        "sql": {
+          "LOCK_NOTIFICATION": {
+            "calls": 10000,
+            "msPerTarget": 0.705144
+          },
+          "CHECK_EVENT": {
+            "calls": 10000,
+            "msPerTarget": 0.744801
+          },
+          "LOCK_TASK": {
+            "calls": 10000,
+            "msPerTarget": 0.596105
+          },
+          "MARK_PROCESSING": {
+            "calls": 10000,
+            "msPerTarget": 0.745112
+          },
+          "INCREMENT_ATTEMPT": {
+            "calls": 10000,
+            "msPerTarget": 0.684092
+          },
+          "INSERT_ATTEMPT": {
+            "calls": 2040,
+            "msPerTarget": 0.263478
+          },
+          "READ_NOTIFICATION": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "OTHER": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          }
+        },
+        "verifiedCampaignDbAccepted": 10000,
+        "verifiedRealtimeDbAccepted": 352,
+        "verifiedTargetMappings": 10000,
+        "httpAudit": {
+          "uniqueRealtime": 352,
+          "uniqueCampaign": 10000,
+          "duplicates": 0,
+          "invalid": 0
+        },
+        "mockRequests": 10352,
+        "idempotencyReplays": 0,
+        "matchedOffsetPartitions": 19,
+        "retryAndDlqRecords": 0,
+        "resultCommits": {
+          "total": 2046,
+          "verifiedSuccessResults": 10000,
+          "commitsBySize": {
+            "1": 19,
+            "2": 21,
+            "3": 29,
+            "4": 33,
+            "5": 1944
+          }
+        },
+        "poolClosed": true,
+        "activeCalls": 0,
+        "insertMode": "candidate",
+        "workerStageMsPerTarget": {
+          "worker.handler": 24.780491,
+          "worker.claim.initial": 3.782685,
+          "worker.claim.admitted": 5.560106,
+          "worker.provider": 9.823194,
+          "worker.complete": 4.937564
+        }
+      },
+      {
+        "rawReportSha256": "b03cfb2576f7f2d4d322e6e3d0890be00337fe9ffa217d96f14c8a883535489a",
+        "startedAtUtc": "2026-12-02T05:25:18.540802Z",
+        "finishedAtUtc": "2026-12-02T05:28:17.026225Z",
+        "targets": 10000,
+        "junit": {
+          "found": 1,
+          "started": 1,
+          "successful": 1,
+          "aborted": 0,
+          "failed": 0,
+          "skipped": 0
+        },
+        "preparedAtUtc": "2026-12-02T05:25:47.643067Z",
+        "scheduledAtUtc": "2026-12-02T05:27:09Z",
+        "acceptanceSeconds": {
+          "first": 0.299028,
+          "p95": 57.780246,
+          "last": 64.489161
+        },
+        "acceptancesPerSecond": 155.0648,
+        "mixedRealtimeApiMs": {
+          "count": 286,
+          "p50": 13.263833,
+          "p99": 49.397957999999996,
+          "max": 114.62383399999999,
+          "p95": 33.221167
+        },
+        "groupedClaims": true,
+        "admittedCommits": 2000,
+        "groupedCommitsBySize": {
+          "1": 0,
+          "2": 0,
+          "3": 0,
+          "4": 0,
+          "5": 2000
+        },
+        "claim": {
+          "STORE_CALL": {
+            "calls": 2000,
+            "msPerTarget": 4.356157
+          },
+          "ACQUIRE": {
+            "calls": 2000,
+            "msPerTarget": 0.010254
+          },
+          "PREPARE": {
+            "calls": 52000,
+            "msPerTarget": 0.05232
+          },
+          "EXECUTE": {
+            "calls": 52000,
+            "msPerTarget": 2.642774
+          },
+          "COMMIT": {
+            "calls": 2000,
+            "msPerTarget": 1.418769
+          },
+          "ROLLBACK": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "AUTOCOMMIT_STATE": {
+            "calls": 6000,
+            "msPerTarget": 0.161933
+          },
+          "ISOLATION_STATE": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "READ_ONLY_STATE": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "CONNECTION_STATE": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "RELEASE": {
+            "calls": 2000,
+            "msPerTarget": 0.000718
+          },
+          "STATEMENT_CLOSE": {
+            "calls": 52000,
+            "msPerTarget": 0.006373
+          },
+          "COMMIT_SYNC": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "COMMIT_ASYNC_SUBMIT": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          }
+        },
+        "otherClaimTimeMsPerTarget": 0.063015,
+        "sql": {
+          "LOCK_NOTIFICATION": {
+            "calls": 10000,
+            "msPerTarget": 0.487893
+          },
+          "CHECK_EVENT": {
+            "calls": 10000,
+            "msPerTarget": 0.533221
+          },
+          "LOCK_TASK": {
+            "calls": 10000,
+            "msPerTarget": 0.433957
+          },
+          "MARK_PROCESSING": {
+            "calls": 10000,
+            "msPerTarget": 0.561595
+          },
+          "INCREMENT_ATTEMPT": {
+            "calls": 10000,
+            "msPerTarget": 0.463742
+          },
+          "INSERT_ATTEMPT": {
+            "calls": 2000,
+            "msPerTarget": 0.162367
+          },
+          "READ_NOTIFICATION": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "OTHER": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          }
+        },
+        "verifiedCampaignDbAccepted": 10000,
+        "verifiedRealtimeDbAccepted": 336,
+        "verifiedTargetMappings": 10000,
+        "httpAudit": {
+          "uniqueRealtime": 336,
+          "invalid": 0,
+          "duplicates": 0,
+          "uniqueCampaign": 10000
+        },
+        "mockRequests": 10336,
+        "idempotencyReplays": 0,
+        "matchedOffsetPartitions": 19,
+        "retryAndDlqRecords": 0,
+        "resultCommits": {
+          "total": 2002,
+          "commitsBySize": {
+            "1": 1,
+            "2": 0,
+            "3": 2,
+            "4": 2,
+            "5": 1997
+          },
+          "verifiedSuccessResults": 10000
+        },
+        "poolClosed": true,
+        "activeCalls": 0,
+        "insertMode": "candidate",
+        "workerStageMsPerTarget": {
+          "worker.handler": 22.388918,
+          "worker.claim.initial": 2.699747,
+          "worker.claim.admitted": 4.358825,
+          "worker.provider": 10.63144,
+          "worker.complete": 4.186355
+        }
+      },
+      {
+        "rawReportSha256": "edd3e9552fef881f63d55f91e20891155395b2959de57622a0ad31d216f8068d",
+        "startedAtUtc": "2026-12-02T05:28:17.456518Z",
+        "finishedAtUtc": "2026-12-02T05:31:14.347966Z",
+        "targets": 10000,
+        "junit": {
+          "found": 1,
+          "started": 1,
+          "successful": 1,
+          "aborted": 0,
+          "failed": 0,
+          "skipped": 0
+        },
+        "preparedAtUtc": "2026-12-02T05:28:44.374980Z",
+        "scheduledAtUtc": "2026-12-02T05:30:07Z",
+        "acceptanceSeconds": {
+          "first": 0.32257,
+          "p95": 56.903573,
+          "last": 63.9533
+        },
+        "acceptancesPerSecond": 156.3641,
+        "mixedRealtimeApiMs": {
+          "max": 64.892125,
+          "p99": 42.35675,
+          "p50": 13.267249999999999,
+          "count": 286,
+          "p95": 27.068459
+        },
+        "groupedClaims": true,
+        "admittedCommits": 2000,
+        "groupedCommitsBySize": {
+          "1": 0,
+          "2": 0,
+          "3": 0,
+          "4": 0,
+          "5": 2000
+        },
+        "claim": {
+          "STORE_CALL": {
+            "calls": 2000,
+            "msPerTarget": 4.493823
+          },
+          "ACQUIRE": {
+            "calls": 2000,
+            "msPerTarget": 0.003321
+          },
+          "PREPARE": {
+            "calls": 60000,
+            "msPerTarget": 0.057739
+          },
+          "EXECUTE": {
+            "calls": 60000,
+            "msPerTarget": 2.744594
+          },
+          "COMMIT": {
+            "calls": 2000,
+            "msPerTarget": 1.47533
+          },
+          "ROLLBACK": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "AUTOCOMMIT_STATE": {
+            "calls": 6000,
+            "msPerTarget": 0.144339
+          },
+          "ISOLATION_STATE": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "READ_ONLY_STATE": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "CONNECTION_STATE": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "RELEASE": {
+            "calls": 2000,
+            "msPerTarget": 0.000715
+          },
+          "STATEMENT_CLOSE": {
+            "calls": 60000,
+            "msPerTarget": 0.008161
+          },
+          "COMMIT_SYNC": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "COMMIT_ASYNC_SUBMIT": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          }
+        },
+        "otherClaimTimeMsPerTarget": 0.059623,
+        "sql": {
+          "LOCK_NOTIFICATION": {
+            "calls": 10000,
+            "msPerTarget": 0.447195
+          },
+          "CHECK_EVENT": {
+            "calls": 10000,
+            "msPerTarget": 0.492489
+          },
+          "LOCK_TASK": {
+            "calls": 10000,
+            "msPerTarget": 0.394366
+          },
+          "MARK_PROCESSING": {
+            "calls": 10000,
+            "msPerTarget": 0.511977
+          },
+          "INCREMENT_ATTEMPT": {
+            "calls": 10000,
+            "msPerTarget": 0.417995
+          },
+          "INSERT_ATTEMPT": {
+            "calls": 10000,
+            "msPerTarget": 0.480572
+          },
+          "READ_NOTIFICATION": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "OTHER": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          }
+        },
+        "verifiedCampaignDbAccepted": 10000,
+        "verifiedRealtimeDbAccepted": 336,
+        "verifiedTargetMappings": 10000,
+        "httpAudit": {
+          "invalid": 0,
+          "uniqueRealtime": 336,
+          "uniqueCampaign": 10000,
+          "duplicates": 0
+        },
+        "mockRequests": 10336,
+        "idempotencyReplays": 0,
+        "matchedOffsetPartitions": 19,
+        "retryAndDlqRecords": 0,
+        "resultCommits": {
+          "verifiedSuccessResults": 10000,
+          "commitsBySize": {
+            "1": 1,
+            "2": 2,
+            "3": 4,
+            "4": 12,
+            "5": 1987
+          },
+          "total": 2006
+        },
+        "poolClosed": true,
+        "activeCalls": 0,
+        "insertMode": "baseline",
+        "workerStageMsPerTarget": {
+          "worker.handler": 21.884526,
+          "worker.claim.initial": 2.510743,
+          "worker.claim.admitted": 4.496413,
+          "worker.provider": 10.38847,
+          "worker.complete": 3.997195
+        }
+      }
+    ],
+    "campaignTargetsByPartitionPerRun": {
+      "0": 2400,
+      "1": 2300,
+      "2": 2200,
+      "3": 3100
+    },
+    "pairedMultirowVsBaseline": {
+      "forward": {
+        "throughputGainPercent": -1.6253,
+        "candidateMinusBaselineFirstMs": -16.662,
+        "candidateMinusBaselineP95Seconds": 1.9107,
+        "candidateMinusBaselineLastSeconds": 1.1605,
+        "candidateMinusBaselineRealtimeApiP95Ms": 26.0546
+      },
+      "reverse": {
+        "throughputGainPercent": -0.8309,
+        "candidateMinusBaselineFirstMs": -23.542,
+        "candidateMinusBaselineP95Seconds": 0.8767,
+        "candidateMinusBaselineLastSeconds": 0.5359,
+        "candidateMinusBaselineRealtimeApiP95Ms": 6.1527
+      }
+    },
+    "pooledByMode": {
+      "baseline": {
+        "campaignTargetsAcrossRuns": 20000,
+        "sumSecondsToLastAcceptance": 134.195685,
+        "acceptancesPerSecond": 149.0361,
+        "mixedRealtimeApiSampleCount": 594,
+        "mixedRealtimeApiP95Ms": 30.4523,
+        "admittedCommits": 4000,
+        "mixedRealtimeApiP95MsByRun": [
+          33.4263,
+          27.0685
+        ]
+      },
+      "candidate": {
+        "campaignTargetsAcrossRuns": 20000,
+        "sumSecondsToLastAcceptance": 135.892078,
+        "acceptancesPerSecond": 147.1756,
+        "mixedRealtimeApiSampleCount": 588,
+        "mixedRealtimeApiP95Ms": 40.617,
+        "admittedCommits": 4040,
+        "mixedRealtimeApiP95MsByRun": [
+          59.4809,
+          33.2212
+        ]
+      }
+    },
+    "pooledThroughputGainPercent": -1.2483,
+    "pooledMethod": "Each mode processed two fresh 10,000-target campaigns. Divide 20,000 by the sum of schedule-to-last-unique-Mock-acceptance seconds. Pooled mixed realtime API p95 is the nearest-rank 95th percentile of individual client request timings in both runs. Each run was also checked against its reported p95.",
+    "dateKst": "2026-12-02",
+    "workerStoreSourceSha256": {
+      "baseline": "e0b61aaabdadeda07eb0397e754d7344e4a2fd34163b8b66cf8cc0a384b92349",
+      "candidate": "f950daac615b4d9271ebe7288d25a45fe5c32a624c88adcda96a3aa517ca73a4"
+    },
+    "workerStoreClassSha256": {
+      "baseline": "29eb2b31a0fe0a410e0a58783f00a870e36f2ba689b86ef22b8e75e8db343605",
+      "candidate": "a5fa6a7d3365512acbb1de29447e04d90047e7153940f8acbd12ad0a84be6961"
+    }
+  },
+  "finalSameBuildComparison": {
+    "order": [
+      "default",
+      "opt-in"
+    ],
+    "runs": [
+      {
+        "rawReportSha256": "01e38ca2d26ac40437cea34ef5a73f5c3a0cef1771cfbb82f9bc6c62e56d5321",
+        "startedAtUtc": "2026-12-02T05:31:40.746489Z",
+        "finishedAtUtc": "2026-12-02T05:34:41.222674Z",
+        "targets": 10000,
+        "junit": {
+          "found": 1,
+          "started": 1,
+          "successful": 1,
+          "aborted": 0,
+          "failed": 0,
+          "skipped": 0
+        },
+        "preparedAtUtc": "2026-12-02T05:32:11.277499Z",
+        "scheduledAtUtc": "2026-12-02T05:33:33Z",
+        "acceptanceSeconds": {
+          "first": 0.286941,
+          "p95": 57.919098,
+          "last": 64.944951
+        },
+        "acceptancesPerSecond": 153.9766,
+        "mixedRealtimeApiMs": {
+          "max": 85.10808300000001,
+          "p99": 50.641584,
+          "p50": 13.668417,
+          "count": 288,
+          "p95": 31.734166000000002
+        },
+        "groupedClaims": true,
+        "admittedCommits": 2000,
+        "groupedCommitsBySize": {
+          "1": 0,
+          "2": 0,
+          "3": 0,
+          "4": 0,
+          "5": 2000
+        },
+        "claim": {
+          "STORE_CALL": {
+            "calls": 2000,
+            "msPerTarget": 4.717837
+          },
+          "ACQUIRE": {
+            "calls": 2000,
+            "msPerTarget": 0.008357
+          },
+          "PREPARE": {
+            "calls": 60000,
+            "msPerTarget": 0.059971
+          },
+          "EXECUTE": {
+            "calls": 60000,
+            "msPerTarget": 2.958651
+          },
+          "COMMIT": {
+            "calls": 2000,
+            "msPerTarget": 1.459619
+          },
+          "ROLLBACK": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "AUTOCOMMIT_STATE": {
+            "calls": 6000,
+            "msPerTarget": 0.157633
+          },
+          "ISOLATION_STATE": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "READ_ONLY_STATE": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "CONNECTION_STATE": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "RELEASE": {
+            "calls": 2000,
+            "msPerTarget": 0.000788
+          },
+          "STATEMENT_CLOSE": {
+            "calls": 60000,
+            "msPerTarget": 0.007295
+          },
+          "COMMIT_SYNC": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "COMMIT_ASYNC_SUBMIT": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          }
+        },
+        "otherClaimTimeMsPerTarget": 0.065524,
+        "sql": {
+          "LOCK_NOTIFICATION": {
+            "calls": 10000,
+            "msPerTarget": 0.481939
+          },
+          "CHECK_EVENT": {
+            "calls": 10000,
+            "msPerTarget": 0.522706
+          },
+          "LOCK_TASK": {
+            "calls": 10000,
+            "msPerTarget": 0.426801
+          },
+          "MARK_PROCESSING": {
+            "calls": 10000,
+            "msPerTarget": 0.543059
+          },
+          "INCREMENT_ATTEMPT": {
+            "calls": 10000,
+            "msPerTarget": 0.455538
+          },
+          "INSERT_ATTEMPT": {
+            "calls": 10000,
+            "msPerTarget": 0.528607
+          },
+          "READ_NOTIFICATION": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "OTHER": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          }
+        },
+        "verifiedCampaignDbAccepted": 10000,
+        "verifiedRealtimeDbAccepted": 338,
+        "verifiedTargetMappings": 10000,
+        "httpAudit": {
+          "uniqueRealtime": 338,
+          "uniqueCampaign": 10000,
+          "duplicates": 0,
+          "invalid": 0
+        },
+        "mockRequests": 10338,
+        "idempotencyReplays": 0,
+        "matchedOffsetPartitions": 19,
+        "retryAndDlqRecords": 0,
+        "resultCommits": {
+          "commitsBySize": {
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "4": 0,
+            "5": 2000
+          },
+          "total": 2000,
+          "verifiedSuccessResults": 10000
+        },
+        "poolClosed": true,
+        "activeCalls": 0,
+        "insertMode": "baseline",
+        "workerStageMsPerTarget": {
+          "worker.handler": 22.559137,
+          "worker.claim.initial": 2.706135,
+          "worker.claim.admitted": 4.72063,
+          "worker.provider": 10.489942,
+          "worker.complete": 4.083646
+        },
+        "app.worker.campaign-attempt-multirow-enabled": "omitted (default false)"
+      },
+      {
+        "rawReportSha256": "77059ff601a43c4c0adc21f93486c27bf56e06934b77f963ea1efcbfa35da7c8",
+        "startedAtUtc": "2026-12-02T05:34:41.639153Z",
+        "finishedAtUtc": "2026-12-02T05:37:38.780129Z",
+        "targets": 10000,
+        "junit": {
+          "found": 1,
+          "started": 1,
+          "successful": 1,
+          "aborted": 0,
+          "failed": 0,
+          "skipped": 0
+        },
+        "preparedAtUtc": "2026-12-02T05:35:11.875607Z",
+        "scheduledAtUtc": "2026-12-02T05:36:33Z",
+        "acceptanceSeconds": {
+          "first": 0.250694,
+          "p95": 55.74102,
+          "last": 62.33477
+        },
+        "acceptancesPerSecond": 160.4241,
+        "mixedRealtimeApiMs": {
+          "p95": 27.128916999999998,
+          "count": 279,
+          "p50": 13.402541000000001,
+          "p99": 41.884416,
+          "max": 104.751708
+        },
+        "groupedClaims": true,
+        "admittedCommits": 2000,
+        "groupedCommitsBySize": {
+          "1": 0,
+          "2": 0,
+          "3": 0,
+          "4": 0,
+          "5": 2000
+        },
+        "claim": {
+          "STORE_CALL": {
+            "calls": 2000,
+            "msPerTarget": 4.129214
+          },
+          "ACQUIRE": {
+            "calls": 2000,
+            "msPerTarget": 0.003201
+          },
+          "PREPARE": {
+            "calls": 52000,
+            "msPerTarget": 0.047175
+          },
+          "EXECUTE": {
+            "calls": 52000,
+            "msPerTarget": 2.30714
+          },
+          "COMMIT": {
+            "calls": 2000,
+            "msPerTarget": 1.56716
+          },
+          "ROLLBACK": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "AUTOCOMMIT_STATE": {
+            "calls": 6000,
+            "msPerTarget": 0.13984
+          },
+          "ISOLATION_STATE": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "READ_ONLY_STATE": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "CONNECTION_STATE": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "RELEASE": {
+            "calls": 2000,
+            "msPerTarget": 0.000717
+          },
+          "STATEMENT_CLOSE": {
+            "calls": 52000,
+            "msPerTarget": 0.006141
+          },
+          "COMMIT_SYNC": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "COMMIT_ASYNC_SUBMIT": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          }
+        },
+        "otherClaimTimeMsPerTarget": 0.05784,
+        "sql": {
+          "LOCK_NOTIFICATION": {
+            "calls": 10000,
+            "msPerTarget": 0.421361
+          },
+          "CHECK_EVENT": {
+            "calls": 10000,
+            "msPerTarget": 0.469144
+          },
+          "LOCK_TASK": {
+            "calls": 10000,
+            "msPerTarget": 0.374454
+          },
+          "MARK_PROCESSING": {
+            "calls": 10000,
+            "msPerTarget": 0.490819
+          },
+          "INCREMENT_ATTEMPT": {
+            "calls": 10000,
+            "msPerTarget": 0.409667
+          },
+          "INSERT_ATTEMPT": {
+            "calls": 2000,
+            "msPerTarget": 0.141695
+          },
+          "READ_NOTIFICATION": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          },
+          "OTHER": {
+            "calls": 0,
+            "msPerTarget": 0.0
+          }
+        },
+        "verifiedCampaignDbAccepted": 10000,
+        "verifiedRealtimeDbAccepted": 329,
+        "verifiedTargetMappings": 10000,
+        "httpAudit": {
+          "uniqueRealtime": 329,
+          "invalid": 0,
+          "duplicates": 0,
+          "uniqueCampaign": 10000
+        },
+        "mockRequests": 10329,
+        "idempotencyReplays": 0,
+        "matchedOffsetPartitions": 19,
+        "retryAndDlqRecords": 0,
+        "resultCommits": {
+          "total": 2001,
+          "commitsBySize": {
+            "1": 0,
+            "2": 0,
+            "3": 1,
+            "4": 3,
+            "5": 1997
+          },
+          "verifiedSuccessResults": 10000
+        },
+        "poolClosed": true,
+        "activeCalls": 0,
+        "insertMode": "candidate",
+        "workerStageMsPerTarget": {
+          "worker.handler": 21.608232,
+          "worker.claim.initial": 2.417227,
+          "worker.claim.admitted": 4.131771,
+          "worker.provider": 10.640357,
+          "worker.complete": 3.950913
+        },
+        "app.worker.campaign-attempt-multirow-enabled": "true"
+      }
+    ],
+    "workerStoreSourceSha256": "f9d4449091fbfa0bf64fbda961c0cbf00f738c9f784ba45094f4002e4c9ee4d4",
+    "workerStoreClassSha256": "1cde071046d545f1220d68a04981a1e0c71029a11a0f49d5d9c81fb270e75cdc",
+    "throughputGainPercent": 4.1874
+  },
+  "method": "Fresh isolated DB, Kafka, Redis and Mock each run. Same synthetic campaign partition distribution throughout. Admission grouping and result commits capped at 5 in both modes. Throughput uses scheduled start to final unique acceptance. Realtime API p95 uses mixed-window individual client latencies. Worker-stage timings accumulate across concurrent workers and divide by target count.",
+  "freshRegression": {
+    "command": "./gradlew --offline --no-daemon --console=plain test",
+    "execution": "fresh",
+    "suites": 56,
+    "tests": 457,
+    "failures": 2,
+    "errors": 0,
+    "skipped": 0,
+    "passed": 455,
+    "campaignBatchCasesPassed": 36,
+    "checkedCampaignCases": {
+      "claimGroupCommitsBeforeHttpAndRollsBackTogether": 5,
+      "groupedAttemptInsertSkipsTargetsCompletedAfterQuotaAdmission": 1,
+      "killAfterClaimCommitBeforeHttpAndRestartWithLiveLeases": 1,
+      "limitedQuotaCommitsOnlyThePermittedPrefix": 1,
+      "competingOwnerBetweenPermitAndCommitKeepsItsLease": 1,
+      "quotaStateFailureDiscardsReservedPrefix": 1
+    },
+    "campaignDeliveryPilotExecutionsSeparateFromGradleTest": 6,
+    "gradleLogSha256": "36bf4c1f46d53cf9bf46b2f146f6511b8db2a220c5b8ae212ffd8f0b6c0a2e54",
+    "campaignTestXmlSha256": "a4cfc6401b33153cf3b90cbdac805eaf9791bcb0ac8ebd232993dd4e76aa98d0",
+    "failuresInFirstFullRun": [
+      {
+        "case": "transientRedisPauseRecoversWithoutSkippingOrCallingProviderBeforePermit",
+        "observation": "Listener stopped after three bounded transient quota pauses; committed offset failed to advance within 15 s."
+      },
+      {
+        "case": "initialAndRetryAttemptsUseSameQuotaThroughRealRelay",
+        "observation": "WAITING_RETRY persisted at the assertion deadline. The listener stopped with uncommitted offset; the lower-level cause was not captured."
+      }
+    ],
+    "immediateIsolatedRerun": {
+      "suite": "WorkerQuotaIntegrationTest (two failed tests only)",
+      "tests": 2,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "xmlSha256": "c3fc74379c5e7d964ab71d70968572441da24bc5e850da34d772e1aff6c00356"
+    },
+    "fullQuotaClassRerun": {
+      "suite": "WorkerQuotaIntegrationTest",
+      "tests": 24,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "xmlSha256": "02885da8956d6e7824a9030cb01c899087281bb3e6088adc3eb3378670d9a17a"
+    }
+  }
+}

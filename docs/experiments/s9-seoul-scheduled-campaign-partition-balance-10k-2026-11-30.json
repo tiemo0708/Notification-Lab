@@ -1,0 +1,410 @@
+{
+  "dateKst": "2026-11-30",
+  "location": "ap-northeast-2, existing m7i-flex.large",
+  "campaignProfile": "campaign-flexible",
+  "campaignRequestPartitions": 4,
+  "campaignWorkers": 4,
+  "campaignTargetsPerRun": 10000,
+  "campaignRateLimit": 200,
+  "sharedMysql": true,
+  "sameComparisonCommonWindowMillis": 99699.455707,
+  "junit": {
+    "freshPassed": 2,
+    "failed": 0,
+    "skipped": 0
+  },
+  "verifiedEbsKernelDevice": "nvme0n1",
+  "mysqlDurability": {
+    "logBin": 1,
+    "syncBinlog": 1,
+    "innodbFlushLogAtCommit": 1,
+    "innodbBufferPoolSize": 536870912
+  },
+  "sourceCommit": "027f254aceedf421013f5aac213ead2bf63173f6",
+  "runtimeArchiveSha256": "1243d5bb37bb8281b7c7298f5318402c6bef33bdae24c0d76c9df3b472607b3c",
+  "runs": [
+    {
+      "maxSuccessesPerResultCommit": 5,
+      "campaignPartitionRouting": "default-key-hash",
+      "campaignAcceptanceByPartition": [
+        {
+          "lastMs": 91631.269733,
+          "targets": 2400,
+          "firstMs": 340.375485,
+          "partition": 0,
+          "p95Ms": 88878.535274
+        },
+        {
+          "lastMs": 89416.679593,
+          "targets": 2300,
+          "firstMs": 303.827818,
+          "partition": 1,
+          "p95Ms": 86221.188681
+        },
+        {
+          "lastMs": 86517.374962,
+          "targets": 2200,
+          "firstMs": 432.918462,
+          "partition": 2,
+          "p95Ms": 83087.558408
+        },
+        {
+          "lastMs": 105376.128562,
+          "targets": 3100,
+          "firstMs": 276.250436,
+          "partition": 3,
+          "p95Ms": 102459.971699
+        }
+      ],
+      "lastPartitionOnlySeconds": 13.744858829000004,
+      "rawReportSha256": "bc7407506fd7fb659afa9bf46ba694f30be144ffebfb80394db822c70f4b2703",
+      "reservedUtc": "2026-11-29T18:18:57Z",
+      "actualResultCommits": {
+        "commitsBySize": {
+          "1": 37,
+          "2": 389,
+          "3": 813,
+          "4": 654,
+          "5": 826
+        },
+        "verifiedSuccessResults": 10000,
+        "total": 2719
+      },
+      "mockAcceptancesPerSecond": 94.89815327687158,
+      "above100": false,
+      "milestonesMillis": {
+        "last": 105376.128562,
+        "firstAcceptedAtUtc": "2026-11-29T18:18:57.276250436Z",
+        "first": 276.250436,
+        "p95": 95473.237058,
+        "p95AcceptedAtUtc": "2026-11-29T18:20:32.473237058Z",
+        "p95Target": 9500
+      },
+      "realtimeApiP95Ms": 43.746405,
+      "realtimeApiSamples": 439,
+      "commonRealtimeApiP95Ms": 43.830103,
+      "commonRealtimeJdbcCommitP95Ms": 10.405313,
+      "commonRealtimeSamples": 413,
+      "hostFullWindow": {
+        "sampledSeconds": 104.524906182,
+        "cpuBusyPct": 88.26232045267689,
+        "cpuIdlePct": 5.2328674372491175,
+        "cpuIoWaitPct": 6.4999758185423415,
+        "cpuStealPct": 0.004836291531653528,
+        "ebsWriteOps": 167435,
+        "ebsWriteOpsPerSecond": 1601.8670201766095,
+        "ebsMeanWriteAwaitMs": 0.9773942126795473,
+        "ebsMeanQueueDepth": 1.5659712692302563,
+        "ebsFlushOps": 0,
+        "ebsMeanFlushAwaitMs": null,
+        "cpuPressureSomePct": 65.06576421277079,
+        "ioPressureSomePct": 45.58100144767658
+      },
+      "hostCommonWindow": {
+        "sampledSeconds": 97.932505655,
+        "cpuBusyPct": 90.83784480536221,
+        "cpuIdlePct": 3.6504253673627223,
+        "cpuIoWaitPct": 5.5065738592420725,
+        "cpuStealPct": 0.005155968032998196,
+        "ebsWriteOps": 160438,
+        "ebsWriteOpsPerSecond": 1638.250741436112,
+        "ebsMeanWriteAwaitMs": 0.9773744374774056,
+        "ebsMeanQueueDepth": 1.6015111525127452,
+        "ebsFlushOps": 0,
+        "ebsMeanFlushAwaitMs": null,
+        "cpuPressureSomePct": 68.22314874222647,
+        "ioPressureSomePct": 46.582471973819935
+      },
+      "hostFullSampleCount": 47,
+      "mysqlWaits": {
+        "statusDelta": {
+          "Com_commit": 27443,
+          "Innodb_log_waits": 0,
+          "Innodb_os_log_fsyncs": 54761,
+          "Innodb_row_lock_time": 22,
+          "Innodb_row_lock_waits": 4
+        },
+        "fileDelta": {
+          "wait/io/file/innodb/innodb_data_file": {
+            "misc": 2164,
+            "miscPicoseconds": 254040958644,
+            "writePicoseconds": 994472356932,
+            "writes": 39034
+          },
+          "wait/io/file/innodb/innodb_log_file": {
+            "misc": 55781,
+            "miscPicoseconds": 55318280420604,
+            "writePicoseconds": 7663711757718,
+            "writes": 94195
+          },
+          "wait/io/file/innodb/meb::redo_log_archive_file": {
+            "misc": 0,
+            "miscPicoseconds": 0,
+            "writePicoseconds": 0,
+            "writes": 0
+          },
+          "wait/io/file/sql/binlog": {
+            "misc": 14378,
+            "miscPicoseconds": 44707213653678,
+            "writePicoseconds": 1849358367384,
+            "writes": 14799
+          }
+        }
+      },
+      "mysqlBinlogMiscMeanMs": 3.109418114736264,
+      "campaignStages": {
+        "relay.claim": {
+          "totalMillis": 11049.699512,
+          "count": 1467,
+          "meanMillis": 7.532174173142467
+        },
+        "relay.ack": {
+          "totalMillis": 901.783792,
+          "count": 100,
+          "meanMillis": 9.01783792
+        },
+        "relay.mark.published": {
+          "totalMillis": 1460.212288,
+          "count": 100,
+          "meanMillis": 14.60212288
+        },
+        "relay.run": {
+          "totalMillis": 13424.885762,
+          "count": 1369,
+          "meanMillis": 9.806344603360117
+        },
+        "worker.handler": {
+          "totalMillis": 371195.646547,
+          "count": 100,
+          "meanMillis": 3711.95646547
+        },
+        "worker.claim.initial": {
+          "totalMillis": 62588.574275,
+          "count": 10000,
+          "meanMillis": 6.2588574275
+        },
+        "worker.claim.admitted": {
+          "totalMillis": 167109.33443,
+          "count": 10000,
+          "meanMillis": 16.710933443
+        },
+        "worker.provider": {
+          "totalMillis": 82757.607364,
+          "count": 10000,
+          "meanMillis": 8.275760736399999
+        },
+        "worker.complete": {
+          "totalMillis": 77096.566105,
+          "count": 2719,
+          "meanMillis": 28.354750314453845
+        }
+      },
+      "audit": {
+        "invalid": 0,
+        "duplicates": 0,
+        "uniqueCampaign": 10000,
+        "uniqueRealtime": 489
+      },
+      "kafkaAllOffsetsMatch": true
+    },
+    {
+      "maxSuccessesPerResultCommit": 5,
+      "campaignPartitionRouting": "ordinal-round-robin",
+      "campaignAcceptanceByPartition": [
+        {
+          "targets": 2500,
+          "firstMs": 278.784411,
+          "partition": 0,
+          "p95Ms": 95277.113129,
+          "lastMs": 99527.051795
+        },
+        {
+          "targets": 2500,
+          "firstMs": 521.540894,
+          "partition": 1,
+          "p95Ms": 95190.609149,
+          "lastMs": 99446.475249
+        },
+        {
+          "targets": 2500,
+          "firstMs": 675.476533,
+          "partition": 2,
+          "p95Ms": 95606.975276,
+          "lastMs": 99699.455707
+        },
+        {
+          "targets": 2500,
+          "firstMs": 288.571205,
+          "partition": 3,
+          "p95Ms": 95244.530511,
+          "lastMs": 99383.481343
+        }
+      ],
+      "lastPartitionOnlySeconds": 0.1724039119999943,
+      "rawReportSha256": "a70fc405786e00842f02cb8feec79de2d92c95f03f056233ab4ba8eee7435492",
+      "reservedUtc": "2026-11-29T18:22:33Z",
+      "actualResultCommits": {
+        "verifiedSuccessResults": 10000,
+        "total": 2816,
+        "commitsBySize": {
+          "1": 42,
+          "2": 421,
+          "3": 918,
+          "4": 813,
+          "5": 622
+        }
+      },
+      "mockAcceptancesPerSecond": 100.30145028462668,
+      "above100": true,
+      "milestonesMillis": {
+        "last": 99699.455707,
+        "firstAcceptedAtUtc": "2026-11-29T18:22:33.278784411Z",
+        "first": 278.784411,
+        "p95": 95306.459659,
+        "p95AcceptedAtUtc": "2026-11-29T18:24:08.306459659Z",
+        "p95Target": 9500
+      },
+      "realtimeApiP95Ms": 45.540204,
+      "realtimeApiSamples": 410,
+      "commonRealtimeApiP95Ms": 45.540204,
+      "commonRealtimeJdbcCommitP95Ms": 11.242711,
+      "commonRealtimeSamples": 410,
+      "hostFullWindow": {
+        "sampledSeconds": 97.71105598300001,
+        "cpuBusyPct": 94.76261662972318,
+        "cpuIdlePct": 1.5155420382493943,
+        "cpuIoWaitPct": 3.716686427135419,
+        "cpuStealPct": 0.005154904892004743,
+        "ebsWriteOps": 162581,
+        "ebsWriteOpsPerSecond": 1663.8956396938972,
+        "ebsMeanWriteAwaitMs": 0.9787367527570873,
+        "ebsMeanQueueDepth": 1.6285362838334805,
+        "ebsFlushOps": 0,
+        "ebsMeanFlushAwaitMs": null,
+        "cpuPressureSomePct": 73.62594977227184,
+        "ioPressureSomePct": 48.056663115143934
+      },
+      "hostCommonWindow": {
+        "sampledSeconds": 97.71105598300001,
+        "cpuBusyPct": 94.76261662972318,
+        "cpuIdlePct": 1.5155420382493943,
+        "cpuIoWaitPct": 3.716686427135419,
+        "cpuStealPct": 0.005154904892004743,
+        "ebsWriteOps": 162581,
+        "ebsWriteOpsPerSecond": 1663.8956396938972,
+        "ebsMeanWriteAwaitMs": 0.9787367527570873,
+        "ebsMeanQueueDepth": 1.6285362838334805,
+        "ebsFlushOps": 0,
+        "ebsMeanFlushAwaitMs": null,
+        "cpuPressureSomePct": 73.62594977227184,
+        "ioPressureSomePct": 48.056663115143934
+      },
+      "hostFullSampleCount": 44,
+      "mysqlWaits": {
+        "statusDelta": {
+          "Com_commit": 27238,
+          "Innodb_log_waits": 0,
+          "Innodb_os_log_fsyncs": 53568,
+          "Innodb_row_lock_time": 37,
+          "Innodb_row_lock_waits": 7
+        },
+        "fileDelta": {
+          "wait/io/file/innodb/innodb_data_file": {
+            "miscPicoseconds": 248202037204,
+            "writePicoseconds": 1060140456584,
+            "writes": 39076,
+            "misc": 2189
+          },
+          "wait/io/file/innodb/innodb_log_file": {
+            "miscPicoseconds": 56328213050736,
+            "writePicoseconds": 8053115232888,
+            "writes": 93447,
+            "misc": 54612
+          },
+          "wait/io/file/innodb/meb::redo_log_archive_file": {
+            "miscPicoseconds": 0,
+            "writePicoseconds": 0,
+            "writes": 0,
+            "misc": 0
+          },
+          "wait/io/file/sql/binlog": {
+            "miscPicoseconds": 45766126833108,
+            "writePicoseconds": 2024983204904,
+            "writes": 14677,
+            "misc": 14217
+          }
+        }
+      },
+      "mysqlBinlogMiscMeanMs": 3.219112810938173,
+      "campaignStages": {
+        "relay.claim": {
+          "totalMillis": 11651.787542,
+          "count": 1414,
+          "meanMillis": 8.24030236350778
+        },
+        "relay.ack": {
+          "totalMillis": 884.202406,
+          "count": 100,
+          "meanMillis": 8.84202406
+        },
+        "relay.mark.published": {
+          "totalMillis": 1618.618149,
+          "count": 100,
+          "meanMillis": 16.18618149
+        },
+        "relay.run": {
+          "totalMillis": 14164.235699,
+          "count": 1316,
+          "meanMillis": 10.763097035714287
+        },
+        "worker.handler": {
+          "totalMillis": 395865.889663,
+          "count": 100,
+          "meanMillis": 3958.65889663
+        },
+        "worker.claim.initial": {
+          "totalMillis": 68900.784729,
+          "count": 10000,
+          "meanMillis": 6.890078472900001
+        },
+        "worker.claim.admitted": {
+          "totalMillis": 177342.430374,
+          "count": 10000,
+          "meanMillis": 17.7342430374
+        },
+        "worker.provider": {
+          "totalMillis": 86902.061051,
+          "count": 10000,
+          "meanMillis": 8.6902061051
+        },
+        "worker.complete": {
+          "totalMillis": 85287.515932,
+          "count": 2816,
+          "meanMillis": 30.28675991903409
+        }
+      },
+      "audit": {
+        "invalid": 0,
+        "duplicates": 0,
+        "uniqueCampaign": 10000,
+        "uniqueRealtime": 460
+      },
+      "kafkaAllOffsetsMatch": true
+    }
+  ],
+  "settingsNote": "The source commit identifies the workspace base. The runtime SHA-256 identifies the exact test bundle, including the routing overlay.",
+  "accessAndCleanup": {
+    "initialDirectSshPort22": "connection timeout before staging",
+    "bootstrap": "Seoul EC2 Instance Connect with its regional IPv4 prefix list",
+    "macSshPort": 2222,
+    "macSourceSingleIpv4Only": true,
+    "remoteScratchRemoved": true,
+    "initialContainerSetVerified": true,
+    "temporaryEicAndMacSshRulesRestored": true,
+    "temporary2222ServiceInactive": true,
+    "original22ListenersVerified": true,
+    "bothInstancesStopped": true,
+    "at": "2026-11-29T18:26:34.580Z"
+  },
+  "localEvidenceDirectory": "build/reports/seoul-campaign-partition-balance-20261130/"
+}

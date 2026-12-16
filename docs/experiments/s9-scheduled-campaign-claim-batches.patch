@@ -1,0 +1,19 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -416,6 +416,16 @@
+                                 if (windowComparison) report.put("relayAckTimingSemantics", Map.of("realtime", "serial-send-to-ack",
+                                         "campaign", campaignWindow == 1 ? "serial-send-to-ack" : "submission-to-drain-including-other-claims-and-ack-waits"));
+                                 report.put("campaignResultCommits", resultCommits(campaign, targets));
++                                var claimCounts = new java.util.TreeMap<Integer, Long>();
++                                for (int size = 1; size <= 5; size++) {
++                                    claimCounts.put(size, (long) counter(campaign, "notification.worker.campaign.claim.commits",
++                                            "size", Integer.toString(size)));
++                                }
++                                report.put("campaignClaimCommitsBySize", claimCounts);
++                                boolean groupedClaims = Boolean.getBoolean("app.worker.campaign-claim-batch-enabled");
++                                assertThat(campaign.containsBean("campaignClaimBatches")).isEqualTo(groupedClaims);
++                                assertThat(realtime.containsBean("campaignClaimBatches")).isFalse();
++                                report.put("campaignClaimBatches", groupedClaims);
+                                 report.put("campaignStageTimings", stageTimings(campaign));
+                                 report.put("realtimeStageTimings", stageTimings(realtime));
+                                 assertThat(counter(campaign, "notification.rate.limit.decisions", "outcome", "allowed")).isEqualTo(targets);

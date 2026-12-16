@@ -1,0 +1,77 @@
+{
+  "date": "2026-12-01",
+  "environment": "local Mac, disposable Testcontainers",
+  "provider": "HTTP Mock",
+  "groupedClaimScope": "test-only listener for fresh synthetic campaign targets; normal application worker for recovery",
+  "maxClaimsPerTransaction": 5,
+  "beforeFix": {
+    "failedTest": "killAfterClaimCommitBeforeHttpAndRestartWithLiveLeases(Path)",
+    "observed": "replacement listener stopped while unexpired leases remained"
+  },
+  "finalTargetedGradleRun": {
+    "tests": 50,
+    "suites": [
+      {
+        "suite": "CampaignBatchTest",
+        "tests": 28,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      },
+      {
+        "suite": "CampaignClaimCommitHistoryTest",
+        "tests": 8,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      },
+      {
+        "suite": "DeliveryTimingTest",
+        "tests": 11,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      },
+      {
+        "suite": "AsyncNotificationTest",
+        "tests": 1,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      },
+      {
+        "suite": "WorkerPauseErrorHandlerTest",
+        "tests": 2,
+        "skipped": 0,
+        "failures": 0,
+        "errors": 0
+      }
+    ]
+  },
+  "separateClaimHistorySmoke": {
+    "targets": 1000,
+    "junit": {
+      "found": 1,
+      "started": 1,
+      "successful": 1,
+      "aborted": 0,
+      "failed": 0,
+      "skipped": 0
+    },
+    "matched": 20,
+    "unmatched": 0,
+    "unmatchedByReason": {},
+    "errors": 0,
+    "campaignDbAccepted": 1000,
+    "realtimeDbAccepted": 83,
+    "httpAudit": {
+      "uniqueRealtime": 83,
+      "uniqueCampaign": 1000,
+      "duplicates": 0,
+      "invalid": 0
+    },
+    "retryAndDlqRecords": 0,
+    "matchedOffsetPartitions": 19,
+    "rawReportSha256": "4677a8eca02e87233cba2373081e4821d8ccc5657b1b8fdf95f2673966b4eb60"
+  }
+}

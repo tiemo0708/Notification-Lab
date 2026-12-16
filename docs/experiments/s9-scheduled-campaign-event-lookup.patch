@@ -1,0 +1,36 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -426,12 +426,15 @@
+                                 assertThat(campaign.containsBean("campaignClaimBatches")).isEqualTo(groupedClaims);
+                                 assertThat(realtime.containsBean("campaignClaimBatches")).isFalse();
+                                 report.put("campaignClaimBatches", groupedClaims);
++                                report.put("campaignEventLookupBatchEnabled", campaign.getEnvironment().getProperty(
++                                        "app.worker.campaign-event-lookup-batch-enabled", Boolean.class, false));
+                                 report.put("campaignStageTimings", stageTimings(campaign));
+                                 report.put("realtimeStageTimings", stageTimings(realtime));
+-                                assertThat(counter(campaign, "notification.rate.limit.decisions", "outcome", "allowed")).isEqualTo(targets);
+-                                assertThat(counter(realtime, "notification.rate.limit.decisions", "outcome", "allowed")).isEqualTo(probes.size());
+                                 report.put("quotaDiagnostics", Map.of("campaign", CampaignDeliveryDiagnostics.application(campaign).get("redisQuota"),
+                                         "realtime", CampaignDeliveryDiagnostics.application(realtime).get("redisQuota")));
++                                assertThat(counter(campaign, "notification.rate.limit.decisions", "outcome", "allowed"))
++                                        .as("campaign permit count").isEqualTo(targets);
++                                assertThat(counter(realtime, "notification.rate.limit.decisions", "outcome", "allowed")).isEqualTo(probes.size());
+                                 if (compressionComparison || windowComparison) report.put("producerLifetimeMetrics", Map.of("campaign", producerMetrics(campaign, targets),
+                                         "realtime", producerMetrics(realtime, probes.size())));
+                                 report.put("result", "PASS");
+@@ -475,6 +478,15 @@
+             }
+         } catch (Exception | AssertionError failure) {
+             primaryFailure = failure;
++            var campaignDbTiming = timings.get("CAMPAIGN");
++            if (Boolean.getBoolean("campaign.delivery.campaignWorkerDbTiming") && campaignDbTiming != null) {
++                try {
++                    report.put("campaignWorkerDbTiming", campaignDbTiming.snapshot());
++                } catch (RuntimeException diagnosticFailure) {
++                    failure.addSuppressed(diagnosticFailure);
++                    report.put("campaignWorkerDbTimingError", diagnosticFailure.getClass().getSimpleName());
++                }
++            }
+             captureFailure(failure, ApiFailureWindow.Stop.INFRA_FAILURE, null);
+             report.put("result", "FAIL"); report.put("failureType", failure.getClass().getSimpleName());
+             throw failure;

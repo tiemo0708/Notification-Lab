@@ -1,0 +1,59 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -129,6 +129,8 @@
+         if (fineTiming && !scaling) throw new IllegalArgumentException("Fine timing requires the bounded scaling pilot");
+         if (scaling && load && !offsetComparison) throw new IllegalArgumentException("Relay scaling load requires the explicit offset comparison");
+         relayInstances = scaling ? CampaignRelayGroup.validate(Integer.parseInt(System.getProperty("campaign.delivery.relayInstances", "1"))) : 0;
++        int mysqlCpuLimit = Integer.parseInt(System.getProperty("campaign.delivery.mysqlCpuLimit", "2"));
++        assertThat(mysqlCpuLimit).as("MySQL CPU limit for the local comparison").isIn(2, 3);
+         int targets = Integer.getInteger("campaign.delivery.targets", 10_000);
+         completionSize = Integer.getInteger("campaign.delivery.resultCommitSize", 1);
+         assertThat(completionSize).isIn(1, 5);
+@@ -219,12 +221,12 @@
+         report.put("os", System.getProperty("os.name") + " " + System.getProperty("os.version") + " " + System.getProperty("os.arch"));
+         report.put("jvmMaxHeapBytes", Runtime.getRuntime().maxMemory());
+         report.put("availableProcessors", Runtime.getRuntime().availableProcessors());
+-        report.put("infra", Map.of("mysql", "8.4.8", "mysqlCpu", 2, "mysqlMemoryMiB", 2048,
++        report.put("infra", Map.of("mysql", "8.4.8", "mysqlCpu", mysqlCpuLimit, "mysqlMemoryMiB", 2048,
+                 "mysqlBufferPoolMiB", 512, "kafka", "4.0.2", "kafkaCpu", 1, "kafkaMemoryMiB", 1024,
+                 "redis", "7.4.11", "redisMemoryMiB", 256));
+         Throwable primaryFailure = null;
+-        try (var mysql = mysql();
+-             var realtimeMysql = localSplit ? mysql() : null;
++        try (var mysql = mysql(mysqlCpuLimit);
++             var realtimeMysql = localSplit ? mysql(2) : null;
+              var kafka = new KafkaContainer(DockerImageName.parse("apache/kafka:4.0.2"))
+                      .withEnv("KAFKA_HEAP_OPTS", "-Xms256m -Xmx512m")
+                      .withCreateContainerCmdModifier(cmd -> limit(cmd, 1024, 1));
+@@ -234,6 +236,15 @@
+              var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()) {
+             if (observation != null) failureSupport = ApiFailurePilotSupport.create(maxProbes, observation.mode());
+             mysql.start();
++            var cpuMax = mysql.execInContainer("cat", "/sys/fs/cgroup/cpu.max");
++            assertThat(cpuMax.getExitCode()).isZero();
++            var fields = cpuMax.getStdout().strip().split("\\s+");
++            assertThat(fields).hasSize(2);
++            long periodMicros = Long.parseLong(fields[1]);
++            long quotaMicros = Long.parseLong(fields[0]);
++            assertThat(periodMicros).isPositive();
++            assertThat(quotaMicros).as("live MySQL CPU quota").isEqualTo(periodMicros * mysqlCpuLimit);
++            report.put("mysqlCpuMax", Map.of("quotaMicros", quotaMicros, "periodMicros", periodMicros));
+             if (realtimeMysql != null) realtimeMysql.start();
+             kafka.start();
+             redis.start();
+@@ -514,13 +525,13 @@
+     }
+ 
+     @SuppressWarnings("unchecked")
+-    private MySQLContainer<?> mysql() {
++    private MySQLContainer<?> mysql(int cpuLimit) {
+         return new MySQLContainer<>("mysql:8.4.8")
+                      .withDatabaseName("notification_lab").withUsername("notification_test").withPassword(UUID.randomUUID().toString())
+                      .withCommand("--default-time-zone=+00:00", "--innodb-buffer-pool-size=536870912")
+                      .withUrlParam("connectionTimeZone", "UTC").withUrlParam("forceConnectionTimeZoneToSession", "true")
+                      .withUrlParam("connectTimeout", "3000").withUrlParam("socketTimeout", "60000")
+-                     .withCreateContainerCmdModifier(cmd -> limit(cmd, 2048, 2));
++                     .withCreateContainerCmdModifier(cmd -> limit(cmd, 2048, cpuLimit));
+     }
+ 
+     private void verifyTiming(DeliveryTiming timing, long expectedJobs, OffsetCommitPolicy.Mode mode) {

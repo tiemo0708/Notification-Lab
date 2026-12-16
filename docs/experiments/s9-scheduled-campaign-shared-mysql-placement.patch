@@ -1,0 +1,243 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/CampaignDeliveryPilotTest.java
+@@ -64,7 +64,7 @@
+ import org.springframework.web.filter.OncePerRequestFilter;
+ import org.springframework.web.util.ContentCachingRequestWrapper;
+ import org.testcontainers.containers.GenericContainer;
+-import org.testcontainers.containers.MySQLContainer;
++
+ import org.testcontainers.kafka.KafkaContainer;
+ import org.testcontainers.utility.DockerImageName;
+ import redis.clients.jedis.Jedis;
+@@ -91,6 +91,10 @@
+     private final Map<String, Object> report = new LinkedHashMap<>();
+     private final String quotaKey = "test:delivery-pilot:" + UUID.randomUUID();
+     private String mockUrl;
++    private String sharedJdbcUrl;
++    private final String expectedServer = System.getenv("CAMPAIGN_TEST_SHARED_DB_UUID");
++    private final String dbUser = "notification_test";
++    private final String dbPassword = System.getenv("CAMPAIGN_TEST_SHARED_DB_PASSWORD");
+     private int maxProbes;
+     private int relayInstances;
+     private int campaignConsumers = 3;
+@@ -153,14 +157,27 @@
+         maxProbes = bounds.maxRealtimeProbes();
+         int drainLimitSeconds = bounds.drainLimitSeconds();
+         int campaignRecords = Math.ceilDiv(targets, CampaignChunk.SIZE);
+-        String externalUrl = System.getenv("CAMPAIGN_TEST_REALTIME_DB_JDBC_URL");
+-        boolean localSplit = Boolean.getBoolean("campaign.delivery.localSplit");
+-        assertThat(localSplit && externalUrl != null).isFalse();
++        String placement = System.getProperty("campaign.delivery.sharedMysqlPlacement");
++        assertThat(placement).isIn("same-host", "separate-host", "local-rehearsal");
++        assertThat(System.getenv("CAMPAIGN_TEST_REALTIME_DB_JDBC_URL")).isNull();
++        assertThat(Boolean.getBoolean("campaign.delivery.localSplit")).isFalse();
++        assertThat(dbPassword != null && !dbPassword.isBlank()).as("ephemeral DB password supplied").isTrue();
++        String host = System.getenv("CAMPAIGN_TEST_SHARED_DB_HOST");
++        if (host == null || !host.matches("[0-9.]+")) throw new IllegalArgumentException("Private IPv4 required");
++        var address = java.net.InetAddress.getByName(host);
++        assertThat(address.getHostAddress()).isEqualTo(host);
++        if ("separate-host".equals(placement)) assertThat(address.isSiteLocalAddress()).isTrue();
++        else assertThat(host).isEqualTo("127.0.0.1");
++        int port = Integer.parseInt(System.getenv("CAMPAIGN_TEST_SHARED_DB_PORT"));
++        assertThat(port).isBetween(1, 65535);
++        sharedJdbcUrl = "jdbc:mysql://" + host + ":" + port + "/notification_lab"
++                + "?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&connectTimeout=3000&socketTimeout=60000";
++        report.put("sharedMysqlPlacement", placement);
+         var originalZone = TimeZone.getDefault();
+         TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+         report.put("startedAtUtc", Instant.now().toString());
+         report.put("scope", "scheduled campaign / HTTP Mock / same JVM independent app contexts");
+-        report.put("realtimeDatabaseLayout", externalUrl != null ? "EXTERNAL_INSTANCE" : localSplit ? "SECOND_LOCAL_CONTAINER" : "SHARED_INSTANCE");
++        report.put("realtimeDatabaseLayout", "SHARED_INSTANCE");
+         report.put("campaignRequestRecords", campaignRecords);
+         report.put("realtimeProbeSpacingAfterResponseMs", 200);
+         report.put("acceptanceTimer", "Mock HTTP 202 response completion, unique recipients only");
+@@ -223,9 +240,7 @@
+                 "mysqlBufferPoolMiB", 512, "kafka", "4.0.2", "kafkaCpu", 1, "kafkaMemoryMiB", 1024,
+                 "redis", "7.4.11", "redisMemoryMiB", 256));
+         Throwable primaryFailure = null;
+-        try (var mysql = mysql();
+-             var realtimeMysql = localSplit ? mysql() : null;
+-             var kafka = new KafkaContainer(DockerImageName.parse("apache/kafka:4.0.2"))
++        try (var kafka = new KafkaContainer(DockerImageName.parse("apache/kafka:4.0.2"))
+                      .withEnv("KAFKA_HEAP_OPTS", "-Xms256m -Xmx512m")
+                      .withCreateContainerCmdModifier(cmd -> limit(cmd, 1024, 1));
+              var redis = new GenericContainer<>("redis:7.4.11-alpine").withExposedPorts(6379)
+@@ -233,8 +248,7 @@
+                      .withCreateContainerCmdModifier(cmd -> limit(cmd, 256, 1));
+              var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()) {
+             if (observation != null) failureSupport = ApiFailurePilotSupport.create(maxProbes, observation.mode());
+-            mysql.start();
+-            if (realtimeMysql != null) realtimeMysql.start();
++            requireFreshSharedMysql();
+             kafka.start();
+             redis.start();
+             var scheduledAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+@@ -242,7 +256,10 @@
+             report.put("scheduledAtUtc", scheduledAt.toString());
+             if (partitionComparison) preparePartitionTopics(kafka);
+             UUID campaignId;
+-            try (var batch = application(mysql, kafka, redis, "CAMPAIGN", false)) {
++            try (var batch = application(kafka, redis, "CAMPAIGN", false)) {
++                assertThat(batch.getBean(JdbcTemplate.class).queryForObject("SELECT @@server_uuid", String.class))
++                        .as("batch uses the expected shared MySQL").isEqualTo(expectedServer);
++                report.put("batchMatchedExpectedServer", true);
+                 var service = batch.getBean(CampaignService.class);
+                 var createdId = service.create(new CampaignRequest("delivery pilot", "CAMPAIGN", "synthetic body", targets, scheduledAt), UUID.randomUUID().toString())
+                         .campaign().campaignId();
+@@ -282,7 +299,7 @@
+                          "--mock.http.requests-per-window=10000", "--mock.http.window-ms=1000",
+                          "--logging.level.root=WARN", "--spring.main.banner-mode=off")) {
+                 mockUrl = "http://127.0.0.1:" + mock.getWebServer().getPort();
+-                try (var realtime = application(realtimeMysql == null ? mysql : realtimeMysql, kafka, redis, "REALTIME", true);
++                try (var realtime = application(kafka, redis, "REALTIME", true);
+                      var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()))) {
+                     try {
+                         ready(realtime);
+@@ -309,9 +326,9 @@
+                         report.put("campaignRequestPartitionProgress", partitionProgress);
+                         var samples = new ArrayList<Map<String, Object>>();
+                         report.put("samples", samples);
+-                        try (var campaign = application(mysql, kafka, redis, "CAMPAIGN", true);
++                        try (var campaign = application(kafka, redis, "CAMPAIGN", true);
+                              var relays = scaling ? CampaignRelayGroup.start(campaign, relayInstances) : null) {
+-                            try (var mysqlObserver = DriverManager.getConnection(mysql.getJdbcUrl(), "root", mysql.getPassword())) {
++                            try (var mysqlObserver = DriverManager.getConnection(sharedJdbcUrl, dbUser, dbPassword)) {
+                                 ready(campaign);
+                                 assertThat(campaign.getEnvironment().getActiveProfiles()).contains("campaign-flexible");
+                                 boolean configuredRoundRobin = campaign.getBean(
+@@ -333,10 +350,11 @@
+                                 assertThat(Instant.now()).isBefore(scheduledAt.minusSeconds(3));
+                                 var campaignJdbc = campaign.getBean(JdbcTemplate.class);
+                                 report.put("mysqlDurability", Map.of("realtime", durability(jdbc), "campaign", durability(campaignJdbc)));
+-                                if (externalUrl != null || localSplit) {
+-                                    assertThat(jdbc.queryForObject("SELECT @@server_uuid", String.class))
+-                                            .isNotEqualTo(campaignJdbc.queryForObject("SELECT @@server_uuid", String.class));
++                                for (var lane : List.of(jdbc, campaignJdbc)) {
++                                    assertThat(lane.queryForObject("SELECT @@server_uuid", String.class)).isEqualTo(expectedServer);
+                                 }
++                                report.put("bothLanesMatchedExpectedServer", true);
++                                report.put("mysqlRoundTripBeforeMs", roundTrip(mysqlObserver));
+                                 assertThat(audit.summary().get("uniqueCampaign")).isZero();
+                                 assertThat(offsets(admin, campaign)).allSatisfy(row -> assertThat(row.get("end")).isEqualTo(0L));
+                                 assertThat(Instant.now()).isBefore(scheduledAt.minusSeconds(1));
+@@ -355,7 +373,7 @@
+                                     probe(http, realtime, "MIXED");
+                                     if (System.nanoTime() >= nextSample) {
+                                         if (samples.size() >= bounds.maxResourceSamples()) throw new IllegalStateException("Resource sample bound exceeded");
+-                                        samples.add(sample(mysql, campaign, realtime, drainStart));
++                                        samples.add(sample(campaign, realtime, drainStart));
+                                         partitionProgress.add(partitionProgress(admin, campaign, drainStart));
+                                         nextSample = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+                                         System.out.printf("DELIVERY_PILOT targets=%d completed=%.0f realtimeProbes=%d elapsedSeconds=%.3f%n",
+@@ -365,10 +383,11 @@
+                                 }
+                                 double drainSeconds = seconds(drainStart);
+                                 report.put("mysqlWaitsAfter", CampaignCommitObservation.mysql(mysqlObserver));
++                                report.put("mysqlRoundTripAfterMs", roundTrip(mysqlObserver));
+                                 report.put("campaignDrainSeconds", drainSeconds);
+                                 report.put("campaignPerSecond", targets / drainSeconds);
+                                 if (samples.size() >= bounds.maxResourceSamples()) throw new IllegalStateException("Resource sample bound exceeded");
+-                                samples.add(sample(mysql, campaign, realtime, drainStart));
++                                samples.add(sample(campaign, realtime, drainStart));
+                                 int mixed = probes.size() - BASELINE_PROBES;
+                                 assertThat(mixed).as("overlapping realtime observations").isGreaterThanOrEqualTo(10);
+                                 await().atMost(Duration.ofSeconds(30)).until(() -> accepted(jdbc, "REALTIME") == probes.size());
+@@ -501,14 +520,36 @@
+         }
+     }
+ 
+-    @SuppressWarnings("unchecked")
+-    private MySQLContainer<?> mysql() {
+-        return new MySQLContainer<>("mysql:8.4.8")
+-                     .withDatabaseName("notification_lab").withUsername("notification_test").withPassword(UUID.randomUUID().toString())
+-                     .withCommand("--default-time-zone=+00:00", "--innodb-buffer-pool-size=536870912")
+-                     .withUrlParam("connectionTimeZone", "UTC").withUrlParam("forceConnectionTimeZoneToSession", "true")
+-                     .withUrlParam("connectTimeout", "3000").withUrlParam("socketTimeout", "60000")
+-                     .withCreateContainerCmdModifier(cmd -> limit(cmd, 2048, 2));
++    private void requireFreshSharedMysql() throws java.sql.SQLException {
++        UUID.fromString(expectedServer);
++        try (var connection = DriverManager.getConnection(sharedJdbcUrl, dbUser, dbPassword);
++             var statement = connection.createStatement();
++             var rows = statement.executeQuery("""
++                     SELECT @@server_uuid, VERSION(), DATABASE(),
++                       (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE())
++                     """)) {
++            assertThat(rows.next()).isTrue();
++            assertThat(rows.getString(1)).as("identified disposable MySQL").isEqualTo(expectedServer);
++            assertThat(rows.getString(2)).isEqualTo("8.4.8");
++            assertThat(rows.getString(3)).isEqualTo("notification_lab");
++            assertThat(rows.getLong(4)).as("empty disposable schema before Flyway").isZero();
++        }
++    }
++
++    private Map<String, Object> roundTrip(java.sql.Connection connection) throws java.sql.SQLException {
++        var samples = new ArrayList<Double>();
++        try (var statement = connection.createStatement()) {
++            statement.setQueryTimeout(3);
++            for (int index = 0; index < 26; index++) {
++                long start = System.nanoTime();
++                try (var rows = statement.executeQuery("SELECT 1")) {
++                    if (!rows.next() || rows.getInt(1) != 1) throw new IllegalStateException("Missing RTT response");
++                }
++                if (index > 0) samples.add((System.nanoTime() - start) / 1_000_000.0);
++            }
++        }
++        samples.sort(null);
++        return Map.of("samples", 25, "p50", samples.get(12), "p95", samples.get(23));
+     }
+ 
+     private void verifyTiming(DeliveryTiming timing, long expectedJobs, OffsetCommitPolicy.Mode mode) {
+@@ -566,12 +607,8 @@
+         return result;
+     }
+ 
+-    private ConfigurableApplicationContext application(MySQLContainer<?> mysql, KafkaContainer kafka,
++    private ConfigurableApplicationContext application(KafkaContainer kafka,
+                                                        GenericContainer<?> redis, String lane, boolean live) {
+-        String externalUrl = lane.equals("REALTIME") ? System.getenv("CAMPAIGN_TEST_REALTIME_DB_JDBC_URL") : null;
+-        String jdbcUrl = externalUrl == null ? mysql.getJdbcUrl() : externalUrl;
+-        String dbUser = externalUrl == null ? mysql.getUsername() : System.getenv("CAMPAIGN_TEST_REALTIME_DB_USER");
+-        String dbPassword = externalUrl == null ? mysql.getPassword() : System.getenv("CAMPAIGN_TEST_REALTIME_DB_PASSWORD");
+         var builder = new SpringApplicationBuilder(NotificationLabApplication.class)
+                 .web(live ? WebApplicationType.SERVLET : WebApplicationType.NONE);
+         ApiRequestTiming api = live && lane.equals("REALTIME") && Boolean.getBoolean("campaign.delivery.apiTiming")
+@@ -591,7 +628,7 @@
+             DeliveryTiming.ApiObserver observer = failure != null ? failure.window : api == null ? null : api.observer();
+             if (api != null && Boolean.getBoolean("campaign.delivery.dbObservation")) {
+                 try {
+-                    apiDbObservation = ApiDbObservation.connect(DriverManager.getConnection(mysql.getJdbcUrl(), "root", mysql.getPassword()),
++                    apiDbObservation = ApiDbObservation.connect(DriverManager.getConnection(sharedJdbcUrl, dbUser, dbPassword),
+                             api.observer(), api::currentWindow, Boolean.parseBoolean(System.getProperty("campaign.delivery.dbObserveEnabled", "true")),
+                             Long.getLong("campaign.delivery.dbMinCallMillis", 0));
+                     observer = apiDbObservation;
+@@ -620,7 +657,7 @@
+                         "--app.rate-limit.client-enabled=true", "--app.rate-limit.pause-enabled=true", "--app.rate-limit.max-connections=" + (lane.equals("CAMPAIGN") ? 4 : 3),
+                         "--app.rate-limit.rate-per-second=" + totalRate, "--app.rate-limit.burst=100",
+                         "--app.rate-limit.port=" + redis.getMappedPort(6379), "--app.rate-limit.key=" + quotaKey,
+-                        "--spring.datasource.url=" + jdbcUrl, "--spring.datasource.username=" + dbUser,
++                        "--spring.datasource.url=" + sharedJdbcUrl, "--spring.datasource.username=" + dbUser,
+                         "--spring.datasource.password=" + dbPassword, "--spring.datasource.hikari.maximum-pool-size=4",
+                         "--spring.kafka.bootstrap-servers=" + kafka.getBootstrapServers(),
+                         "--logging.level.root=WARN", "--spring.main.banner-mode=off",
+@@ -726,7 +763,7 @@
+         }
+     }
+ 
+-    private Map<String, Object> sample(MySQLContainer<?> mysql, ConfigurableApplicationContext campaign,
++    private Map<String, Object> sample(ConfigurableApplicationContext campaign,
+                                        ConfigurableApplicationContext realtime, long start) throws Exception {
+         var result = new LinkedHashMap<String, Object>();
+         result.put("seconds", seconds(start)); result.put("campaignCompleted", completed(campaign));
+@@ -745,11 +782,6 @@
+             result.put(entry.getKey(), gauges);
+             result.put(entry.getKey() + "State", CampaignDeliveryDiagnostics.application(entry.getValue()));
+         }
+-        var memory = mysql.execInContainer("cat", "/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory.events", "/sys/fs/cgroup/cpu.stat");
+-        assertThat(memory.getExitCode()).isZero();
+-        String[] parts = memory.getStdout().strip().split("\\R", 2);
+-        result.put("mysqlCgroupMemoryBytes", Long.parseLong(parts[0]));
+-        result.put("mysqlCgroupCounters", CampaignDeliveryDiagnostics.cgroupCounters(parts[1]));
+         var device = System.getProperty("campaign.delivery.ebsDevice");
+         if (device != null) result.put("hostLinux", CampaignCommitObservation.linux(device));
+         return result;

@@ -1,0 +1,24 @@
+--- a/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/SharedCpuSystem.java
++++ b/src/test/java/dev/jinhyeon/notificationlab/campaign/batch/SharedCpuSystem.java
+@@ -35,6 +35,11 @@
+ 
+     static Map<String, Object> verify(String mask) throws IOException {
+         var cpus = cpuIds(mask);
++        var mysqlCpus = cpuIds(System.getProperty("campaign.delivery.mysqlCpuSet", mask));
++        if (!mysqlCpus.equals(cpus)) {
++            assertThat(mysqlCpus).hasSize(2);
++            assertThat(mysqlCpus.stream().noneMatch(cpus::contains)).as("disjoint MySQL CPU IDs").isTrue();
++        }
+         assertThat(cpus.size()).isIn(2, 4);
+         assertThat(Runtime.getRuntime().availableProcessors()).as("fixed JVM processor count").isEqualTo(4);
+         var affinity = Files.readAllLines(Path.of("/proc/self/status")).stream()
+@@ -45,7 +50,8 @@
+         for (String name : SERVICES) {
+             Path group = group(name);
+             String actual = Files.readString(group.resolve("cpuset.cpus.effective")).strip();
+-            assertThat(cpuIds(actual)).as(name + " effective CPU IDs").isEqualTo(cpus);
++            var expected = name.equals("mysql") ? mysqlCpus : cpus;
++            assertThat(cpuIds(actual)).as(name + " effective CPU IDs").isEqualTo(expected);
+             String quota = Files.readString(group.resolve("cpu.max")).strip();
+             assertThat(quota).as(name + " CPU quota and period").isEqualTo(quotas.get(name) + " 100000");
+             config.put(name, Map.of("effectiveCpuList", actual, "cpuMax", quota,

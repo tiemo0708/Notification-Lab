@@ -1,0 +1,159 @@
+{
+  "dateKst": "2026-11-28",
+  "applicationCommit": "027f254aceedf421013f5aac213ead2bf63173f6",
+  "scope": "Scheduled synthetic campaign, one run per condition, HTTP Mock provider",
+  "awsRegion": "ap-northeast-2",
+  "topology": {
+    "applicationHost": {
+      "type": "m7i-flex.large",
+      "zone": "ap-northeast-2d",
+      "components": [
+        "campaign and realtime app contexts",
+        "campaign MySQL",
+        "Kafka",
+        "Redis",
+        "HTTP Mock",
+        "load driver"
+      ]
+    },
+    "dedicatedRealtimeMysqlHost": {
+      "type": "t3.small",
+      "zone": "ap-northeast-2c"
+    },
+    "sharedDbRealtimeMysqlLocation": "application host",
+    "splitRoute": "private IPv4 within the same VPC"
+  },
+  "fixedConditions": {
+    "targetsPerCampaign": 10000,
+    "maxTargetsPerKafkaRecord": 100,
+    "campaignAllowancePerSecond": 200,
+    "realtimeConsumers": 3,
+    "maxSuccessesPerMysqlCommit": 1,
+    "realtimeProbeDelayMsAfterResponse": 200,
+    "campaignRequestPartitionRecordCounts": {
+      "2": 33,
+      "1": 31,
+      "0": 36
+    },
+    "mysqlDurability": {
+      "campaign": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      },
+      "realtime": {
+        "logBin": 1,
+        "syncBinlog": 1,
+        "innodbFlushLogAtCommit": 1,
+        "innodbBufferPoolSize": 536870912
+      }
+    }
+  },
+  "commonRealtimeWindowMs": 145823.469738,
+  "acceptanceDefinition": "elapsed time from MySQL scheduledAt to unique Mock HTTP 202 response completion",
+  "cases": [
+    {
+      "database": "SHARED_INSTANCE",
+      "workers": 2,
+      "targets": 10000,
+      "scheduledAtUtc": "2026-11-27T16:14:02Z",
+      "preparedAtUtc": "2026-11-27T16:13:00.871618Z",
+      "mockAcceptanceElapsedMs": {
+        "first": 209.726318,
+        "p95": 166006.486556,
+        "p95AcceptedAtUtc": "2026-11-27T16:16:48.006486556Z",
+        "p95Target": 9500,
+        "last": 177891.963911,
+        "firstAcceptedAtUtc": "2026-11-27T16:14:02.209726318Z"
+      },
+      "dbCompleteSeconds": 177.909867452,
+      "realtimeFullWindowCount": 798,
+      "realtimeFullWindowP95Ms": 25.503718000000003,
+      "realtimeCommonWindowCount": 652,
+      "realtimeCommonWindowP95Ms": 26.466558000000003,
+      "realtimeCommonWindowCommitP95Ms": 8.046591,
+      "kafkaAllOffsetsMatch": true,
+      "audit": {
+        "duplicates": 0,
+        "uniqueCampaign": 10000,
+        "uniqueRealtime": 848,
+        "invalid": 0
+      },
+      "case": "aws-shared-2w-10000",
+      "preparationSeconds": 21.880953106,
+      "realtimeWorkerCount": 3,
+      "dedicatedMockHttpRequests": 10848
+    },
+    {
+      "database": "EXTERNAL_INSTANCE",
+      "workers": 2,
+      "targets": 10000,
+      "scheduledAtUtc": "2026-11-27T16:19:10Z",
+      "preparedAtUtc": "2026-11-27T16:18:09.526143Z",
+      "mockAcceptanceElapsedMs": {
+        "first": 384.945644,
+        "firstAcceptedAtUtc": "2026-11-27T16:19:10.384945644Z",
+        "last": 174574.409917,
+        "p95Target": 9500,
+        "p95AcceptedAtUtc": "2026-11-27T16:21:52.953938106Z",
+        "p95": 162953.938106
+      },
+      "dbCompleteSeconds": 174.681046282,
+      "realtimeFullWindowCount": 778,
+      "realtimeFullWindowP95Ms": 24.767345,
+      "realtimeCommonWindowCount": 648,
+      "realtimeCommonWindowP95Ms": 25.024047,
+      "realtimeCommonWindowCommitP95Ms": 8.218435,
+      "kafkaAllOffsetsMatch": true,
+      "audit": {
+        "invalid": 0,
+        "uniqueRealtime": 828,
+        "uniqueCampaign": 10000,
+        "duplicates": 0
+      },
+      "case": "aws-split-2w-10000",
+      "preparationSeconds": 21.988163925,
+      "realtimeWorkerCount": 3,
+      "dedicatedMockHttpRequests": 10828
+    },
+    {
+      "database": "EXTERNAL_INSTANCE",
+      "workers": 3,
+      "targets": 10000,
+      "scheduledAtUtc": "2026-11-27T16:24:12Z",
+      "preparedAtUtc": "2026-11-27T16:23:10.942416Z",
+      "mockAcceptanceElapsedMs": {
+        "first": 210.642357,
+        "firstAcceptedAtUtc": "2026-11-27T16:24:12.210642357Z",
+        "last": 145823.469738,
+        "p95Target": 9500,
+        "p95AcceptedAtUtc": "2026-11-27T16:26:28.707931605Z",
+        "p95": 136707.931605
+      },
+      "dbCompleteSeconds": 145.940536396,
+      "realtimeFullWindowCount": 621,
+      "realtimeFullWindowP95Ms": 31.1922,
+      "realtimeCommonWindowCount": 621,
+      "realtimeCommonWindowP95Ms": 31.1922,
+      "realtimeCommonWindowCommitP95Ms": 8.188495,
+      "kafkaAllOffsetsMatch": true,
+      "audit": {
+        "invalid": 0,
+        "uniqueRealtime": 671,
+        "uniqueCampaign": 10000,
+        "duplicates": 0
+      },
+      "case": "aws-split-3w-10000",
+      "preparationSeconds": 22.230668765,
+      "realtimeWorkerCount": 3,
+      "dedicatedMockHttpRequests": 10671
+    }
+  ],
+  "cleanup": {
+    "experimentContainersStopped": true,
+    "dedicatedDockerDaemonStopped": true,
+    "temporarySshAndMysqlRulesRemoved": true,
+    "bothExistingEc2InstancesStopped": true
+  }
+}

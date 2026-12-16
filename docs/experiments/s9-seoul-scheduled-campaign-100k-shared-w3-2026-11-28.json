@@ -1,0 +1,147 @@
+{
+  "database": "SHARED_INSTANCE",
+  "workers": 3,
+  "targets": 100000,
+  "scheduledAtUtc": "2026-11-28T02:01:31Z",
+  "preparedAtUtc": "2026-11-28T01:57:53.124441Z",
+  "mockAcceptanceElapsedMs": {
+    "first": 3261.249767,
+    "p95": 959197.122098,
+    "p95AcceptedAtUtc": "2026-11-28T02:17:30.197122098Z",
+    "p95Target": 95000,
+    "last": 1045959.753052,
+    "firstAcceptedAtUtc": "2026-11-28T02:01:34.261249767Z"
+  },
+  "dbCompleteSeconds": 1046.172504705,
+  "realtimeFullWindowCount": 4658,
+  "realtimeFullWindowP95Ms": 26.537485,
+  "realtimeCommonWindowCount": 4658,
+  "realtimeCommonWindowP95Ms": 26.537485,
+  "realtimeCommonWindowCommitP95Ms": 9.148636,
+  "kafkaAllOffsetsMatch": true,
+  "audit": {
+    "duplicates": 0,
+    "uniqueCampaign": 100000,
+    "uniqueRealtime": 4708,
+    "invalid": 0
+  },
+  "dateKst": "2026-11-28",
+  "region": "ap-northeast-2",
+  "applicationCommit": "027f254aceedf421013f5aac213ead2bf63173f6",
+  "scope": "Scheduled synthetic campaign, shared MySQL, HTTP Mock, one fresh AWS run",
+  "host": {
+    "instanceType": "m7i-flex.large",
+    "zone": "ap-northeast-2d",
+    "applicationCpuCores": 2
+  },
+  "acceptanceDefinition": "Elapsed from scheduledAt to the unique Mock HTTP 202 response completion",
+  "preparationSeconds": 194.398033355,
+  "campaignAllowancePerSecond": 200,
+  "realtimeWorkers": 3,
+  "realtimeProbeDelayAfterResponseMs": 200,
+  "realtimeAdmissionTargetP95Ms": 50,
+  "metRealtimeAdmissionTarget": true,
+  "mySqlDurability": {
+    "campaign": {
+      "logBin": 1,
+      "syncBinlog": 1,
+      "innodbFlushLogAtCommit": 1,
+      "innodbBufferPoolSize": 536870912
+    },
+    "realtime": {
+      "logBin": 1,
+      "syncBinlog": 1,
+      "innodbFlushLogAtCommit": 1,
+      "innodbBufferPoolSize": 536870912
+    }
+  },
+  "campaignRequestPartitionRecordCounts": {
+    "2": 351,
+    "1": 325,
+    "0": 324
+  },
+  "campaignTargetsPerRecord": 100,
+  "maxCampaignSuccessesPerResultCommit": 1,
+  "campaignAverageAcceptPerSecond": 95.60597308664178,
+  "quotaDiagnostics": {
+    "campaign": {
+      "poolIdle": 3,
+      "unavailableByReason": {
+        "SLOT_BUSY": 0.0,
+        "UNKNOWN": 0.0,
+        "TIMEOUT": 0.0,
+        "STATE_ERROR": 0.0,
+        "POOL_CLOSED": 0.0,
+        "CONNECTION": 0.0
+      },
+      "poolClosed": false,
+      "poolActive": 0,
+      "configuredTimeoutMillis": 250,
+      "firstUnavailablePresent": false,
+      "maxConnections": 3
+    },
+    "realtime": {
+      "poolIdle": 2,
+      "unavailableByReason": {
+        "SLOT_BUSY": 0.0,
+        "UNKNOWN": 0.0,
+        "TIMEOUT": 0.0,
+        "STATE_ERROR": 0.0,
+        "POOL_CLOSED": 0.0,
+        "CONNECTION": 0.0
+      },
+      "poolClosed": false,
+      "poolActive": 0,
+      "configuredTimeoutMillis": 250,
+      "firstUnavailablePresent": false,
+      "maxConnections": 3
+    }
+  },
+  "steadyCpuObservation": {
+    "intervalSeconds": 1,
+    "samples": 4,
+    "idlePct": [
+      7,
+      6,
+      7,
+      7
+    ],
+    "ioWaitPct": [
+      18,
+      16,
+      17,
+      20
+    ]
+  },
+  "sampledCampaignWorkerActivity": [
+    {
+      "firstSampleSeconds": 102.168978085,
+      "lastSampleSeconds": 797.85715751,
+      "activeWorkerSampleCounts": {
+        "0": 0,
+        "1": 0,
+        "2": 1,
+        "3": 311
+      },
+      "completedPerSecond": 101.88041438131268
+    },
+    {
+      "firstSampleSeconds": 980.768173464,
+      "lastSampleSeconds": 1046.172519339,
+      "activeWorkerSampleCounts": {
+        "0": 1,
+        "1": 29,
+        "2": 1,
+        "3": 1
+      },
+      "completedPerSecond": 43.513928041406324
+    }
+  ],
+  "cleanup": {
+    "experimentContainersStopped": true,
+    "temporarySshRuleRemoved": true,
+    "originalInboundRuleCount": 2,
+    "applicationInstanceStopped": true,
+    "secondInstanceStarted": false
+  }
+}

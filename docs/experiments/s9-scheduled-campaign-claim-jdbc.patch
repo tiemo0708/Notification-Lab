@@ -1,0 +1,35 @@
+--- a/CampaignDeliveryPilotTest.java
++++ b/CampaignDeliveryPilotTest.java
+@@ -457,6 +457,12 @@
+                 assertThat(snapshots).hasSize(2);
+                 report.put("fineTimings", snapshots);
+             }
++            if (Boolean.getBoolean("campaign.delivery.campaignWorkerDbTiming")) {
++                var snapshot = timings.get("CAMPAIGN").snapshot();
++                assertThat(snapshot).containsEntry("activeCalls", 0).containsEntry("pools", 1)
++                        .containsEntry("poolsClosed", true).containsEntry("wrappedConsumers", campaignConsumers);
++                report.put("campaignWorkerDbTiming", snapshot);
++            }
+         } catch (Exception | AssertionError failure) {
+             primaryFailure = failure;
+             captureFailure(failure, ApiFailureWindow.Stop.INFRA_FAILURE, null);
+@@ -570,7 +576,8 @@
+             builder.sources(ApiFailurePilotSupport.Wiring.class)
+                     .initializers(context -> context.getBeanFactory().registerSingleton("apiFailureSupport", failure));
+         }
+-        if (live && (Boolean.getBoolean("campaign.delivery.fineTiming") || api != null || failure != null)) {
++        boolean traceCampaign = Boolean.getBoolean("campaign.delivery.campaignWorkerDbTiming") && lane.equals("CAMPAIGN");
++        if (live && (traceCampaign || Boolean.getBoolean("campaign.delivery.fineTiming") || api != null || failure != null)) {
+             DeliveryTiming.ApiObserver observer = failure != null ? failure.window : api == null ? null : api.observer();
+             if (api != null && Boolean.getBoolean("campaign.delivery.dbObservation")) {
+                 try {
+@@ -580,7 +587,8 @@
+                     observer = apiDbObservation;
+                 } catch (Exception setupFailure) { throw new IllegalStateException("DB observation setup failed", setupFailure); }
+             }
+-            var timing = failure == null ? new DeliveryTiming(observer) : new DeliveryTiming(observer, failure::dataSource);
++            var timing = traceCampaign ? DeliveryTiming.forCampaignClaims()
++                    : failure == null ? new DeliveryTiming(observer) : new DeliveryTiming(observer, failure::dataSource);
+             timings.put(lane, timing);
+             builder.sources(DeliveryTiming.Wiring.class)
+                     .initializers(context -> context.getBeanFactory().registerSingleton("deliveryTiming", timing));

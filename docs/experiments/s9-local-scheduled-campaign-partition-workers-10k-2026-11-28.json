@@ -1,0 +1,378 @@
+{
+  "dateKst": "2026-11-28",
+  "environment": "macOS / Docker Desktop, same JVM with separate campaign and realtime app contexts",
+  "scope": "one ordered run per condition, scheduled campaign, HTTP Mock and synthetic recipients",
+  "baseApplicationCommit": "027f254aceedf421013f5aac213ead2bf63173f6",
+  "testWorkerSettingsSourceSha256": "a30d230530e56ed340a8c3b0322157a414076f36a4d963fa562bfb11cdf4e142",
+  "testHarnessSourceSha256": "df6210311648dabf0914344689b1243cfb8e17fa453820002815e34b6354d543",
+  "workerLimit": "raised from 3 to 4 in isolated experiment source for all three runs",
+  "targetsPerRun": 10000,
+  "averageDefinition": "unique Mock accepts divided by seconds from scheduledAt to the last unique HTTP 202 Mock response",
+  "realtimeCommonWindowMs": 75037.069,
+  "realtimeP95TargetMs": 50,
+  "realtimeProbeDelayAfterResponseMs": 200,
+  "realtimeWorkers": 3,
+  "campaignAllowancePerSecond": 200,
+  "campaignTargetsPerRecord": 100,
+  "maxCampaignSuccessesPerResultCommit": 1,
+  "fixedPools": {
+    "campaignRedis": 4,
+    "campaignHttp": 4,
+    "campaignMysql": 4,
+    "realtimeRedis": 3,
+    "realtimeHttp": 3,
+    "realtimeMysql": 4
+  },
+  "mySqlDurability": {
+    "logBin": 1,
+    "syncBinlog": 1,
+    "innodbFlushLogAtCommit": 1,
+    "innodbBufferPoolSize": 536870912
+  },
+  "infrastructure": {
+    "kafka": "4.0.2",
+    "redis": "7.4.11",
+    "mysqlMemoryMiB": 2048,
+    "mysqlBufferPoolMiB": 512,
+    "mysqlCpu": 2,
+    "kafkaMemoryMiB": 1024,
+    "kafkaCpu": 1,
+    "redisMemoryMiB": 256,
+    "mysql": "8.4.8"
+  },
+  "java": "Amazon.com Inc. 21.0.6",
+  "os": "Mac OS X 15.7.7 aarch64",
+  "jvmMaxHeapBytes": 805306368,
+  "runs": [
+    {
+      "requestPartitions": 3,
+      "campaignWorkers": 3,
+      "rawReportSha256": "e0387dff9c13ceff2db4c4870b753dc600cb1db3ab060b25600d4cb1610b524e",
+      "observedPower": [
+        "Now drawing from 'Battery Power'",
+        "Now drawing from 'Battery Power'"
+      ],
+      "requestRecordsByPartition": [
+        36,
+        31,
+        33
+      ],
+      "campaignAssignmentByConsumer": [
+        [
+          0
+        ],
+        [
+          1
+        ],
+        [
+          2
+        ]
+      ],
+      "requestRecordsByConsumer": [
+        36,
+        31,
+        33
+      ],
+      "campaignAcceptanceByPartition": [
+        {
+          "targets": 3600,
+          "firstMs": 191.795,
+          "partition": 0,
+          "p95Ms": 90586.573,
+          "lastMs": 93195.498
+        },
+        {
+          "targets": 3100,
+          "firstMs": 148.45,
+          "partition": 1,
+          "p95Ms": 81719.883,
+          "lastMs": 85000.542
+        },
+        {
+          "targets": 3300,
+          "firstMs": 122.672,
+          "partition": 2,
+          "p95Ms": 85794.753,
+          "lastMs": 88876.444
+        }
+      ],
+      "lastAcceptingPartition": 0,
+      "singlePartitionAcceptanceTailSeconds": 4.319054000000004,
+      "activeWorkersInThatTail": {
+        "1": 2
+      },
+      "scheduledAtUtc": "2026-11-28T14:36:28Z",
+      "preparedAtUtc": "2026-11-28T14:35:54.483856Z",
+      "acceptanceElapsedMs": {
+        "firstAcceptedAtUtc": "2026-11-28T14:36:28.122672Z",
+        "first": 122.672,
+        "p95": 87021.539,
+        "p95AcceptedAtUtc": "2026-11-28T14:37:55.021539Z",
+        "p95Target": 9500,
+        "last": 93195.498
+      },
+      "dbCompletionSeconds": 93.228926375,
+      "sampledWorkerActivity": {
+        "0": 2,
+        "1": 2,
+        "2": 3,
+        "3": 38
+      },
+      "mixedRealtimeP95Ms": 21.562042,
+      "mixedRealtimeProbes": 430,
+      "audit": {
+        "invalid": 0,
+        "duplicates": 0,
+        "uniqueCampaign": 10000,
+        "uniqueRealtime": 480
+      },
+      "campaignDbCompletions": 10000,
+      "realtimeDbCompletions": 480,
+      "kafkaAllOffsetsMatch": true,
+      "retryAndDlqRecords": 0,
+      "junit": {
+        "executed": 1,
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "averageMockAcceptancesPerSecond": 107.30132049940867,
+      "meanAbove100": true,
+      "commonRealtimeProbes": 344,
+      "commonRealtimeP95Ms": 23.609375,
+      "commonRealtimeJdbcCommitP95Ms": 10.021083,
+      "meetsRealtimeP95Target": true,
+      "maxSampledDbPoolWaiting": {
+        "campaign": 0,
+        "realtime": 0
+      }
+    },
+    {
+      "requestPartitions": 4,
+      "campaignWorkers": 3,
+      "rawReportSha256": "e15249cbc2ecf6c77802cdac1df607ff1ce0e20dd0abd48a45b10902312f1d96",
+      "observedPower": [
+        "Now drawing from 'Battery Power'",
+        "Now drawing from 'Battery Power'"
+      ],
+      "requestRecordsByPartition": [
+        24,
+        23,
+        22,
+        31
+      ],
+      "campaignAssignmentByConsumer": [
+        [
+          0,
+          1
+        ],
+        [
+          2
+        ],
+        [
+          3
+        ]
+      ],
+      "requestRecordsByConsumer": [
+        47,
+        22,
+        31
+      ],
+      "campaignAcceptanceByPartition": [
+        {
+          "lastMs": 91060.533,
+          "p95Ms": 89370.314,
+          "partition": 0,
+          "firstMs": 2814.562,
+          "targets": 2400
+        },
+        {
+          "lastMs": 55095.371,
+          "p95Ms": 52970.587,
+          "partition": 1,
+          "firstMs": 181.193,
+          "targets": 2300
+        },
+        {
+          "lastMs": 51050.531,
+          "p95Ms": 48526.867,
+          "partition": 2,
+          "firstMs": 201.438,
+          "targets": 2200
+        },
+        {
+          "lastMs": 68334.452,
+          "p95Ms": 65591.764,
+          "partition": 3,
+          "firstMs": 149.669,
+          "targets": 3100
+        }
+      ],
+      "lastAcceptingPartition": 0,
+      "singlePartitionAcceptanceTailSeconds": 22.72608099999999,
+      "activeWorkersInThatTail": {
+        "1": 10
+      },
+      "scheduledAtUtc": "2026-11-28T14:39:01Z",
+      "preparedAtUtc": "2026-11-28T14:38:27.797510Z",
+      "acceptanceElapsedMs": {
+        "p95Target": 9500,
+        "p95AcceptedAtUtc": "2026-11-28T14:40:24.820783Z",
+        "p95": 83820.783,
+        "first": 149.669,
+        "firstAcceptedAtUtc": "2026-11-28T14:39:01.149669Z",
+        "last": 91060.533
+      },
+      "dbCompletionSeconds": 91.300208083,
+      "sampledWorkerActivity": {
+        "0": 3,
+        "1": 11,
+        "2": 8,
+        "3": 23
+      },
+      "mixedRealtimeP95Ms": 12.855375,
+      "mixedRealtimeProbes": 430,
+      "audit": {
+        "uniqueRealtime": 480,
+        "uniqueCampaign": 10000,
+        "duplicates": 0,
+        "invalid": 0
+      },
+      "campaignDbCompletions": 10000,
+      "realtimeDbCompletions": 480,
+      "kafkaAllOffsetsMatch": true,
+      "retryAndDlqRecords": 0,
+      "junit": {
+        "executed": 1,
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "averageMockAcceptancesPerSecond": 109.81705982327163,
+      "meanAbove100": true,
+      "commonRealtimeProbes": 353,
+      "commonRealtimeP95Ms": 13.305959,
+      "commonRealtimeJdbcCommitP95Ms": 7.383708,
+      "meetsRealtimeP95Target": true,
+      "maxSampledDbPoolWaiting": {
+        "campaign": 0,
+        "realtime": 0
+      }
+    },
+    {
+      "requestPartitions": 4,
+      "campaignWorkers": 4,
+      "rawReportSha256": "2454950681093e66681d45e30ee11aab9a4bca43c3fc936c12c6d3a12b17c206",
+      "observedPower": [
+        "Now drawing from 'Battery Power'",
+        "Now drawing from 'Battery Power'"
+      ],
+      "requestRecordsByPartition": [
+        24,
+        23,
+        22,
+        31
+      ],
+      "campaignAssignmentByConsumer": [
+        [
+          0
+        ],
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          3
+        ]
+      ],
+      "requestRecordsByConsumer": [
+        24,
+        23,
+        22,
+        31
+      ],
+      "campaignAcceptanceByPartition": [
+        {
+          "targets": 2400,
+          "firstMs": 170.576,
+          "partition": 0,
+          "p95Ms": 61972.207,
+          "lastMs": 64345.664
+        },
+        {
+          "targets": 2300,
+          "firstMs": 148.689,
+          "partition": 1,
+          "p95Ms": 59508.508,
+          "lastMs": 62672.14
+        },
+        {
+          "targets": 2200,
+          "firstMs": 182.799,
+          "partition": 2,
+          "p95Ms": 57126.489,
+          "lastMs": 59697.504
+        },
+        {
+          "targets": 3100,
+          "firstMs": 116.334,
+          "partition": 3,
+          "p95Ms": 72736.307,
+          "lastMs": 75037.069
+        }
+      ],
+      "lastAcceptingPartition": 3,
+      "singlePartitionAcceptanceTailSeconds": 10.691405000000007,
+      "activeWorkersInThatTail": {
+        "1": 5
+      },
+      "scheduledAtUtc": "2026-11-28T14:41:31Z",
+      "preparedAtUtc": "2026-11-28T14:40:58.917230Z",
+      "acceptanceElapsedMs": {
+        "last": 75037.069,
+        "firstAcceptedAtUtc": "2026-11-28T14:41:31.116334Z",
+        "first": 116.334,
+        "p95": 67715.219,
+        "p95AcceptedAtUtc": "2026-11-28T14:42:38.715219Z",
+        "p95Target": 9500
+      },
+      "dbCompletionSeconds": 75.264454583,
+      "sampledWorkerActivity": {
+        "0": 2,
+        "1": 6,
+        "3": 2,
+        "4": 27
+      },
+      "mixedRealtimeP95Ms": 18.152708999999998,
+      "mixedRealtimeProbes": 350,
+      "audit": {
+        "invalid": 0,
+        "duplicates": 0,
+        "uniqueCampaign": 10000,
+        "uniqueRealtime": 400
+      },
+      "campaignDbCompletions": 10000,
+      "realtimeDbCompletions": 400,
+      "kafkaAllOffsetsMatch": true,
+      "retryAndDlqRecords": 0,
+      "junit": {
+        "executed": 1,
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "averageMockAcceptancesPerSecond": 133.2674654443126,
+      "meanAbove100": true,
+      "commonRealtimeProbes": 349,
+      "commonRealtimeP95Ms": 18.152708999999998,
+      "commonRealtimeJdbcCommitP95Ms": 9.752958,
+      "meetsRealtimeP95Target": true,
+      "maxSampledDbPoolWaiting": {
+        "campaign": 1,
+        "realtime": 0
+      }
+    }
+  ]
+}
