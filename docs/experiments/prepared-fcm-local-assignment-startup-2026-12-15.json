@@ -1,0 +1,750 @@
+{
+  "dateKst": "2026-12-15",
+  "baseCommit": "8e673724edfad183b7dabdb29a4c4996b1f96f7d",
+  "scope": "Local macOS on isolated base plus opt-in prepared FCM tests. Two worker JVMs and a loopback synthetic mock, infrastructure in fresh Testcontainers per row.",
+  "priorExperiment": "prepared-fcm-local-heartbeat-delay-2026-12-15.json",
+  "priorFailureRetrospectivelyIdentifiable": false,
+  "environment": {
+    "java": 21,
+    "gradle": "8.14.5",
+    "springKafka": "3.3.16",
+    "kafkaClients": "3.9.2",
+    "kafkaBroker": "4.0.2",
+    "mysql": "8.4.8",
+    "redis": "7.4.11-alpine",
+    "protocol": "classic",
+    "partitions": 1,
+    "workerJvms": 2,
+    "sharedWorkerFiles": false,
+    "realFcm": false,
+    "testcontainers": "1.21.4",
+    "sessionTimeoutMs": 8000,
+    "heartbeatMs": 500
+  },
+  "setup": {
+    "normalSingleTargetCampaigns": 30,
+    "normalPauseAfterCommitMs": 1000,
+    "dropHttpResponseAfterDurableMockReceipt": true,
+    "preStopHoldMs": 10000,
+    "postRejoinHoldMs": 6000,
+    "followUpCount": 1,
+    "loadTarget": "Initial standby Worker, serving GET /campaigns/{id} for the first committed campaign through the shared MySQL",
+    "loadClients": 8,
+    "perClientRequestLimit": 250000,
+    "requestTimeoutMs": 3000,
+    "readChecks": "HTTP 200 and matching synthetic campaign ID on every response",
+    "oneWayDelayMs": 50,
+    "kafkaPath": "The two Workers use a separate advertised listener via a loopback link. The API publisher and offset observer use the broker directly.",
+    "transport": "Plaintext Kafka frames delayed independently in each direction. Same link in both groups. Up to 64 connections per trial, 16 queued frames per direction and 1 MiB per frame.",
+    "requestedPausesSec": [
+      7,
+      12
+    ],
+    "handoffDeadlineMs": 10000,
+    "sevenSecondTargetAgeMs": 430,
+    "sevenSecondLeadMs": 70,
+    "twelveSecondTargetAgeMs": 0,
+    "replay": "Start A first. Hold only A’s next SyncGroup response on its connection until B reports assignment and the old readiness condition holds. Release before traffic. Keep steady-state link delay unchanged.",
+    "baseline": "Require a completed Spring callback for both distinct Admin members after SyncGroup for the same generation. Keep both callback counts and the generation fixed during normal traffic and the unknown-receipt hold."
+  },
+  "measurements": {
+    "signalIntervalMs": "Time from invoking SIGSTOP to invoking SIGCONT on the original owner, including signal command and process state checks.",
+    "standbyReadMs": "SIGSTOP to the first observed standby receipt wait before SIGCONT. Log sampled about every 20 ms. Null if absent by SIGCONT.",
+    "resumeToStableMs": "From invoking SIGCONT to first stable pair observed by Kafka Admin. Includes OS and polling delay.",
+    "ownerIdRetained": "The original Kafka consumer ID is still in the final group.",
+    "finalOwner": "Owner of the single partition after recovery. Confirmed by the next notification send marker.",
+    "registerToCommitMs": "Time from starting receipt reconciliation command to observing committed offset 31.",
+    "before": "Committed offset before receipt registration",
+    "after": "Committed offset after receipt registration",
+    "final": "End and committed offset after follow-up",
+    "calls": "All mock HTTP requests including any repeated attempt",
+    "standbyAssignmentMs": "SIGSTOP to first additional assignment observed on standby before SIGCONT. Null if absent before SIGCONT.",
+    "normalGets": "Reads completed from the first commit to the end of the normal phase.",
+    "beforeStopGets": "Cumulative reads at first OS confirmation of the stop.",
+    "stoppedGets": "Additional successful reads until the second OS confirmation, before SIGCONT.",
+    "stoppedMs": "Elapsed time between read counter samples while the original JVM was suspended.",
+    "stoppedGetsPerSecond": "stoppedGets * 1000 / stoppedMs. Campaign reads only.",
+    "totalGets": "All checked reads before shutdown, including any in flight when closing.",
+    "totalMs": "Read load start to reader shutdown.",
+    "oneWayMs": "Added scheduling delay per complete Kafka frame in each direction.",
+    "probeMedianUs": "Median of five describeCluster calls after a warm-up, through the Worker link before Worker startup.",
+    "ownerBeats": "Original owner heartbeats forwarded after a stable pair was confirmed and before SIGCONT.",
+    "standbyBeats": "Initial standby heartbeats forwarded over the same interval.",
+    "lastOwnerBeatToStopMs": "SIGSTOP invocation minus last forward of the original owner heartbeat before SIGCONT. Negative if a queued heartbeat was forwarded after SIGSTOP.",
+    "standbyJoinMs": "Time to a forwarded standby JoinGroup request before SIGCONT. Null if none by SIGCONT. See recovery.joins for the longer window.",
+    "targetAgeMs": "Zero for an unaligned stop. Otherwise the target age of a forwarded heartbeat at SIGSTOP.",
+    "beatGapMs": "Time from last heartbeat for the original owner forwarded before SIGCONT to first heartbeat forwarded by that process afterwards. Includes any ID change. Proxy times only, not broker acknowledgements.",
+    "joins": "JoinGroup requests for this group after initial stable membership until the end of the recovery hold. Multiple requests may belong to one rebalance.",
+    "ownerAssignments": "Additional partition assignment callbacks on the original owner by the end of the recovery hold.",
+    "standbyAssignments": "Additional partition assignment callbacks on the initial standby by the end of the recovery hold.",
+    "reassigned": "At least one additional assignment callback on either JVM. The final owner can stay the same.",
+    "ownerChanged": "The initial standby sent the follow-up notification.",
+    "standbyRead": "The standby logged that it was waiting for the missing receipt by the end of the recovery hold.",
+    "recovery": "7 s stops only. Forwarded heartbeats and assignment callbacks include the recovery window even if the original worker reacquires the partition.",
+    "startupTrace": "gN means a successful SyncGroup for generation N. p is an assignment with the target partition, e is an empty assignment.",
+    "earlyObservation": "Generations of A and B when the old readiness predicate held. released is the generation of the SyncGroup response withheld from A.",
+    "baseline": "The prior diagnostic records start and pre-stop log traces. Fixed trials record callback counts for the settled pair and again before the stop.",
+    "beforeStop": "Group heartbeats and JoinGroup observations from the initial baseline up to the pre-stop assertion. The delay injection is limited to startup.",
+    "afterHandoff": "Generation and additional callbacks after both Workers rejoin in the 12 s control."
+  },
+  "diagnosis": {
+    "task": "preparedFcmHeartbeatDelayTrial",
+    "priorTestSha256": "7837505532c07961e63a5a439ce0c1a66727d143bd7964d333a981dc5c335c73",
+    "priorLinkSha256": "55d6f130b20775c8c0b9c84833e1455612d960a22e8e6ac7577808a9db4c3f90",
+    "unforced": {
+      "description": "Same 500,7,70 input three times, original check plus passive generation observations.",
+      "runs": [
+        {
+          "requestedSec": 7,
+          "signalIntervalMs": 7032,
+          "normalMs": 43968,
+          "standbyReadMs": null,
+          "resumeToStableMs": 222,
+          "ownerIdRetained": true,
+          "finalOwner": "original",
+          "registerToCommitMs": 1480,
+          "before": 30,
+          "after": 31,
+          "final": 32,
+          "calls": 32,
+          "heartbeatMs": 500,
+          "sessionMs": 8000,
+          "standbyAssignmentMs": null,
+          "kafkaLink": {
+            "oneWayMs": 50,
+            "probeMedianUs": 108372,
+            "ownerBeats": 112,
+            "standbyBeats": 127,
+            "lastOwnerBeatToStopMs": 430,
+            "standbyJoinMs": null
+          },
+          "recovery": {
+            "targetAgeMs": 430,
+            "beatGapMs": 7529,
+            "joins": 0,
+            "ownerAssignments": 0,
+            "standbyAssignments": 0,
+            "standbyRead": false,
+            "reassigned": false
+          },
+          "readLoad": {
+            "clients": 8,
+            "normalGets": 246496,
+            "beforeStopGets": 314521,
+            "stoppedGets": 56330,
+            "stoppedMs": 6998,
+            "totalGets": 415600,
+            "totalMs": 71685
+          },
+          "baseline": {
+            "initialA": 1,
+            "initialB": 1,
+            "beforeA": 1,
+            "beforeB": 1,
+            "startA": "g2p",
+            "startB": "g2e",
+            "endA": "g2p",
+            "endB": "g2e",
+            "offset": 30
+          },
+          "beforeStop": {
+            "ownerGen": 2,
+            "standbyGen": 2,
+            "changes": 0,
+            "joins": 0,
+            "ownerBeats": 111,
+            "standbyBeats": 112
+          }
+        },
+        {
+          "requestedSec": 7,
+          "signalIntervalMs": 7019,
+          "normalMs": 44336,
+          "standbyReadMs": null,
+          "resumeToStableMs": 238,
+          "ownerIdRetained": true,
+          "finalOwner": "original",
+          "registerToCommitMs": 1715,
+          "before": 30,
+          "after": 31,
+          "final": 32,
+          "calls": 32,
+          "heartbeatMs": 500,
+          "sessionMs": 8000,
+          "standbyAssignmentMs": null,
+          "kafkaLink": {
+            "oneWayMs": 50,
+            "probeMedianUs": 109069,
+            "ownerBeats": 111,
+            "standbyBeats": 127,
+            "lastOwnerBeatToStopMs": 435,
+            "standbyJoinMs": null
+          },
+          "recovery": {
+            "targetAgeMs": 430,
+            "beatGapMs": 7528,
+            "joins": 0,
+            "ownerAssignments": 0,
+            "standbyAssignments": 0,
+            "standbyRead": false,
+            "reassigned": false
+          },
+          "readLoad": {
+            "clients": 8,
+            "normalGets": 226936,
+            "beforeStopGets": 308862,
+            "stoppedGets": 51314,
+            "stoppedMs": 7000,
+            "totalGets": 417483,
+            "totalMs": 70918
+          },
+          "baseline": {
+            "initialA": 1,
+            "initialB": 1,
+            "beforeA": 1,
+            "beforeB": 1,
+            "startA": "g2e",
+            "startB": "g2p",
+            "endA": "g2e",
+            "endB": "g2p",
+            "offset": 30
+          },
+          "beforeStop": {
+            "ownerGen": 2,
+            "standbyGen": 2,
+            "changes": 0,
+            "joins": 0,
+            "ownerBeats": 110,
+            "standbyBeats": 112
+          }
+        },
+        {
+          "requestedSec": 7,
+          "signalIntervalMs": 7035,
+          "normalMs": 44324,
+          "standbyReadMs": null,
+          "resumeToStableMs": 232,
+          "ownerIdRetained": true,
+          "finalOwner": "original",
+          "registerToCommitMs": 1652,
+          "before": 30,
+          "after": 31,
+          "final": 32,
+          "calls": 32,
+          "heartbeatMs": 500,
+          "sessionMs": 8000,
+          "standbyAssignmentMs": null,
+          "kafkaLink": {
+            "oneWayMs": 50,
+            "probeMedianUs": 108449,
+            "ownerBeats": 112,
+            "standbyBeats": 128,
+            "lastOwnerBeatToStopMs": 432,
+            "standbyJoinMs": null
+          },
+          "recovery": {
+            "targetAgeMs": 430,
+            "beatGapMs": 7540,
+            "joins": 0,
+            "ownerAssignments": 0,
+            "standbyAssignments": 0,
+            "standbyRead": false,
+            "reassigned": false
+          },
+          "readLoad": {
+            "clients": 8,
+            "normalGets": 221399,
+            "beforeStopGets": 304161,
+            "stoppedGets": 43124,
+            "stoppedMs": 7018,
+            "totalGets": 398722,
+            "totalMs": 71787
+          },
+          "baseline": {
+            "initialA": 1,
+            "initialB": 1,
+            "beforeA": 1,
+            "beforeB": 1,
+            "startA": "g2p",
+            "startB": "g2e",
+            "endA": "g2p",
+            "endB": "g2e",
+            "offset": 30
+          },
+          "beforeStop": {
+            "ownerGen": 2,
+            "standbyGen": 2,
+            "changes": 0,
+            "joins": 0,
+            "ownerBeats": 111,
+            "standbyBeats": 112
+          }
+        }
+      ],
+      "summary": {
+        "completed": 3,
+        "targets": 96,
+        "mockFcmHttpCalls": 96,
+        "matchedReceipts": 96,
+        "missingAcceptances": 0,
+        "duplicateAcceptances": 0,
+        "replayedHttpRequests": 0,
+        "earlyOffsetCommits": 0,
+        "runsWithGenerationChangeBeforeStop": 0,
+        "runsWithJoinBeforeStop": 0,
+        "sevenSecondPauses": 3,
+        "sevenSecondPausesWithReassignment": 0,
+        "twelveSecondHandoffMs": [],
+        "successfulGets": 1231805,
+        "getsWhileStopped": 150768
+      }
+    },
+    "startupOnly": {
+      "description": "Ten additional starts observed only through initial callback sampling. No traffic and no suspension.",
+      "observations": [
+        {
+          "a": "g2e",
+          "b": "g2p"
+        },
+        {
+          "a": "g2p",
+          "b": "g2e"
+        },
+        {
+          "a": "g2e",
+          "b": "g2p"
+        },
+        {
+          "a": "g2e",
+          "b": "g2p"
+        },
+        {
+          "a": "g2p",
+          "b": "g2e"
+        },
+        {
+          "a": "g2p",
+          "b": "g2e"
+        },
+        {
+          "a": "g2e",
+          "b": "g2p"
+        },
+        {
+          "a": "g2p",
+          "b": "g2e"
+        },
+        {
+          "a": "g2p",
+          "b": "g2e"
+        },
+        {
+          "a": "g2p",
+          "b": "g2e"
+        }
+      ]
+    },
+    "controlled": {
+      "description": "One intentional reproduction with A first and its next SyncGroup response held. Existing pre-stop assertion failed as expected. No SIGSTOP or final reconciliation.",
+      "earlyResponse": null,
+      "baseline": {
+        "initialA": 1,
+        "initialB": 1,
+        "beforeA": 2,
+        "beforeB": 1,
+        "startA": "g1p",
+        "startB": "g2e",
+        "endA": "g1pg2p",
+        "endB": "g2e",
+        "offset": 30
+      },
+      "beforeStop": {
+        "ownerGen": 2,
+        "standbyGen": 2,
+        "changes": 0,
+        "joins": 0,
+        "ownerBeats": 114,
+        "standbyBeats": 115
+      },
+      "failedAssertion": "A callback count expected 1, observed 2",
+      "signalSent": false
+    }
+  },
+  "task": "preparedFcmAssignmentTrial",
+  "test": "PreparedFcmCampaignIntegrationTest.baselineRequiresTheSameGenerationOnBothWorkers",
+  "testSourceSha256": "64fe62930bc83e54d214913d163babb8fb6c6b491983e775f5e014813592739f",
+  "kafkaLinkSourceSha256": "61128312bbf8e47bba6a28b30cf35e072124a07f704adad3a6312ad1322a2df8",
+  "loadSourceSha256": "084c1a19db54840e5cd891603962e1ecbed0b0210fcab05df33e54c623ea71a2",
+  "assignmentSourceSha256": "1e7c86dcec7bd4a8a402479e15487020969b396dd2474c44141e22efce740127",
+  "assignmentUnitTestSha256": "f32fec035587533178e7f55aa815067a03947940ba3c7236bc8836bc48e8ec6f",
+  "assertionsPerCompletedRun": {
+    "verifiedOsStopAndResume": true,
+    "noReassignmentDuringNormalTraffic": true,
+    "standbyMemberRetained": true,
+    "whileUnknown": "ACCEPTANCE_UNKNOWN",
+    "afterReceipt": "ACCEPTED",
+    "allClaimCountsOne": true,
+    "allDbReceiptsMatchMock": true,
+    "noExtraPosts": true,
+    "bothConsumerHeartbeatsThroughLink": true,
+    "metadataAdvertisesLink": true,
+    "noFurtherAssignmentDuringReceiptAndFollowUp": true,
+    "followUpSenderMatchesFinalAssignment": true,
+    "twelveSeconds": "Only the standby present at receipt-wait log before SIGCONT. Two additional assignment callbacks on standby, one on returning worker."
+  },
+  "runs": [
+    {
+      "requestedSec": 7,
+      "signalIntervalMs": 7032,
+      "normalMs": 44324,
+      "standbyReadMs": null,
+      "resumeToStableMs": 224,
+      "ownerIdRetained": true,
+      "finalOwner": "original",
+      "registerToCommitMs": 1716,
+      "before": 30,
+      "after": 31,
+      "final": 32,
+      "calls": 32,
+      "heartbeatMs": 500,
+      "sessionMs": 8000,
+      "standbyAssignmentMs": null,
+      "kafkaLink": {
+        "oneWayMs": 50,
+        "probeMedianUs": 109941,
+        "ownerBeats": 111,
+        "standbyBeats": 127,
+        "lastOwnerBeatToStopMs": 433,
+        "standbyJoinMs": null
+      },
+      "recovery": {
+        "targetAgeMs": 430,
+        "beatGapMs": 7540,
+        "joins": 0,
+        "ownerAssignments": 0,
+        "standbyAssignments": 0,
+        "standbyRead": false,
+        "reassigned": false
+      },
+      "readLoad": {
+        "clients": 8,
+        "normalGets": 198902,
+        "beforeStopGets": 257552,
+        "stoppedGets": 44115,
+        "stoppedMs": 7011,
+        "totalGets": 351664,
+        "totalMs": 72124
+      },
+      "holdSync": false,
+      "earlyObservation": null,
+      "baseline": {
+        "initialA": 1,
+        "initialB": 1,
+        "generation": 2,
+        "beforeA": 1,
+        "beforeB": 1,
+        "generationA": 2,
+        "generationB": 2
+      },
+      "beforeStop": {
+        "generation": 2,
+        "changes": 0,
+        "joins": 0,
+        "ownerBeats": 110,
+        "standbyBeats": 111
+      },
+      "afterHandoff": null
+    },
+    {
+      "requestedSec": 7,
+      "signalIntervalMs": 7036,
+      "normalMs": 43744,
+      "standbyReadMs": null,
+      "resumeToStableMs": 219,
+      "ownerIdRetained": true,
+      "finalOwner": "original",
+      "registerToCommitMs": 1716,
+      "before": 30,
+      "after": 31,
+      "final": 32,
+      "calls": 32,
+      "heartbeatMs": 500,
+      "sessionMs": 8000,
+      "standbyAssignmentMs": null,
+      "kafkaLink": {
+        "oneWayMs": 50,
+        "probeMedianUs": 108053,
+        "ownerBeats": 110,
+        "standbyBeats": 125,
+        "lastOwnerBeatToStopMs": 433,
+        "standbyJoinMs": null
+      },
+      "recovery": {
+        "targetAgeMs": 430,
+        "beatGapMs": 7547,
+        "joins": 0,
+        "ownerAssignments": 0,
+        "standbyAssignments": 0,
+        "standbyRead": false,
+        "reassigned": false
+      },
+      "readLoad": {
+        "clients": 8,
+        "normalGets": 244825,
+        "beforeStopGets": 326695,
+        "stoppedGets": 22520,
+        "stoppedMs": 7013,
+        "totalGets": 391729,
+        "totalMs": 70721
+      },
+      "holdSync": true,
+      "earlyObservation": {
+        "generationA": 1,
+        "generationB": 2,
+        "released": 2
+      },
+      "baseline": {
+        "initialA": 2,
+        "initialB": 1,
+        "generation": 2,
+        "beforeA": 2,
+        "beforeB": 1,
+        "generationA": 2,
+        "generationB": 2
+      },
+      "beforeStop": {
+        "generation": 2,
+        "changes": 0,
+        "joins": 0,
+        "ownerBeats": 109,
+        "standbyBeats": 110
+      },
+      "afterHandoff": null
+    },
+    {
+      "requestedSec": 12,
+      "signalIntervalMs": 12021,
+      "normalMs": 49940,
+      "standbyReadMs": 8645,
+      "resumeToStableMs": 1189,
+      "ownerIdRetained": false,
+      "finalOwner": "standby",
+      "registerToCommitMs": 1821,
+      "before": 30,
+      "after": 31,
+      "final": 32,
+      "calls": 32,
+      "heartbeatMs": 500,
+      "sessionMs": 8000,
+      "standbyAssignmentMs": 8467,
+      "kafkaLink": {
+        "oneWayMs": 50,
+        "probeMedianUs": 112393,
+        "ownerBeats": 121,
+        "standbyBeats": 146,
+        "lastOwnerBeatToStopMs": -3,
+        "standbyJoinMs": 8173
+      },
+      "recovery": null,
+      "readLoad": {
+        "clients": 8,
+        "normalGets": 115138,
+        "beforeStopGets": 173669,
+        "stoppedGets": 54155,
+        "stoppedMs": 11995,
+        "totalGets": 269133,
+        "totalMs": 83807
+      },
+      "holdSync": true,
+      "earlyObservation": {
+        "generationA": 1,
+        "generationB": 2,
+        "released": 2
+      },
+      "baseline": {
+        "initialA": 2,
+        "initialB": 1,
+        "generation": 2,
+        "beforeA": 2,
+        "beforeB": 1,
+        "generationA": 2,
+        "generationB": 2
+      },
+      "beforeStop": {
+        "generation": 2,
+        "changes": 0,
+        "joins": 0,
+        "ownerBeats": 120,
+        "standbyBeats": 122
+      },
+      "afterHandoff": {
+        "generation": 4,
+        "extraA": 2,
+        "extraB": 1
+      }
+    },
+    {
+      "requestedSec": 7,
+      "signalIntervalMs": 7023,
+      "normalMs": 45051,
+      "standbyReadMs": null,
+      "resumeToStableMs": 247,
+      "ownerIdRetained": true,
+      "finalOwner": "original",
+      "registerToCommitMs": 1714,
+      "before": 30,
+      "after": 31,
+      "final": 32,
+      "calls": 32,
+      "heartbeatMs": 500,
+      "sessionMs": 8000,
+      "standbyAssignmentMs": null,
+      "kafkaLink": {
+        "oneWayMs": 50,
+        "probeMedianUs": 108981,
+        "ownerBeats": 113,
+        "standbyBeats": 128,
+        "lastOwnerBeatToStopMs": 432,
+        "standbyJoinMs": null
+      },
+      "recovery": {
+        "targetAgeMs": 430,
+        "beatGapMs": 7528,
+        "joins": 0,
+        "ownerAssignments": 0,
+        "standbyAssignments": 0,
+        "standbyRead": false,
+        "reassigned": false
+      },
+      "readLoad": {
+        "clients": 8,
+        "normalGets": 216601,
+        "beforeStopGets": 300453,
+        "stoppedGets": 49978,
+        "stoppedMs": 7008,
+        "totalGets": 413166,
+        "totalMs": 72294
+      },
+      "holdSync": true,
+      "earlyObservation": {
+        "generationA": 1,
+        "generationB": 2,
+        "released": 2
+      },
+      "baseline": {
+        "initialA": 2,
+        "initialB": 1,
+        "generation": 2,
+        "beforeA": 2,
+        "beforeB": 1,
+        "generationA": 2,
+        "generationB": 2
+      },
+      "beforeStop": {
+        "generation": 2,
+        "changes": 0,
+        "joins": 0,
+        "ownerBeats": 112,
+        "standbyBeats": 113
+      },
+      "afterHandoff": null
+    },
+    {
+      "requestedSec": 7,
+      "signalIntervalMs": 7019,
+      "normalMs": 43169,
+      "standbyReadMs": null,
+      "resumeToStableMs": 272,
+      "ownerIdRetained": true,
+      "finalOwner": "original",
+      "registerToCommitMs": 3598,
+      "before": 30,
+      "after": 31,
+      "final": 32,
+      "calls": 32,
+      "heartbeatMs": 500,
+      "sessionMs": 8000,
+      "standbyAssignmentMs": null,
+      "kafkaLink": {
+        "oneWayMs": 50,
+        "probeMedianUs": 107063,
+        "ownerBeats": 109,
+        "standbyBeats": 125,
+        "lastOwnerBeatToStopMs": 431,
+        "standbyJoinMs": null
+      },
+      "recovery": {
+        "targetAgeMs": 430,
+        "beatGapMs": 7522,
+        "joins": 0,
+        "ownerAssignments": 0,
+        "standbyAssignments": 0,
+        "standbyRead": false,
+        "reassigned": false
+      },
+      "readLoad": {
+        "clients": 8,
+        "normalGets": 255252,
+        "beforeStopGets": 311724,
+        "stoppedGets": 36649,
+        "stoppedMs": 6999,
+        "totalGets": 379413,
+        "totalMs": 79398
+      },
+      "holdSync": false,
+      "earlyObservation": null,
+      "baseline": {
+        "initialA": 1,
+        "initialB": 1,
+        "generation": 2,
+        "beforeA": 1,
+        "beforeB": 1,
+        "generationA": 2,
+        "generationB": 2
+      },
+      "beforeStop": {
+        "generation": 2,
+        "changes": 0,
+        "joins": 0,
+        "ownerBeats": 108,
+        "standbyBeats": 109
+      },
+      "afterHandoff": null
+    }
+  ],
+  "summary": {
+    "completed": 5,
+    "targets": 160,
+    "mockFcmHttpCalls": 160,
+    "matchedReceipts": 160,
+    "missingAcceptances": 0,
+    "duplicateAcceptances": 0,
+    "replayedHttpRequests": 0,
+    "earlyOffsetCommits": 0,
+    "runsWithGenerationChangeBeforeStop": 0,
+    "runsWithJoinBeforeStop": 0,
+    "sevenSecondPauses": 4,
+    "sevenSecondPausesWithReassignment": 0,
+    "twelveSecondHandoffMs": [
+      8645
+    ],
+    "successfulGets": 1805105,
+    "getsWhileStopped": 207417,
+    "failed": 0,
+    "skipped": 0,
+    "heldStartupSyncRuns": 3
+  },
+  "regression": {
+    "standaloneUnitTestsPassed": 3,
+    "workingTreeTestsPassed": 5,
+    "workingTreeTests": [
+      "confirmedReceiptResumesTheSameConsumerWithoutAnotherSend",
+      "newHostWithoutMarkersMustNotResendAfterLostResponseAndFailedUnknownWrite",
+      "previousSoloCallbackDoesNotCompleteTheTwoMemberGeneration",
+      "requiresBothAdminMembersAndCompletedCallbacksOfTheTargetGroup",
+      "sameMembersAndOwnershipDoNotHideARealRebalance"
+    ],
+    "skipped": 0,
+    "excludedLongMethods": 10
+  }
+}

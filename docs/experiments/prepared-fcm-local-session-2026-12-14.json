@@ -1,0 +1,105 @@
+{
+  "dateKst": "2026-12-14",
+  "baseCommit": "8e673724edfad183b7dabdb29a4c4996b1f96f7d",
+  "scope": "Local Testcontainers. Isolated base commit with only the opt-in Gradle test task and test changes applied.",
+  "test": "PreparedFcmCampaignIntegrationTest.runningStandbyInheritsUnknownAcceptanceWithoutResending",
+  "task": "preparedFcmStandbyTrial",
+  "testSourceSha256": "1c0cbca8fea98126c3b074e6cd271e0b224725964ede198c0f995ab093df2629",
+  "environment": {
+    "java": 21,
+    "gradle": "8.14.5",
+    "springKafka": "3.3.16",
+    "kafkaClients": "3.9.2",
+    "kafkaBroker": "4.0.2",
+    "mysql": "8.4.8",
+    "redis": "7.4.11-alpine",
+    "protocol": "classic",
+    "heartbeatMs": 3000,
+    "partitions": 1,
+    "workerJvms": 2,
+    "sharedWorkerFiles": false,
+    "realFcm": false
+  },
+  "measurement": {
+    "normalMs": "30 sequential prepared single-target campaigns including a 1 s pause after each committed offset",
+    "extraAssignments": "Additional Spring Kafka assignment callbacks in either FCM consumer after startup through the 10 s pre-kill hold. Both member identities and ownership also checked via Admin.",
+    "killToReadMs": "Monotonic time from force-killing the owner to observing the pre-existing standby log that it is waiting for a confirmed receipt, polled every 20 ms",
+    "registerToCommitMs": "Monotonic time from invoking the receipt reconciliation command to observing committed offset 31, including JVM startup and polling",
+    "offsets": "before = after takeover and at least 6 s without evidence, after = after receipt registration, final = after a new successful notification",
+    "calls": "All HTTP requests to the local mock, including any duplicate attempt"
+  },
+  "eachTrialVerified": {
+    "statusBeforeReceipt": "ACCEPTANCE_UNKNOWN",
+    "statusAfterReceipt": "ACCEPTED",
+    "sameStandbyMember": true,
+    "claimCountPerNotification": 1,
+    "allDbReceiptsMatchMock": true,
+    "allReceiptsPersistedBeforeResponse": true,
+    "additionalPostsForLostResponse": 0,
+    "missingAcceptances": 0,
+    "duplicateAcceptances": 0,
+    "expectedStandbyReassignmentsAfterKill": 1
+  },
+  "runs": [
+    {
+      "sessionMs": 45000,
+      "normalMs": 41379,
+      "normalCount": 30,
+      "extraAssignments": 0,
+      "killToReadMs": 45989,
+      "registerToCommitMs": 1107,
+      "before": 30,
+      "after": 31,
+      "final": 32,
+      "calls": 32
+    },
+    {
+      "sessionMs": 9000,
+      "normalMs": 41107,
+      "normalCount": 30,
+      "extraAssignments": 0,
+      "killToReadMs": 7227,
+      "registerToCommitMs": 2089,
+      "before": 30,
+      "after": 31,
+      "final": 32,
+      "calls": 32
+    },
+    {
+      "sessionMs": 9000,
+      "normalMs": 41172,
+      "normalCount": 30,
+      "extraAssignments": 0,
+      "killToReadMs": 7243,
+      "registerToCommitMs": 2011,
+      "before": 30,
+      "after": 31,
+      "final": 32,
+      "calls": 32
+    },
+    {
+      "sessionMs": 9000,
+      "normalMs": 40954,
+      "normalCount": 30,
+      "extraAssignments": 0,
+      "killToReadMs": 7548,
+      "registerToCommitMs": 1911,
+      "before": 30,
+      "after": 31,
+      "final": 32,
+      "calls": 32
+    }
+  ],
+  "summary": {
+    "completed": 4,
+    "skipped": 0,
+    "failed": 0,
+    "normalCount": 120,
+    "syntheticTargets": 128,
+    "httpCalls": 128,
+    "targetMs": 10000,
+    "shortSessionWithinTarget": 3,
+    "shortSessionMedianMs": 7243,
+    "medianReductionVsControlPercent": 84.3
+  }
+}

@@ -1,0 +1,125 @@
+{
+  "dateKst": "2026-12-14",
+  "commit": "8e673724edfad183b7dabdb29a4c4996b1f96f7d",
+  "artifactSha256": "cbe93eed35495da705d3e2a21a2223ab7b2e7a00ace62a9e46e8a3403ed4d607",
+  "environment": {
+    "scope": "Mac, two prestarted Java 21 worker processes, synthetic FCM only",
+    "api": "separate relay JVM",
+    "mysql": "8.4.8",
+    "kafka": "4.0.2",
+    "redis": "7.4.11",
+    "springKafka": "3.3.16",
+    "kafkaClients": "3.9.2",
+    "groupProtocol": "classic",
+    "defaultSessionTimeoutMs": 45000,
+    "defaultHeartbeatIntervalMs": 3000,
+    "partitions": 1,
+    "workerMembersBeforeStop": 2,
+    "targetsPerTrial": 1,
+    "mock": "one loopback endpoint per worker, receipt persisted before disconnect",
+    "rejectUnknownWrite": false
+  },
+  "measurement": {
+    "workerRead": "time from sending process signal on Mac to standby receipt-wait log on same Mac",
+    "groupObservation": "first matching Admin snapshot received by observer on Mac, sampled after 100ms sleep plus query time",
+    "commitObservation": "first offset 1 snapshot measured from start of receipt registration command, includes JVM startup"
+  },
+  "runs": [
+    {
+      "signal": "SIGTERM",
+      "signalKst": "2026-12-14T17:54:36.650+09:00",
+      "standbyWaitLogKst": "2026-12-14T17:54:37.807+09:00",
+      "toStandbyReadMs": 1157,
+      "toFirstStableBObservationMs": 1334,
+      "firstGroupTransitions": [
+        {
+          "msAfterSignal": 67,
+          "state": "PREPARING_REBALANCE",
+          "members": 1,
+          "owner": null
+        },
+        {
+          "msAfterSignal": 1126,
+          "state": "COMPLETING_REBALANCE",
+          "members": 1,
+          "owner": null
+        },
+        {
+          "msAfterSignal": 1334,
+          "state": "STABLE",
+          "members": 1,
+          "owner": "B"
+        }
+      ],
+      "firstStableBQueryMs": 105,
+      "sameStandbyMember": true,
+      "beforeReceipt": {
+        "state": "ACCEPTANCE_UNKNOWN",
+        "end": 1,
+        "committed": null,
+        "observedMsAfterSignal": 7574
+      },
+      "afterReceipt": {
+        "result": "RECORDED",
+        "state": "ACCEPTED",
+        "end": 1,
+        "committed": 1,
+        "receiptMatches": true,
+        "receiptCommandToCommitObservationMs": 1485
+      },
+      "httpCallsByWorker": {
+        "A": 1,
+        "B": 0
+      },
+      "uniqueAcceptances": 1,
+      "duplicates": 0,
+      "missing": 0,
+      "containersVolumesAndNetworkRemoved": true
+    },
+    {
+      "signal": "SIGKILL",
+      "signalKst": "2026-12-14T17:55:28.226+09:00",
+      "standbyWaitLogKst": "2026-12-14T17:56:11.430+09:00",
+      "toStandbyReadMs": 43204,
+      "toFirstStableBObservationMs": 43347,
+      "firstGroupTransitions": [
+        {
+          "msAfterSignal": 43155,
+          "state": "COMPLETING_REBALANCE",
+          "members": 1,
+          "owner": null
+        },
+        {
+          "msAfterSignal": 43347,
+          "state": "STABLE",
+          "members": 1,
+          "owner": "B"
+        }
+      ],
+      "firstStableBQueryMs": 88,
+      "sameStandbyMember": true,
+      "beforeReceipt": {
+        "state": "ACCEPTANCE_UNKNOWN",
+        "end": 1,
+        "committed": null,
+        "observedMsAfterSignal": 49694
+      },
+      "afterReceipt": {
+        "result": "RECORDED",
+        "state": "ACCEPTED",
+        "end": 1,
+        "committed": 1,
+        "receiptMatches": true,
+        "receiptCommandToCommitObservationMs": 1450
+      },
+      "httpCallsByWorker": {
+        "A": 1,
+        "B": 0
+      },
+      "uniqueAcceptances": 1,
+      "duplicates": 0,
+      "missing": 0,
+      "containersVolumesAndNetworkRemoved": true
+    }
+  ]
+}

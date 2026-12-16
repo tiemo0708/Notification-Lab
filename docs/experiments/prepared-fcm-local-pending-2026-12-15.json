@@ -1,0 +1,569 @@
+{
+  "dateKst": "2026-12-15",
+  "baseCommit": "8e673724edfad183b7dabdb29a4c4996b1f96f7d",
+  "scope": "Local macOS on isolated base plus opt-in prepared FCM tests. Two worker JVMs and a loopback synthetic mock, infrastructure in fresh Testcontainers per row.",
+  "task": "preparedFcmPendingTrial",
+  "test": "PreparedFcmCampaignIntegrationTest.newCampaignWaitsBehindUnknownReceiptOnSamePartition",
+  "testSourceSha256": "ba0f053bcb2ccfca1af3e8ae33693870530415d195e60435910d9a7573c48b2c",
+  "kafkaLinkSourceSha256": "0384323fa5eda78d57005edcc2e81e623b9a338d1154dd29e926cf96a2262e5e",
+  "loadSourceSha256": "c6cc86022e76f7f6d28b2fe9dbad8a6bd2afe2e34ec44bdaa912d7ae814d1818",
+  "assignmentSourceSha256": "1e7c86dcec7bd4a8a402479e15487020969b396dd2474c44141e22efce740127",
+  "assignmentUnitTestSha256": "f32fec035587533178e7f55aa815067a03947940ba3c7236bc8836bc48e8ec6f",
+  "environment": {
+    "java": 21,
+    "gradle": "8.14.5",
+    "springKafka": "3.3.16",
+    "kafkaClients": "3.9.2",
+    "kafkaBroker": "4.0.2",
+    "mysql": "8.4.8",
+    "redis": "7.4.11-alpine",
+    "protocol": "classic",
+    "partitions": 1,
+    "workerJvms": 2,
+    "sharedWorkerFiles": false,
+    "realFcm": false,
+    "testcontainers": "1.21.4",
+    "sessionTimeoutMs": 8000,
+    "heartbeatMs": 500
+  },
+  "setup": {
+    "normalSingleTargetCampaigns": 30,
+    "normalPauseAfterCommitMs": 1000,
+    "preStopHoldMs": 10000,
+    "followUpCount": 1,
+    "loadTarget": "Initial standby Worker, serving GET /campaigns/{id} for the first committed campaign through the shared MySQL",
+    "loadClients": 8,
+    "perClientRequestLimit": 250000,
+    "requestTimeoutMs": 3000,
+    "readChecks": "HTTP 200 and matching synthetic campaign ID on every response",
+    "oneWayDelayMs": 50,
+    "kafkaPath": "The two Workers use a separate advertised listener via a loopback link. The API publisher and offset observer use the broker directly.",
+    "holdInitialSync": false,
+    "dropHttpResponseAfterDurableMockReceipt": true,
+    "precondition": "After 30 commits, drop the HTTP response for campaign 31 after the mock has recorded its acceptance. Keep this acceptance unknown for at least 10 seconds before killing its owner.",
+    "fault": "Process.destroyForcibly on the test-owned active Worker JVM. Wait for the process to exit before creating a new single-recipient PREPARED campaign and requesting its start. No restart or alignment to a particular heartbeat.",
+    "acceptance": "Observe the new campaign only. On the mock server, capture System.nanoTime immediately after Files.write with CREATE_NEW, WRITE and SYNC. The client and mock use the same JVM monotonic clock.",
+    "responseGate": "After recording the time of durable mock acceptance for campaign 32, hold the success response for up to 2 seconds to observe commit 31, a PENDING batch, a null MySQL receipt and one send claim. Then release the response and verify commits 32 and 33.",
+    "deadlineMs": 10000,
+    "deadlineOrigin": "Kill request. Also report from campaign creation and from starting receipt registration separately. The 10 s threshold is a measured outcome, not a pass condition for the intentional wait.",
+    "assignmentPollMs": 20,
+    "pendingHoldMs": 6000,
+    "pendingHoldOrigin": "First observed receipt-wait log of the surviving standby. Check offset 30, 31 calls and zero fresh send claims about every 100 ms during the hold.",
+    "registration": "After the hold, run the existing reconciliation command for campaign 31 once with the matching mock evidence. Read MySQL independently, sleeping 10 ms between reads until ACCEPTED."
+  },
+  "measurements": {
+    "requestMs": "Kill request to the start of creating the new campaign, following observed child exit.",
+    "startMs": "Kill request to the start of the POST for campaign activation. Includes creation and reading its 201 response.",
+    "responseMs": "Kill request to observing the activation 202 response.",
+    "publishedMs": "Time to observing Kafka end offset 32 from the kill request, including polling delay.",
+    "standbyJoinMs": "From the kill request to the first forwarded standby JoinGroup request. Broker expiry time is not directly measured.",
+    "lastOwnerBeatToStopMs": "Time between the last owner heartbeat forwarded by the proxy and the kill request. A negative value indicates a heartbeat forwarded after the kill request.",
+    "assignmentMs": "Kill request to observing the original standby assignment callback, via log polling.",
+    "killToAcceptUs": "Kill request to first durable mock receipt for the new campaign.",
+    "createToAcceptUs": "Beginning campaign creation to the same receipt. Includes both HTTP API calls.",
+    "startToAcceptUs": "Beginning the start request to the same receipt.",
+    "assignmentToAcceptUs": "Kill-to-acceptance minus observed assignmentMs. Approximate because the log is polled.",
+    "joinToAcceptUs": "Kill-to-acceptance minus observed standbyJoinMs.",
+    "releasedMs": "Kill request to releasing the mock success response after observing uncommitted state.",
+    "commitMs": "Time to observing committed offset 32 from the kill request, including the test response gate.",
+    "before": "Confirmed committed offset during the response gate.",
+    "after": "Confirmed committed offset after the first post-exit success response.",
+    "final": "End and committed offset after a follow-up from the surviving Worker.",
+    "calls": "All mock HTTP requests including any repeated attempt.",
+    "stoppedGets": "Successful GETs from immediately after requesting termination until the test thread observes the new durable receipt.",
+    "marginUs": "10000000 minus killToAcceptUs.",
+    "blockedOffset": "Observed committed offset before the predecessor receipt is registered.",
+    "queuedEnd": "Kafka end offset while the new record waits behind the unconfirmed predecessor.",
+    "waitingMs": "Time from the kill request to observing the receipt-wait log of the surviving standby.",
+    "holdMs": "Observed time between receipt wait detection and starting reconciliation. Includes the intentional 6 s hold and assertion overhead.",
+    "registerMs": "Kill request to submitting the receipt reconciliation command for the predecessor.",
+    "visibleMs": "Kill request to first observing the predecessor as ACCEPTED via MySQL.",
+    "visibilityWindowUs": "Interval between starting the last query returning unconfirmed and finishing the first query returning ACCEPTED. The database commit occurs within this interval.",
+    "registerToAcceptUs": "Submission of the reconciliation command to the new durable mock receipt. Includes starting the command JVM.",
+    "visibleToAcceptUs": "First observed ACCEPTED query result for the predecessor to new durable mock receipt. The exact commit can be earlier.",
+    "registrationObservationUs": "registerToAcceptUs minus visibleToAcceptUs.",
+    "maxDbCommitToAcceptUs": "Estimated upper bound from the start of the last query returning unconfirmed to the new receipt, subject to microsecond truncation."
+  },
+  "assertionsPerRun": {
+    "noReassignmentDuringNormalTraffic": true,
+    "standbyMemberRetained": true,
+    "allClaimCountsOne": true,
+    "allDbReceiptsMatchMock": true,
+    "noExtraPosts": true,
+    "bothConsumerHeartbeatsThroughLink": true,
+    "metadataAdvertisesLink": true,
+    "noFurtherAssignmentDuringReceiptAndFollowUp": true,
+    "matchedWorkerAssignmentGeneration": true,
+    "receiverCallbacksStableBeforeStop": true,
+    "noRejoinBeforeStop": true,
+    "heartbeatGenerationMatchesAssignment": true,
+    "ownerExitObserved": true,
+    "ownerRestarted": false,
+    "standbyAdditionalAssignments": 1,
+    "followUpSentByStandby": true,
+    "newCampaignCreatedAfterExit": true,
+    "newRecordObservedBeforeStandbyAssignment": true,
+    "stateBeforeReply": "PENDING",
+    "receiptBeforeReply": false,
+    "committedBeforeReply": 31,
+    "freshReceiptAfterReply": "ACCEPTED",
+    "freshUnknownTimestampAbsent": true,
+    "freshAndFollowUpSentByStandby": true,
+    "earlierReceiptRegisteredOnce": true,
+    "predecessorResentByStandby": false,
+    "beforeRegistrationFreshStatus": "PENDING",
+    "beforeRegistrationFreshClaimCount": 0,
+    "predecessorDuringHold": "ACCEPTANCE_UNKNOWN",
+    "predecessorAfterConfirmation": "ACCEPTED",
+    "noNewReceiptBeforeReconciliation": true
+  },
+  "runs": [
+    {
+      "normalMs": 44930,
+      "exitCode": 137,
+      "requestMs": 33,
+      "startMs": 76,
+      "responseMs": 91,
+      "publishedMs": 124,
+      "assignmentMs": 8481,
+      "killToAcceptUs": 16394591,
+      "createToAcceptUs": 16360699,
+      "startToAcceptUs": 16318085,
+      "releasedMs": 16433,
+      "commitMs": 16546,
+      "before": 31,
+      "after": 32,
+      "final": 33,
+      "calls": 33,
+      "run": 1,
+      "pending": {
+        "waitingMs": 8762,
+        "holdMs": 6070,
+        "registerMs": 14833,
+        "visibleMs": 15820,
+        "visibilityWindowUs": 15769,
+        "registerToAcceptUs": 1561194,
+        "visibleToAcceptUs": 574204,
+        "blockedOffset": 30,
+        "queuedEnd": 32,
+        "registrationObservationUs": 986990,
+        "maxDbCommitToAcceptUs": 589973
+      },
+      "assignmentToAcceptUs": 7913591,
+      "joinToAcceptUs": 8242591,
+      "withinTenSeconds": false,
+      "marginUs": -6394591,
+      "initialAssignment": {
+        "initialA": 1,
+        "initialB": 1,
+        "generation": 2,
+        "beforeA": 1,
+        "beforeB": 1,
+        "generationA": 2,
+        "generationB": 2
+      },
+      "beforeStop": {
+        "generation": 2,
+        "changes": 0,
+        "joins": 0,
+        "ownerBeats": 111,
+        "standbyBeats": 112,
+        "windowMs": 56650,
+        "heartbeatRequestBytes": 45715
+      },
+      "kafkaLink": {
+        "oneWayMs": 50,
+        "probeMedianUs": 109232,
+        "ownerBeats": 111,
+        "standbyBeats": 145,
+        "lastOwnerBeatToStopMs": 408,
+        "standbyJoinMs": 8152
+      },
+      "readLoad": {
+        "clients": 8,
+        "normalGets": 189758,
+        "beforeStopGets": 252328,
+        "stoppedGets": 86757,
+        "stoppedMs": 16377,
+        "totalGets": 341616,
+        "totalMs": 73245
+      }
+    },
+    {
+      "normalMs": 43266,
+      "exitCode": 137,
+      "requestMs": 20,
+      "startMs": 36,
+      "responseMs": 44,
+      "publishedMs": 97,
+      "assignmentMs": 8514,
+      "killToAcceptUs": 16057025,
+      "createToAcceptUs": 16037024,
+      "startToAcceptUs": 16020077,
+      "releasedMs": 16071,
+      "commitMs": 16184,
+      "before": 31,
+      "after": 32,
+      "final": 33,
+      "calls": 33,
+      "run": 2,
+      "pending": {
+        "waitingMs": 8772,
+        "holdMs": 6055,
+        "registerMs": 14827,
+        "visibleMs": 15441,
+        "visibilityWindowUs": 14854,
+        "registerToAcceptUs": 1229536,
+        "visibleToAcceptUs": 615538,
+        "blockedOffset": 30,
+        "queuedEnd": 32,
+        "registrationObservationUs": 613998,
+        "maxDbCommitToAcceptUs": 630392
+      },
+      "assignmentToAcceptUs": 7543025,
+      "joinToAcceptUs": 7829025,
+      "withinTenSeconds": false,
+      "marginUs": -6057025,
+      "initialAssignment": {
+        "initialA": 1,
+        "initialB": 1,
+        "generation": 2,
+        "beforeA": 1,
+        "beforeB": 1,
+        "generationA": 2,
+        "generationB": 2
+      },
+      "beforeStop": {
+        "generation": 2,
+        "changes": 0,
+        "joins": 0,
+        "ownerBeats": 108,
+        "standbyBeats": 109,
+        "windowMs": 54913,
+        "heartbeatRequestBytes": 44485
+      },
+      "kafkaLink": {
+        "oneWayMs": 50,
+        "probeMedianUs": 109452,
+        "ownerBeats": 108,
+        "standbyBeats": 141,
+        "lastOwnerBeatToStopMs": 293,
+        "standbyJoinMs": 8228
+      },
+      "readLoad": {
+        "clients": 8,
+        "normalGets": 271623,
+        "beforeStopGets": 355216,
+        "stoppedGets": 126488,
+        "stoppedMs": 16056,
+        "totalGets": 485209,
+        "totalMs": 70881
+      }
+    },
+    {
+      "normalMs": 43825,
+      "exitCode": 137,
+      "requestMs": 21,
+      "startMs": 41,
+      "responseMs": 51,
+      "publishedMs": 99,
+      "assignmentMs": 8305,
+      "killToAcceptUs": 17592209,
+      "createToAcceptUs": 17570998,
+      "startToAcceptUs": 17550534,
+      "releasedMs": 17600,
+      "commitMs": 17696,
+      "before": 31,
+      "after": 32,
+      "final": 33,
+      "calls": 33,
+      "run": 3,
+      "pending": {
+        "waitingMs": 8649,
+        "holdMs": 6126,
+        "registerMs": 14776,
+        "visibleMs": 16283,
+        "visibilityWindowUs": 19730,
+        "registerToAcceptUs": 2815907,
+        "visibleToAcceptUs": 1308420,
+        "blockedOffset": 30,
+        "queuedEnd": 32,
+        "registrationObservationUs": 1507487,
+        "maxDbCommitToAcceptUs": 1328150
+      },
+      "assignmentToAcceptUs": 9287209,
+      "joinToAcceptUs": 9612209,
+      "withinTenSeconds": false,
+      "marginUs": -7592209,
+      "initialAssignment": {
+        "initialA": 1,
+        "initialB": 1,
+        "generation": 2,
+        "beforeA": 1,
+        "beforeB": 1,
+        "generationA": 2,
+        "generationB": 2
+      },
+      "beforeStop": {
+        "generation": 2,
+        "changes": 0,
+        "joins": 0,
+        "ownerBeats": 108,
+        "standbyBeats": 110,
+        "windowMs": 55267,
+        "heartbeatRequestBytes": 44690
+      },
+      "kafkaLink": {
+        "oneWayMs": 50,
+        "probeMedianUs": 116354,
+        "ownerBeats": 108,
+        "standbyBeats": 144,
+        "lastOwnerBeatToStopMs": 331,
+        "standbyJoinMs": 7980
+      },
+      "readLoad": {
+        "clients": 8,
+        "normalGets": 246463,
+        "beforeStopGets": 337698,
+        "stoppedGets": 114719,
+        "stoppedMs": 17592,
+        "totalGets": 455845,
+        "totalMs": 72799
+      }
+    },
+    {
+      "normalMs": 43604,
+      "exitCode": 137,
+      "requestMs": 17,
+      "startMs": 38,
+      "responseMs": 47,
+      "publishedMs": 102,
+      "assignmentMs": 8418,
+      "killToAcceptUs": 17629549,
+      "createToAcceptUs": 17611615,
+      "startToAcceptUs": 17590750,
+      "releasedMs": 17636,
+      "commitMs": 17763,
+      "before": 31,
+      "after": 32,
+      "final": 33,
+      "calls": 33,
+      "run": 4,
+      "pending": {
+        "waitingMs": 8689,
+        "holdMs": 6024,
+        "registerMs": 14714,
+        "visibleMs": 15586,
+        "visibilityWindowUs": 12812,
+        "registerToAcceptUs": 2915216,
+        "visibleToAcceptUs": 2043380,
+        "blockedOffset": 30,
+        "queuedEnd": 32,
+        "registrationObservationUs": 871836,
+        "maxDbCommitToAcceptUs": 2056192
+      },
+      "assignmentToAcceptUs": 9211549,
+      "joinToAcceptUs": 9519549,
+      "withinTenSeconds": false,
+      "marginUs": -7629549,
+      "initialAssignment": {
+        "initialA": 1,
+        "initialB": 1,
+        "generation": 2,
+        "beforeA": 1,
+        "beforeB": 1,
+        "generationA": 2,
+        "generationB": 2
+      },
+      "beforeStop": {
+        "generation": 2,
+        "changes": 0,
+        "joins": 0,
+        "ownerBeats": 108,
+        "standbyBeats": 110,
+        "windowMs": 55121,
+        "heartbeatRequestBytes": 44690
+      },
+      "kafkaLink": {
+        "oneWayMs": 50,
+        "probeMedianUs": 108543,
+        "ownerBeats": 108,
+        "standbyBeats": 144,
+        "lastOwnerBeatToStopMs": 446,
+        "standbyJoinMs": 8110
+      },
+      "readLoad": {
+        "clients": 8,
+        "normalGets": 236725,
+        "beforeStopGets": 301356,
+        "stoppedGets": 122529,
+        "stoppedMs": 17629,
+        "totalGets": 426893,
+        "totalMs": 72765
+      }
+    }
+  ],
+  "summary": {
+    "runs": 4,
+    "targets": 132,
+    "providerCalls": 132,
+    "uniqueMockReceipts": 132,
+    "matchedMysqlReceipts": 132,
+    "freshAfterExit": 4,
+    "withinTenSeconds": 0,
+    "withinTenSecondsFromCreate": 0,
+    "withinTenSecondsFromRegistration": 4,
+    "pending": {
+      "waitingMs": {
+        "min": 8649,
+        "median": 8725.5,
+        "max": 8772
+      },
+      "holdMs": {
+        "min": 6024,
+        "median": 6062.5,
+        "max": 6126
+      },
+      "registerMs": {
+        "min": 14714,
+        "median": 14801.5,
+        "max": 14833
+      },
+      "visibleMs": {
+        "min": 15441,
+        "median": 15703.0,
+        "max": 16283
+      },
+      "visibilityWindowUs": {
+        "min": 12812,
+        "median": 15311.5,
+        "max": 19730
+      },
+      "registrationObservationUs": {
+        "min": 613998,
+        "median": 929413.0,
+        "max": 1507487
+      },
+      "registerToAcceptUs": {
+        "min": 1229536,
+        "median": 2188550.5,
+        "max": 2915216
+      },
+      "visibleToAcceptUs": {
+        "min": 574204,
+        "median": 961979.0,
+        "max": 2043380
+      },
+      "maxDbCommitToAcceptUs": {
+        "min": 589973,
+        "median": 979271.0,
+        "max": 2056192
+      }
+    },
+    "killToAcceptUs": {
+      "min": 16057025,
+      "median": 16993400.0,
+      "max": 17629549
+    },
+    "createToAcceptUs": {
+      "min": 16037024,
+      "median": 16965848.5,
+      "max": 17611615
+    },
+    "startToAcceptUs": {
+      "min": 16020077,
+      "median": 16934309.5,
+      "max": 17590750
+    },
+    "joinToAcceptUs": {
+      "min": 7829025,
+      "median": 8881070.0,
+      "max": 9612209
+    },
+    "assignmentToAcceptUs": {
+      "min": 7543025,
+      "median": 8562570.0,
+      "max": 9287209
+    },
+    "requestMs": {
+      "min": 17,
+      "median": 20.5,
+      "max": 33
+    },
+    "responseMs": {
+      "min": 44,
+      "median": 49.0,
+      "max": 91
+    },
+    "publishedMs": {
+      "min": 97,
+      "median": 100.5,
+      "max": 124
+    },
+    "assignmentMs": {
+      "min": 8305,
+      "median": 8449.5,
+      "max": 8514
+    },
+    "commitMs": {
+      "min": 16184,
+      "median": 17121.0,
+      "max": 17763
+    },
+    "standbyJoinMs": {
+      "min": 7980,
+      "median": 8131.0,
+      "max": 8228
+    },
+    "missingReceipts": 0,
+    "extraPosts": 0,
+    "duplicateAcceptances": 0,
+    "prematureCommitsObserved": 0,
+    "successfulGets": 1709563,
+    "getsWhileAwaitingAcceptance": 450493
+  },
+  "priorExperiment": {
+    "source": "prepared-fcm-local-fresh-kill-2026-12-15.json",
+    "scope": "Previous four runs without a pending record. Only the new trial deliberately waits for confirmation.",
+    "runs": 4,
+    "withinTenSeconds": 4,
+    "killToAcceptUs": {
+      "min": 8539272,
+      "median": 8871183.0,
+      "max": 8959978
+    },
+    "createToAcceptUs": {
+      "min": 8508263,
+      "median": 8850329.0,
+      "max": 8932891
+    },
+    "assignmentMs": {
+      "min": 8245,
+      "median": 8540.0,
+      "max": 8661
+    },
+    "publishedMs": {
+      "min": 79,
+      "median": 96.0,
+      "max": 116
+    },
+    "differenceBetweenKillToAcceptMediansUs": 8122217.0
+  },
+  "regression": {
+    "workingTreeTests": [
+      "confirmedReceiptResumesTheSameConsumerWithoutAnotherSend",
+      "newHostWithoutMarkersMustNotResendAfterLostResponseAndFailedUnknownWrite",
+      "onlyTheBoundSingleCampaignSendsAndCommitsItsReceipt",
+      "previousSoloCallbackDoesNotCompleteTheTwoMemberGeneration",
+      "requiresBothAdminMembersAndCompletedCallbacksOfTheTargetGroup",
+      "sameMembersAndOwnershipDoNotHideARealRebalance"
+    ],
+    "workingTreeTestsPassed": 6,
+    "skipped": 0,
+    "selectedLongMethodsExcludedByTag": [
+      "loadedStandbyInheritsUnknownAcceptanceAfterOwnerKill",
+      "standbyAcceptsNewCampaignAfterOwnerExit",
+      "newCampaignWaitsBehindUnknownReceiptOnSamePartition"
+    ]
+  }
+}

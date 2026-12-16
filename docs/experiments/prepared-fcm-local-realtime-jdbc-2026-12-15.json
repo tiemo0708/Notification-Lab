@@ -1,0 +1,2958 @@
+{
+  "dateKst": "2026-12-15",
+  "baseCommit": "8e673724edfad183b7dabdb29a4c4996b1f96f7d",
+  "scope": "Fresh local working-tree snapshot including pre-existing edits. Synthetic loopback providers, no AWS, no real FCM. Timing is descriptive. Assertions cover progress and integrity.",
+  "task": "preparedFcmRealtimeTrial",
+  "test": "realtimeNotificationsCompleteWhileCampaignAwaitsReceipt",
+  "gradleProperty": "-PpreparedFcmRealtimeTiming=true",
+  "testSourceSha256": "1f8d48f1a16dd45e623170fad42853d04efb91d52027bf8d13c6c3a2c23aaab9",
+  "kafkaLinkSourceSha256": "0384323fa5eda78d57005edcc2e81e623b9a338d1154dd29e926cf96a2262e5e",
+  "loadSourceSha256": "c6cc86022e76f7f6d28b2fe9dbad8a6bd2afe2e34ec44bdaa912d7ae814d1818",
+  "assignmentSourceSha256": "1e7c86dcec7bd4a8a402479e15487020969b396dd2474c44141e22efce740127",
+  "assignmentUnitTestSha256": "f32fec035587533178e7f55aa815067a03947940ba3c7236bc8836bc48e8ec6f",
+  "realtimeProbeSha256": "ba5f7a1c1188cf303f4c7179465885aed8f399d34ca638418f9f45911734c740",
+  "deliveryTimingSha256": "6ec9c3e2d67641717de80fc9e7bd7e87e00b892be8c5d6afabd45c34f54e6658",
+  "timingProcessSha256": "a3b9a637b7517bf08314872f67bf8f571a5bf78375065095792f8e5dc9515911",
+  "timingTestSha256": "944cd531a73810642c7033269b4472ae74da5dbe36252afd5e04132b476357a3",
+  "buildGradleSha256": "aa5a105f2c6d161823d37c3a9cfd24b78181e326f5e0e1a10caff7d97fb36a1e",
+  "existingApplicationChangesSha256": {
+    "src/main/java/dev/jinhyeon/notificationlab/notification/JdbcNotificationStore.java": "d122b43df4dd41ffc43da81d7b12b03950c870c1b2906473b6083b8b557acf01",
+    "src/main/java/dev/jinhyeon/notificationlab/worker/CampaignClaimBatches.java": "b6f2d7342abdc63e0777d0258b4bf815304e5c930fcf72aead0257dada9e10e8",
+    "src/main/java/dev/jinhyeon/notificationlab/worker/NotificationWorker.java": "480ac25d81c593f3ecb0e8632064e4f94380067d59d7306959e94c18ce34062c",
+    "src/main/java/dev/jinhyeon/notificationlab/worker/WorkerPauseErrorHandler.java": "c60c73313d8cac092baa1715e181e22cebf4eb23bb52cc3410b437600daf96f8",
+    "src/main/java/dev/jinhyeon/notificationlab/worker/WorkerStore.java": "c6d6ef52e9c949a7a58ac65819a4318719e654af917341e6fe7f522483d85149"
+  },
+  "environment": {
+    "java": 21,
+    "gradle": "8.14.5",
+    "springKafka": "3.3.16",
+    "kafkaClients": "3.9.2",
+    "kafkaBroker": "4.0.2",
+    "mysql": "8.4.8",
+    "redis": "7.4.11-alpine",
+    "protocol": "classic",
+    "sharedWorkerFiles": false,
+    "realFcm": false,
+    "testcontainers": "1.21.4",
+    "sessionTimeoutMs": 8000,
+    "heartbeatMs": 500,
+    "campaignWorkerJvms": 2,
+    "campaignPartitions": 1,
+    "realtimeWorkerJvms": 1,
+    "realtimeRequestPartitions": 3,
+    "host": "macOS arm64",
+    "javaRuntime": "Corretto 21.0.6",
+    "springJdbc": "6.2.19",
+    "hikariCP": "6.3.3"
+  },
+  "setup": {
+    "normalSingleTargetCampaigns": 30,
+    "normalPauseAfterCommitMs": 1000,
+    "preStopHoldMs": 10000,
+    "followUpCount": 1,
+    "loadTarget": "Initial standby Worker, serving GET /campaigns/{id} for the first committed campaign through the shared MySQL",
+    "loadClients": 8,
+    "perClientRequestLimit": 250000,
+    "requestTimeoutMs": 3000,
+    "readChecks": "HTTP 200 and matching synthetic campaign ID on every response",
+    "oneWayDelayMs": 50,
+    "kafkaPath": "Two campaign workers via delayed advertised listener. Campaign API publisher, realtime API/worker, admin observer directly on the same broker.",
+    "holdInitialSync": false,
+    "dropHttpResponseAfterDurableMockReceipt": true,
+    "precondition": "After 30 normal single-target campaigns run warmup and baseline. Drop the FCM success response for campaign 31. Measure ownerWaiting, then check stable assignment and committed offset 30 for 10 seconds before killing the owner.",
+    "fault": "Process.destroyForcibly on the test-owned active Worker JVM. Wait for the process to exit before creating a new single-recipient PREPARED campaign and requesting its start. No restart or alignment to a particular heartbeat.",
+    "acceptance": "Observe the new campaign only. On the mock server, capture System.nanoTime immediately after Files.write with CREATE_NEW, WRITE and SYNC. The client and mock use the same JVM monotonic clock.",
+    "responseGate": "After recording the time of durable mock acceptance for campaign 32, hold the success response for up to 2 seconds to observe commit 31, a PENDING batch, a null MySQL receipt and one send claim. Then release the response and verify commits 32 and 33.",
+    "deadlineMs": 10000,
+    "deadlineOrigin": "Kill request. Also report from campaign creation and from starting receipt registration separately. The 10 s threshold is a measured outcome, not a pass condition for the intentional wait.",
+    "assignmentPollMs": 20,
+    "pendingHoldMs": 6000,
+    "pendingHoldOrigin": "Receipt wait first observed on standby. Verify the offset and no claim on the new record across the realtime probe, then check every ~100 ms for the rest of the hold.",
+    "registration": "After the hold, run the existing reconciliation command for campaign 31 once with the matching mock evidence. Read MySQL independently, sleeping 10 ms between reads until ACCEPTED.",
+    "assignmentPollWindow": "Check assignment count after the takeover probe. Then poll the log every 20 ms. The probe must finish before another assignment is observed."
+  },
+  "realtimeSetup": {
+    "method": "POST /notifications with a fresh idempotency key per synthetic request, require HTTP 202 and unique notification ID",
+    "lane": "REALTIME",
+    "provider": "HTTP loopback mock, CREATE_NEW + SYNC before response, replays return the original receipt",
+    "kafkaTopic": "notification.requested.v1",
+    "group": "notification-worker-v1",
+    "consumers": 1,
+    "relayDelayMs": 100,
+    "shared": [
+      "MySQL",
+      "Redis",
+      "Kafka broker"
+    ],
+    "separate": [
+      "API/worker JVM",
+      "provider mock",
+      "Kafka group",
+      "topic",
+      "receipt directory"
+    ],
+    "quota": "Redis split 10/s, burst 10 with 8/s and burst 8 reserved for REALTIME. No simultaneous provider saturation test.",
+    "clients": 1,
+    "intervalBetweenStartsMsMinimum": 160,
+    "requestTimeoutMs": 5000,
+    "warmupPerRound": 8,
+    "samplesPerPhasePerRound": 32,
+    "order": [
+      "warmup",
+      "baseline",
+      "ownerWaiting",
+      "takeover",
+      "standbyWaiting",
+      "recovered"
+    ],
+    "apiP95TargetUs": 50000,
+    "percentiles": "Nearest rank ceil(n*p), computed over raw samples within each round or pooled by phase. Warmup excluded from performance comparison.",
+    "phaseDefinitions": {
+      "warmup": "First 8 messages, included in integrity checks only.",
+      "baseline": "After 30 normal campaigns, two live campaign Workers.",
+      "ownerWaiting": "Original owner waiting for evidence on campaign 31, before termination.",
+      "takeover": "Campaign 32 published after exit. Realtime checks complete before a new assignment callback is observed.",
+      "standbyWaiting": "Standby waiting for campaign 31 evidence. Campaign 32 remains unclaimed.",
+      "recovered": "After recording campaign 31 evidence and committing through campaign 33, one live campaign Worker."
+    },
+    "ordinal": "One-based synthetic sequence from 1 to 168 within each trial. Keys, notification IDs, SQL and payloads excluded.",
+    "entryPoint": "campaign.batch.RealtimeAdmissionProcess",
+    "thresholdUs": 50000,
+    "sampling": "Every synthetic POST, warmup verified separately. Same traffic and fault order as the earlier run, with additional measurement overhead."
+  },
+  "measurements": {
+    "requestMs": "Kill request to the start of creating the new campaign, following observed child exit.",
+    "startMs": "Kill request to the start of the POST for campaign activation. Includes creation and reading its 201 response.",
+    "responseMs": "Kill request to observing the activation 202 response.",
+    "publishedMs": "Time to observing Kafka end offset 32 from the kill request, including polling delay.",
+    "standbyJoinMs": "From the kill request to the first forwarded standby JoinGroup request. Broker expiry time is not directly measured.",
+    "lastOwnerBeatToStopMs": "Time between the last owner heartbeat forwarded by the proxy and the kill request. A negative value indicates a heartbeat forwarded after the kill request.",
+    "assignmentMs": "Kill request to observing the original standby assignment callback, via log polling.",
+    "killToAcceptUs": "Kill request to first durable mock receipt for the new campaign.",
+    "createToAcceptUs": "Beginning campaign creation to the same receipt. Includes both HTTP API calls.",
+    "startToAcceptUs": "Beginning the start request to the same receipt.",
+    "assignmentToAcceptUs": "Kill-to-acceptance minus observed assignmentMs. Approximate because the log is polled.",
+    "joinToAcceptUs": "Kill-to-acceptance minus observed standbyJoinMs.",
+    "releasedMs": "Kill request to releasing the mock success response after observing uncommitted state.",
+    "commitMs": "Time to observing committed offset 32 from the kill request, including the test response gate.",
+    "before": "Confirmed committed offset during the response gate.",
+    "after": "Confirmed committed offset after the first post-exit success response.",
+    "final": "End and committed offset after a follow-up from the surviving Worker.",
+    "calls": "All mock HTTP requests including any repeated attempt.",
+    "stoppedGets": "Successful GETs from immediately after requesting termination until the test thread observes the new durable receipt.",
+    "marginUs": "10000000 minus killToAcceptUs.",
+    "blockedOffset": "Observed committed offset before the predecessor receipt is registered.",
+    "queuedEnd": "Kafka end offset while the new record waits behind the unconfirmed predecessor.",
+    "waitingMs": "Time from the kill request to observing the receipt-wait log of the surviving standby.",
+    "holdMs": "Observed time between receipt wait detection and starting reconciliation. Includes the intentional 6 s hold and assertion overhead.",
+    "registerMs": "Kill request to submitting the receipt reconciliation command for the predecessor.",
+    "visibleMs": "Kill request to first observing the predecessor as ACCEPTED via MySQL.",
+    "visibilityWindowUs": "Interval between starting the last query returning unconfirmed and finishing the first query returning ACCEPTED. The database commit occurs within this interval.",
+    "registerToAcceptUs": "Submission of the reconciliation command to the new durable mock receipt. Includes starting the command JVM.",
+    "visibleToAcceptUs": "First observed ACCEPTED query result for the predecessor to new durable mock receipt. The exact commit can be earlier.",
+    "registrationObservationUs": "registerToAcceptUs minus visibleToAcceptUs.",
+    "maxDbCommitToAcceptUs": "Estimated upper bound from the start of the last query returning unconfirmed to the new receipt, subject to microsecond truncation."
+  },
+  "realtimeMeasurements": {
+    "apiUs": "From immediately before the HTTP client send to reading the full REALTIME HTTP 202 response.",
+    "acceptUs": "From the same start to completion of synchronous loopback receipt file write, measured using System.nanoTime in the client and mock JVM. Not device delivery.",
+    "elapsedMs": "Entire phase including request pacing, processing and verification.",
+    "offsets": "Cumulative REALTIME committed offsets in partition order 0..2. Each equals its Kafka end offset at the checkpoint.",
+    "calls": "Cumulative HTTP provider calls including any replays.",
+    "receipts": "Cumulative unique realtime HTTP mock receipts, verified against MySQL.",
+    "campaignCommitted": "Prepared FCM committed position asserted before and after the measured phase.",
+    "campaignEnd": "Prepared FCM end position asserted before and after the measured phase.",
+    "jdbcSamplesNs": "One row per synthetic POST in the same order as apiUs and acceptUs. Each column is a duration in ns. Server and client use their own monotonic clocks. Only durations are compared.",
+    "jdbcColumns": [
+      "serverNs",
+      "storeNs",
+      "jdbcNs",
+      "acquireNs",
+      "commitNs",
+      "releaseNs",
+      "autoNs",
+      "sql1Ns",
+      "sql2Ns",
+      "sql3Ns",
+      "sql4Ns"
+    ],
+    "serverNs": "Servlet filter entry into the synchronous chain until it returns, prior to printing the timing line.",
+    "storeNs": "SubmissionService.accept transaction advice outer interval, including getConnection, commit and return.",
+    "jdbcNs": "Sum of non-overlapping calls observed by DeliveryTiming inside STORE_CALL. No store or servlet double counting.",
+    "acquireNs": "Elapsed DataSource.getConnection call at HikariCP; this can include checks and scheduling.",
+    "commitNs": "JDBC Connection.commit elapsed time including round trip, not a server-only or fsync measurement.",
+    "autoNs": "JDBC getAutoCommit and setAutoCommit elapsed time in aggregate.",
+    "releaseNs": "Connection.close call including return to pool.",
+    "sqlNs": "Sum sql1Ns through sql4Ns for execute calls in order: notification insert, role update, task insert, outbox insert.",
+    "otherJdbcNs": "jdbcNs minus acquireNs, sqlNs, commitNs, releaseNs and autoNs.",
+    "otherStoreNs": "storeNs minus jdbcNs. Includes application, binding and measurement overhead.",
+    "otherServletNs": "serverNs minus storeNs.",
+    "outsideServletNs": "Signed difference apiUs * 1000 minus serverNs. Includes client, scheduling and differing HTTP boundaries. Not pure network time.",
+    "largestCount": "Group by largest of the listed non-overlapping parts per request, no subtraction of percentiles.",
+    "overHalfOfClientTimeCount": "Per component: how many samples spent strictly more than half of their client span here.",
+    "quantile": "ceil(p*n) nearest rank. Each raw API sample is truncated to microseconds, API threshold is strictly greater than 50000 us.",
+    "apiNs": "apiUs * 1000 for paired calculations, with microsecond precision.",
+    "acceptNs": "acceptUs * 1000 for paired calculations, with microsecond precision."
+  },
+  "assertionsPerRun": {
+    "noReassignmentDuringNormalTraffic": true,
+    "standbyMemberRetained": true,
+    "allClaimCountsOne": true,
+    "allDbReceiptsMatchMock": true,
+    "noExtraPosts": true,
+    "bothConsumerHeartbeatsThroughLink": true,
+    "metadataAdvertisesLink": true,
+    "noFurtherAssignmentDuringReceiptAndFollowUp": true,
+    "matchedWorkerAssignmentGeneration": true,
+    "receiverCallbacksStableBeforeStop": true,
+    "noRejoinBeforeStop": true,
+    "heartbeatGenerationMatchesAssignment": true,
+    "ownerExitObserved": true,
+    "ownerRestarted": false,
+    "standbyAdditionalAssignments": 1,
+    "followUpSentByStandby": true,
+    "newCampaignCreatedAfterExit": true,
+    "newRecordObservedBeforeStandbyAssignment": true,
+    "stateBeforeReply": "PENDING",
+    "receiptBeforeReply": false,
+    "committedBeforeReply": 31,
+    "freshReceiptAfterReply": "ACCEPTED",
+    "freshUnknownTimestampAbsent": true,
+    "freshAndFollowUpSentByStandby": true,
+    "earlierReceiptRegisteredOnce": true,
+    "predecessorResentByStandby": false,
+    "beforeRegistrationFreshStatus": "PENDING",
+    "beforeRegistrationFreshClaimCount": 0,
+    "predecessorDuringHold": "ACCEPTANCE_UNKNOWN",
+    "predecessorAfterConfirmation": "ACCEPTED",
+    "noNewReceiptBeforeReconciliation": true
+  },
+  "realtimeAssertionsPerPhase": [
+    "Each request ID uniquely matches the HTTP mock idempotency key, a durable receipt and the stored MySQL provider message ID.",
+    "Each matched REALTIME notification has one accepted attempt and one published NOTIFICATION_REQUESTED event with attempt_count 1.",
+    "Total HTTP calls equal distinct notification IDs. Request commits match Kafka ends by partition. Retry and DLQ ends are zero.",
+    "Measured phases verify the campaign committed and end offsets before and after the realtime checks. Warmup is outside the timed comparison.",
+    "Exactly one ordinal-matched trace per successful response; one acquire, commit, release and outer transaction; four execute calls, zero rollbacks and no failed JDBC call.",
+    "For each sample the total observed JDBC duration does not exceed the submission interval. Submission duration does not exceed the filter duration."
+  ],
+  "runs": [
+    {
+      "normalMs": 43879,
+      "exitCode": 137,
+      "requestMs": 20,
+      "startMs": 38,
+      "responseMs": 46,
+      "publishedMs": 94,
+      "assignmentMs": 8861,
+      "killToAcceptUs": 16760158,
+      "createToAcceptUs": 16740145,
+      "startToAcceptUs": 16722049,
+      "releasedMs": 16785,
+      "commitMs": 16899,
+      "before": 31,
+      "after": 32,
+      "final": 33,
+      "calls": 33,
+      "run": 1,
+      "pending": {
+        "waitingMs": 9104,
+        "holdMs": 6028,
+        "registerMs": 15133,
+        "visibleMs": 16029,
+        "visibilityWindowUs": 13740,
+        "registerToAcceptUs": 1626823,
+        "visibleToAcceptUs": 731113,
+        "blockedOffset": 30,
+        "queuedEnd": 32,
+        "registrationObservationUs": 895710,
+        "maxDbCommitToAcceptUs": 744853
+      },
+      "assignmentToAcceptUs": 7899158,
+      "joinToAcceptUs": 8186158,
+      "withinTenSeconds": false,
+      "marginUs": -6760158,
+      "initialAssignment": {
+        "initialA": 1,
+        "initialB": 1,
+        "generation": 2,
+        "beforeA": 1,
+        "beforeB": 1,
+        "generationA": 2,
+        "generationB": 2
+      },
+      "beforeStop": {
+        "generation": 2,
+        "changes": 0,
+        "joins": 0,
+        "ownerBeats": 136,
+        "standbyBeats": 137,
+        "windowMs": 68201,
+        "heartbeatRequestBytes": 55965
+      },
+      "kafkaLink": {
+        "oneWayMs": 50,
+        "probeMedianUs": 109578,
+        "ownerBeats": 136,
+        "standbyBeats": 170,
+        "lastOwnerBeatToStopMs": 18,
+        "standbyJoinMs": 8574
+      },
+      "readLoad": {
+        "clients": 8,
+        "normalGets": 217363,
+        "beforeStopGets": 373114,
+        "stoppedGets": 114093,
+        "stoppedMs": 16755,
+        "totalGets": 515689,
+        "totalMs": 90517
+      },
+      "realTime": {
+        "warmup": {
+          "count": 8,
+          "elapsedMs": 1864,
+          "calls": 8,
+          "receipts": 8,
+          "offsets": [1, 3, 4],
+          "apiUs": [333530, 27808, 17514, 16447, 12401, 13202, 10702, 10495],
+          "acceptUs": [566222, 304714, 188525, 375715, 173632, 139214, 106946, 450717],
+          "campaignCommitted": 30,
+          "campaignEnd": 30,
+          "api": {
+            "n": 8,
+            "p50Us": 13202,
+            "p95Us": 333530,
+            "maxUs": 333530
+          },
+          "toReceipt": {
+            "n": 8,
+            "p50Us": 188525,
+            "p95Us": 566222,
+            "maxUs": 566222
+          },
+          "jdbcSamplesNs": [
+            [189021875, 75153375, 63486373, 38875, 8644208, 85583, 4335833, 20010750, 22742125, 3539416, 2921792],
+            [25977166, 23437708, 22030001, 28916, 4310542, 16042, 1904916, 5062791, 2428500, 2696584, 4174834],
+            [15263042, 13405958, 12590667, 19792, 3841500, 15041, 1792125, 2008916, 1247208, 1539792, 1659459],
+            [15218166, 13282917, 12487209, 13916, 4619500, 19917, 1628000, 1546166, 1590084, 1298209, 1290917],
+            [11583958, 9758834, 9023915, 21542, 3816958, 10166, 1172083, 1491041, 695125, 619916, 742791],
+            [12112417, 10756125, 10269040, 20083, 3507250, 12541, 1842125, 1329166, 1288750, 903833, 1149125],
+            [9690833, 8085833, 7566456, 17375, 2518542, 16625, 1263750, 1295291, 822792, 482584, 900667],
+            [9359166, 8023834, 7529415, 15541, 2608917, 9791, 1270959, 1146542, 605917, 824125, 748417]
+          ]
+        },
+        "baseline": {
+          "count": 32,
+          "elapsedMs": 5438,
+          "calls": 40,
+          "receipts": 40,
+          "offsets": [12, 19, 9],
+          "apiUs": [19922, 34654, 43792, 28174, 31594, 31015, 39345, 35300, 38703, 32908, 20432, 29374, 24527, 18726, 24171, 16296, 15924, 18892, 36465, 35684, 37854, 187183, 26415, 65176, 65812, 14193, 12154, 22236, 11980, 14693, 11377, 17622],
+          "acceptUs": [500321, 216765, 266133, 171786, 154579, 195246, 559636, 442745, 161434, 557802, 350967, 123748, 525583, 419016, 295089, 182328, 510147, 398278, 776786, 700316, 359198, 829296, 732002, 518473, 472052, 104101, 503425, 417542, 214057, 530307, 407073, 320009],
+          "campaignCommitted": 30,
+          "campaignEnd": 30,
+          "api": {
+            "n": 32,
+            "p50Us": 26415,
+            "p95Us": 65812,
+            "maxUs": 187183
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 407073,
+            "p95Us": 776786,
+            "maxUs": 829296
+          },
+          "jdbcSamplesNs": [
+            [17753333, 15250292, 13738001, 41792, 2891625, 28583, 2240542, 1984125, 1469417, 1668542, 2837167],
+            [31432250, 25407667, 23217749, 42666, 4490167, 15209, 5721499, 3605083, 2649083, 2018167, 3904500],
+            [40775333, 37780292, 36575459, 2806875, 7120625, 23958, 7671124, 10007416, 3731459, 2461875, 2079875],
+            [25969000, 22445667, 21400377, 35000, 6200083, 21125, 4646084, 3559833, 3350375, 1706000, 1527667],
+            [27807000, 24721958, 23588250, 35167, 8654250, 230583, 4237208, 2002292, 2612417, 2400042, 2540417],
+            [28645542, 25762958, 24508330, 21958, 12322167, 14791, 4423499, 1743958, 1352250, 1478667, 2724542],
+            [32704167, 28701125, 27272707, 17709, 12552166, 48750, 5853416, 3516333, 1686375, 1366958, 1565500],
+            [33119625, 30641917, 29539208, 12375, 15667084, 28375, 5664875, 2972000, 1907500, 1518042, 1382000],
+            [33886666, 31553750, 30253254, 8208, 15276042, 18042, 3410126, 4427834, 1896125, 2130042, 2513542],
+            [29384833, 26107375, 25018206, 15000, 9233833, 8292, 2319333, 3228417, 2711833, 2323917, 4675000],
+            [17628625, 15079083, 14074375, 14000, 3643125, 17542, 2146292, 2313750, 2246416, 1173084, 2010375],
+            [26451542, 23252667, 21975751, 25125, 8541542, 65167, 4034125, 2888459, 1504458, 1652250, 2608500],
+            [21904958, 19408458, 18424498, 2105791, 4308208, 15417, 2778708, 2456750, 2260916, 2867917, 1159833],
+            [17105958, 14990792, 14204208, 11875, 8294625, 18000, 1327209, 1386833, 706833, 985792, 1075333],
+            [22105167, 19755125, 18797247, 49750, 6004208, 15125, 2555249, 3846916, 1545666, 2843708, 1251875],
+            [15074583, 13434792, 12549626, 10250, 3638666, 10167, 1144374, 1914917, 2081375, 2089625, 1220417],
+            [14518333, 12486333, 11836416, 13750, 4079833, 21625, 1865917, 2064791, 870750, 1204500, 1390833],
+            [17514833, 16232834, 15463332, 10417, 4764125, 15041, 3896792, 1944625, 1474292, 1296875, 1745750],
+            [34987708, 32563167, 31518708, 17500, 3542375, 26500, 3147667, 3263208, 16836333, 2730042, 1534375],
+            [34393917, 32416333, 31554996, 12291, 5672291, 13209, 2134916, 1798291, 5930875, 3429916, 2766500],
+            [35558458, 32663833, 31486918, 18834, 10416667, 24458, 10244792, 2867458, 2318792, 2836292, 2278500],
+            [184637417, 180018958, 178206875, 21958, 78555792, 20375, 28305334, 31308333, 9881875, 22505958, 7238000],
+            [25722916, 24374209, 23557334, 15917, 5970583, 13083, 4425459, 4068667, 2614292, 2231500, 3098666],
+            [63336292, 60864417, 59418584, 67209, 31357417, 30792, 6933916, 5055792, 2918625, 4868333, 6355625],
+            [60476708, 57906500, 56542333, 13625, 20438416, 27083, 10256166, 3715542, 4723000, 8829625, 7553459],
+            [13029916, 11462791, 10630126, 11250, 2880208, 19084, 1930292, 1991333, 850250, 1311250, 1102583],
+            [11294958, 9945958, 9288206, 9208, 2299042, 8958, 1728916, 1464875, 1234166, 1164875, 1007042],
+            [20026625, 17350875, 16457252, 7750, 4666584, 28542, 1763583, 2173292, 1555875, 2561459, 3201750],
+            [10230208, 7732000, 7254914, 7667, 2154042, 22667, 1283374, 1145375, 696041, 882000, 779708],
+            [13075125, 11122250, 10583584, 25584, 4337875, 10959, 1121458, 2227625, 900083, 946583, 715667],
+            [10244125, 8335750, 7905084, 7959, 2874375, 13417, 1341541, 1306875, 800708, 630333, 739209],
+            [16346291, 13778208, 12898793, 11875, 3478000, 20459, 2028001, 1916750, 2194042, 1141875, 1647500]
+          ]
+        },
+        "ownerWaiting": {
+          "count": 32,
+          "elapsedMs": 5395,
+          "calls": 72,
+          "receipts": 72,
+          "offsets": [16, 31, 25],
+          "apiUs": [12608, 12431, 12844, 20234, 13528, 16085, 25254, 16893, 11994, 50751, 46663, 18116, 16427, 12399, 15126, 11842, 15293, 12932, 10870, 21980, 11818, 14361, 10282, 20642, 10900, 10410, 13420, 10288, 13944, 12208, 45322, 12651],
+          "acceptUs": [120347, 92046, 340747, 139239, 106218, 72296, 152779, 280005, 87253, 351340, 136510, 106086, 265556, 69313, 314433, 115015, 249163, 51280, 177514, 142195, 266167, 63005, 133800, 105161, 441723, 314534, 180414, 316879, 117614, 176212, 451597, 329408],
+          "campaignCommitted": 30,
+          "campaignEnd": 31,
+          "api": {
+            "n": 32,
+            "p50Us": 13420,
+            "p95Us": 46663,
+            "maxUs": 50751
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 142195,
+            "p95Us": 441723,
+            "maxUs": 451597
+          },
+          "jdbcSamplesNs": [
+            [11637792, 9812833, 9425794, 802500, 3384083, 10000, 1097292, 1656042, 589042, 709583, 1008292],
+            [11443791, 9754084, 9076457, 7500, 2408875, 10666, 1599083, 2241625, 870625, 842375, 797166],
+            [11881459, 10209375, 9703209, 8209, 3420791, 32916, 1285000, 1473209, 1043291, 1091125, 996209],
+            [19412125, 18037375, 17239458, 7750, 5724209, 13916, 1457459, 2962167, 3300958, 2065250, 1250584],
+            [10464125, 9174208, 8488544, 6459, 2866292, 13084, 1278000, 1231000, 1138000, 590375, 1013708],
+            [14964000, 13512834, 12728125, 9333, 3471167, 39834, 2098291, 3426459, 978917, 1200167, 1073875],
+            [24026084, 22408167, 21769211, 8167, 5928834, 20667, 1794500, 4803375, 2447375, 693125, 5696959],
+            [15300750, 13116625, 12073372, 6291, 2606625, 43541, 2130125, 2218375, 1800625, 1650959, 1065167],
+            [11035042, 9722667, 9343208, 7791, 2251708, 14375, 1489000, 2489333, 748334, 709416, 1401875],
+            [49049750, 46140417, 45132459, 15750, 13125875, 17917, 5276500, 2437708, 5647375, 11073125, 7004000],
+            [45121667, 42587125, 41723457, 9666, 8224958, 10416, 7450208, 8999375, 3249000, 6900000, 6602375],
+            [17162042, 15698458, 15027789, 8291, 4969375, 17333, 2463333, 2690708, 1593292, 1535542, 1327417],
+            [14620875, 13056958, 12297250, 10459, 3331000, 11709, 1898458, 1872208, 1112667, 1846000, 1647583],
+            [11273375, 9717875, 9169833, 8709, 2825166, 13209, 1243167, 1411209, 864958, 1457292, 1060333],
+            [13737833, 11483833, 10697209, 9042, 3352708, 19542, 2550166, 1567334, 1111375, 813542, 894833],
+            [10500208, 8776875, 8309499, 6750, 2742334, 16542, 1400126, 1998666, 589333, 749917, 594250],
+            [14006625, 12027333, 11154002, 8167, 3100583, 14500, 2316250, 1745542, 1018500, 1161375, 1385333],
+            [11980875, 10600541, 9982709, 8625, 2939292, 16833, 1488043, 2994250, 495833, 776417, 843791],
+            [9852917, 8456958, 7967087, 8625, 2507375, 8542, 1087293, 1141875, 1001458, 1183833, 704334],
+            [20673875, 19009208, 18362375, 38750, 8997500, 48709, 2070082, 2181084, 2039750, 1057333, 1507042],
+            [10941000, 9434458, 8869376, 9000, 2953541, 14708, 1289168, 1204167, 902083, 742375, 1451041],
+            [13066584, 11103750, 10625791, 7625, 4135333, 15291, 1604584, 1219833, 923209, 1216334, 1211958],
+            [9355959, 7691375, 7357086, 5917, 2312709, 18084, 1305000, 1144500, 707542, 828042, 760792],
+            [19653458, 14713959, 13277084, 12667, 2326958, 17708, 2416875, 2821042, 1288959, 1993750, 1455916],
+            [9651333, 8128667, 7621000, 8709, 2604791, 15916, 1233792, 1395916, 650792, 572834, 838209],
+            [9378458, 7989083, 7424916, 9291, 1943541, 7375, 1165625, 1728542, 1040250, 543500, 640250],
+            [11539916, 9632709, 9205709, 9292, 3948084, 11459, 1521000, 1101708, 713375, 678083, 1035541],
+            [9310125, 7935041, 7431708, 7500, 2054500, 7583, 781334, 1362458, 1011542, 898708, 1063542],
+            [12889250, 11168292, 10569998, 5958, 4219000, 16459, 1217875, 1352750, 1433875, 879875, 1157875],
+            [11195916, 9845709, 9227041, 7291, 2688959, 15875, 1571709, 1548250, 877791, 1080375, 1067625],
+            [44139250, 42542625, 41954043, 8542, 11912375, 17125, 12019875, 5593375, 3185209, 5856000, 3075125],
+            [11509375, 10124500, 9765543, 6791, 2462958, 17250, 2145708, 1412459, 1214584, 1020000, 1280875]
+          ]
+        },
+        "takeover": {
+          "count": 32,
+          "elapsedMs": 5279,
+          "calls": 104,
+          "receipts": 104,
+          "offsets": [25, 43, 36],
+          "apiUs": [28847, 15144, 23976, 15273, 14436, 16551, 15570, 11673, 9966, 12871, 12487, 11444, 11605, 10173, 11274, 19958, 10413, 25814, 15311, 11658, 16696, 16013, 16187, 14008, 24095, 10593, 9742, 13191, 10893, 12290, 11100, 14890],
+          "acceptUs": [171555, 316551, 98723, 65730, 173364, 418769, 286124, 61653, 138717, 251786, 59939, 124537, 248881, 52167, 128127, 496278, 366089, 130202, 86853, 50089, 372893, 170539, 594335, 463548, 236692, 609084, 481002, 255525, 670468, 429172, 313458, 219534],
+          "campaignCommitted": 30,
+          "campaignEnd": 32,
+          "api": {
+            "n": 32,
+            "p50Us": 13191,
+            "p95Us": 25814,
+            "maxUs": 28847
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 236692,
+            "p95Us": 609084,
+            "maxUs": 670468
+          },
+          "jdbcSamplesNs": [
+            [25436208, 18741166, 17154961, 1536334, 2664875, 23375, 1977625, 2715875, 1878959, 2253792, 3591792],
+            [13708833, 11717875, 11112622, 9500, 3693583, 17959, 1771916, 1663500, 1320625, 923958, 1354375],
+            [21506083, 19814250, 19166877, 30750, 3553125, 5417, 5533750, 4041750, 3933542, 882250, 902708],
+            [14391292, 12668042, 12096624, 7625, 3501166, 10791, 1786084, 1935583, 1294084, 1022750, 2162250],
+            [12662834, 10499125, 10000292, 5334, 3904084, 22250, 1670084, 1590916, 780292, 666208, 1099250],
+            [15205292, 13639417, 13205248, 6583, 3626042, 12250, 2308749, 3092209, 1191166, 1449583, 1184167],
+            [14127416, 12384500, 11998498, 6333, 2135125, 7417, 791833, 3402166, 601209, 874333, 3962792],
+            [10805250, 9528333, 9015210, 6125, 2567000, 8084, 1596583, 1959292, 629959, 754708, 1158250],
+            [8780250, 7076500, 6694705, 5958, 1990958, 12958, 1326499, 1029333, 816375, 565625, 769250],
+            [12099958, 10392666, 9830709, 6625, 4121250, 10542, 1443666, 1310750, 934375, 926875, 704417],
+            [11342500, 9635584, 9124292, 9208, 3372875, 24458, 1523750, 1102875, 958958, 888959, 995875],
+            [10601041, 9147916, 8595748, 5541, 2613042, 10542, 1232291, 1354250, 1085542, 957750, 987000],
+            [10857709, 9290208, 8864751, 6041, 3332208, 12083, 1083459, 1292875, 1000542, 948417, 851792],
+            [9297125, 7440958, 7075001, 8334, 2184250, 10750, 1507168, 1004250, 697000, 771375, 671416],
+            [10340375, 9051458, 8627167, 5208, 3236375, 51375, 1205333, 1395250, 879084, 766542, 696583],
+            [19014500, 17469333, 16815252, 7375, 4009500, 16209, 6218500, 1734667, 1348833, 1722959, 1358542],
+            [9012000, 7812375, 7422168, 6791, 2395917, 14042, 1504625, 958000, 772667, 850959, 705292],
+            [24796708, 22311250, 21619247, 6708, 11952875, 29417, 2664916, 2156250, 1298041, 1034333, 1686166],
+            [14165125, 12478083, 11876248, 1259791, 2653583, 16375, 1221500, 1813583, 1547250, 1156583, 1824833],
+            [10926125, 9689375, 9168709, 6292, 3506333, 12208, 1117500, 1637458, 637250, 918500, 1118334],
+            [15690708, 14220917, 13505582, 9792, 4956666, 24458, 1685041, 2411459, 938166, 1000417, 2125875],
+            [15156625, 13815708, 13286834, 6084, 4041209, 13833, 2346791, 2703375, 1570625, 930833, 1346250],
+            [13582042, 12080000, 11599582, 1334209, 2860000, 15000, 2008041, 1497875, 1050416, 1319958, 942375],
+            [12714916, 10928584, 10435959, 4500, 3677500, 30209, 911542, 1756209, 1087791, 1220292, 1340083],
+            [22431792, 19620083, 19145040, 9708, 13572166, 14792, 1769000, 1264291, 567083, 747167, 894583],
+            [9846708, 8519459, 7985082, 4708, 2626791, 7750, 1139084, 1202583, 819500, 582666, 1277333],
+            [8885666, 7592625, 7057960, 6959, 2226250, 8417, 1112083, 1037042, 828625, 825500, 817000],
+            [12070709, 10558750, 10128290, 6334, 3575125, 7500, 1326791, 1648291, 1004708, 1442000, 874875],
+            [9642042, 8519708, 8046291, 523875, 2370000, 6792, 1177749, 1025000, 817750, 1028833, 785125],
+            [11107041, 9567125, 9135624, 6125, 2996125, 12542, 1650166, 1102709, 1228208, 918708, 930500],
+            [10136333, 8549458, 8027456, 6333, 2134708, 9917, 1311666, 1476958, 846750, 883584, 1113416],
+            [13473417, 10755667, 9937295, 9292, 3029292, 9375, 2140708, 1377791, 826834, 1128459, 1019334]
+          ]
+        },
+        "standbyWaiting": {
+          "count": 32,
+          "elapsedMs": 5127,
+          "calls": 136,
+          "receipts": 136,
+          "offsets": [34, 54, 48],
+          "apiUs": [31264, 12879, 13504, 10292, 35800, 18669, 10582, 12975, 12320, 19519, 15420, 45672, 8929, 10642, 16143, 11562, 10604, 9776, 11329, 10328, 9730, 21174, 13388, 16426, 17209, 76418, 28108, 42164, 17573, 18230, 13948, 11594],
+          "acceptUs": [132715, 90260, 384444, 132153, 279400, 84195, 48780, 344680, 130703, 396760, 163177, 119075, 82089, 47376, 119797, 77984, 487055, 254246, 125546, 362583, 146162, 111193, 368441, 159778, 230441, 439640, 315604, 80348, 47865, 118636, 91019, 49466],
+          "campaignCommitted": 30,
+          "campaignEnd": 32,
+          "api": {
+            "n": 32,
+            "p50Us": 13504,
+            "p95Us": 45672,
+            "maxUs": 76418
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 130703,
+            "p95Us": 439640,
+            "maxUs": 487055
+          },
+          "jdbcSamplesNs": [
+            [27361292, 12622667, 11370167, 936917, 2570167, 12916, 1803459, 1503792, 1343500, 953584, 1966291],
+            [11987417, 10179209, 9735917, 6708, 3840000, 10083, 1289334, 1214334, 1395500, 838417, 937750],
+            [12242083, 11066667, 10549456, 6708, 2417875, 11125, 2274374, 1771959, 686000, 1623500, 1488125],
+            [9530292, 8503000, 8146042, 4666, 2771500, 7166, 1286126, 1313208, 969417, 777875, 717375],
+            [34527875, 31886125, 31338084, 9084, 13314625, 21416, 9369375, 2408541, 2291084, 1342791, 2275042],
+            [17094708, 15465875, 14983709, 7250, 4197166, 11375, 1837001, 2685667, 1073875, 1556167, 3343041],
+            [9679625, 8175500, 7841085, 6417, 2722125, 8708, 1218833, 989292, 553459, 829500, 1315333],
+            [12120291, 10721792, 10308167, 6792, 4436542, 8875, 1309499, 1205292, 736417, 1014500, 1369083],
+            [11309125, 10063708, 9522833, 5666, 2683583, 15209, 1511126, 1034541, 853167, 1476125, 1616417],
+            [18644792, 17284542, 16633747, 2125, 5151208, 12291, 1981709, 1755417, 1099833, 1634000, 4662666],
+            [14064250, 12049167, 11451166, 5875, 3336250, 18416, 1656834, 1471416, 1173250, 1365875, 1907375],
+            [43503333, 40696625, 39986455, 7542, 22827791, 18125, 2166166, 2233083, 1044292, 4668291, 6658500],
+            [8142833, 6897042, 6554375, 5875, 2364458, 6333, 819500, 1141792, 667292, 577667, 809292],
+            [9758917, 8601458, 8118417, 11625, 2179875, 8042, 1473750, 1110042, 1087000, 1031417, 963166],
+            [14650542, 13143208, 12521040, 10542, 3074292, 8458, 1587250, 2531833, 2872542, 1140833, 960875],
+            [10603375, 9128875, 8647209, 7041, 2290584, 9792, 1668332, 1839792, 796042, 731417, 933375],
+            [9668291, 8212375, 7773000, 8250, 2508792, 11750, 1506499, 1222125, 886500, 675792, 674625],
+            [8567750, 7119917, 6819001, 5083, 2217875, 15625, 1195291, 996375, 653875, 765667, 791375],
+            [10443875, 9017417, 8460291, 5417, 2698583, 15875, 1422459, 935292, 710583, 1399041, 956083],
+            [9585167, 8295542, 7898792, 2709, 2911167, 11583, 1495292, 923834, 654875, 764667, 954917],
+            [8751500, 7331875, 6898626, 10167, 2023708, 4459, 971249, 1326542, 1061958, 572917, 715084],
+            [19834958, 17508834, 16721961, 8959, 3756792, 11833, 1895708, 5070208, 2166625, 1759209, 1668292],
+            [12468583, 10935083, 9889917, 7500, 3055208, 16834, 1150500, 1250250, 1179583, 1574500, 1051458],
+            [14997416, 11539416, 10312752, 5625, 2933959, 186416, 2478834, 1294541, 696417, 1266875, 1148542],
+            [15569209, 13477750, 12749627, 14583, 4339417, 25458, 2290333, 2562542, 1101334, 1033833, 1163417],
+            [73649000, 71004708, 70354328, 5958, 46119208, 42708, 9139208, 3821375, 3966541, 3740625, 3121541],
+            [27106458, 25030833, 24439457, 11166, 13006458, 13209, 4251918, 1474000, 2040541, 1633208, 1738791],
+            [40420584, 38234083, 37667623, 12333, 4824250, 11459, 4194041, 5648833, 1415917, 2165000, 19130584],
+            [15752583, 14226500, 13788959, 10584, 3553208, 10125, 3824042, 2950958, 853041, 912625, 1434667],
+            [16850083, 15042833, 14527456, 7458, 3410333, 9417, 2439291, 1559875, 1174542, 4856750, 748250],
+            [12917959, 11477667, 11035250, 5625, 3632333, 15833, 1646834, 1197000, 1609417, 1126250, 1476125],
+            [10640208, 8847041, 8480374, 5208, 3412833, 11958, 1500873, 1132375, 582042, 729334, 833500]
+          ]
+        },
+        "recovered": {
+          "count": 32,
+          "elapsedMs": 5625,
+          "calls": 168,
+          "receipts": 168,
+          "offsets": [48, 64, 56],
+          "apiUs": [52119, 124806, 46560, 26163, 23058, 34889, 40801, 288065, 41472, 50080, 46973, 14496, 36189, 16333, 12297, 12402, 18334, 30136, 15179, 11840, 11837, 10294, 14436, 13287, 14079, 10408, 13563, 9435, 16360, 64864, 17698, 17467],
+          "acceptUs": [380759, 320786, 423812, 195248, 619563, 157062, 535597, 562252, 187954, 221782, 436320, 233275, 162993, 489763, 364202, 250857, 141332, 322779, 124099, 85410, 375543, 172651, 141838, 110075, 454560, 323195, 96987, 67531, 264823, 180462, 570690, 361956],
+          "campaignCommitted": 33,
+          "campaignEnd": 33,
+          "api": {
+            "n": 32,
+            "p50Us": 17467,
+            "p95Us": 124806,
+            "maxUs": 288065
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 250857,
+            "p95Us": 570690,
+            "maxUs": 619563
+          },
+          "jdbcSamplesNs": [
+            [47581500, 28465708, 26720417, 2230083, 11532791, 51000, 1898001, 2375750, 1620792, 1288292, 5273083],
+            [120759667, 116230375, 115429669, 6000, 79484542, 23209, 10603834, 6769917, 3886584, 6319750, 7848708],
+            [45810500, 44352500, 43759957, 8333, 17907667, 14209, 10129082, 8237708, 3496583, 1502250, 2188375],
+            [25186250, 24110625, 23426166, 7125, 7206708, 11625, 3679416, 3794583, 1769625, 1326250, 4502750],
+            [21777541, 20010042, 19464916, 3708, 5508292, 39709, 2988874, 4243667, 1472916, 2285625, 2358916],
+            [33811959, 32629916, 31773290, 6625, 5992625, 38958, 4742375, 7531833, 2252709, 5783916, 4672916],
+            [39274041, 35597792, 34687874, 6083, 15791750, 26250, 8586999, 2817250, 1382708, 1323667, 4179208],
+            [173089459, 88054167, 85297084, 9041, 19802584, 153750, 5583749, 39855209, 10018709, 6599458, 2774250],
+            [31468625, 29239833, 28469833, 3875, 7019833, 17833, 5336375, 3224875, 2997667, 3244000, 6197333],
+            [41972875, 38132834, 37301668, 6417, 17145042, 26583, 8671041, 2102542, 2713000, 3469750, 2694334],
+            [43776917, 40625042, 39823126, 7375, 12454792, 900625, 12516542, 5489500, 3864167, 1756958, 2441000],
+            [13165875, 11525000, 10919168, 5583, 3057417, 13125, 1348376, 1715209, 1394292, 2066917, 934834],
+            [32294208, 28828167, 27715624, 42334, 4115834, 21625, 6397791, 11583708, 2284292, 1854125, 979083],
+            [15293416, 14130000, 13685665, 5666, 5018417, 10125, 1413708, 1823000, 2237250, 1128417, 1842833],
+            [11472458, 9859500, 9583123, 6166, 2959667, 10250, 2246000, 1011334, 1050125, 935833, 1221166],
+            [10677542, 8915042, 8441832, 6833, 2883333, 17958, 1314917, 976458, 771042, 845333, 1307833],
+            [17678458, 16169833, 15673750, 4292, 4738083, 14250, 1301250, 1311417, 1534792, 1177542, 5344625],
+            [28991708, 27090833, 26418041, 8042, 7478625, 29042, 3179750, 8273583, 2048458, 3658208, 1230375],
+            [14474542, 13434209, 13142917, 4416, 4067208, 8917, 1145376, 1372375, 870458, 1030875, 4453166],
+            [10751541, 9167625, 8721249, 4959, 2779542, 12042, 1330541, 1287916, 901250, 1225083, 936833],
+            [11032541, 9680750, 9130002, 12167, 2770167, 15708, 1704083, 1396042, 928958, 917042, 1051042],
+            [9471583, 8221666, 7748459, 5042, 2582375, 10667, 1091417, 1208083, 782459, 937625, 835666],
+            [12795209, 11383458, 10840835, 7875, 2508167, 12083, 3098500, 1832916, 1001167, 760416, 1245792],
+            [12096042, 10497542, 9988748, 6250, 2253125, 11666, 2248041, 1441792, 809208, 1120500, 1768666],
+            [13059334, 11756792, 11323376, 4542, 3391375, 11625, 989167, 2615917, 604834, 753625, 2672250],
+            [9559334, 8342167, 8010959, 5333, 2311458, 16250, 1267042, 1123417, 670209, 987833, 1473584],
+            [12725167, 11496625, 11033044, 5583, 3836417, 16584, 1154167, 2283542, 967000, 679292, 1800375],
+            [8531750, 7555958, 7155335, 2709, 2397000, 7333, 966250, 942500, 621042, 863750, 1136417],
+            [15472959, 13818042, 13357748, 7167, 6193166, 20917, 2716875, 1431500, 798042, 870833, 1111583],
+            [58036042, 54129667, 53468125, 10750, 21195333, 21875, 9698500, 7655625, 5905416, 4023584, 4246292],
+            [16302292, 14241875, 13514332, 5666, 4533375, 11041, 1667083, 1977083, 1184042, 2322375, 1300709],
+            [16304209, 14604459, 13840295, 6167, 4105750, 31208, 3665751, 1271959, 1901084, 1156333, 1268750]
+          ]
+        }
+      }
+    },
+    {
+      "normalMs": 44041,
+      "exitCode": 137,
+      "requestMs": 27,
+      "startMs": 59,
+      "responseMs": 76,
+      "publishedMs": 128,
+      "assignmentMs": 8380,
+      "killToAcceptUs": 16635913,
+      "createToAcceptUs": 16608328,
+      "startToAcceptUs": 16576799,
+      "releasedMs": 16644,
+      "commitMs": 16743,
+      "before": 31,
+      "after": 32,
+      "final": 33,
+      "calls": 33,
+      "run": 2,
+      "pending": {
+        "waitingMs": 8674,
+        "holdMs": 6048,
+        "registerMs": 14723,
+        "visibleMs": 15679,
+        "visibilityWindowUs": 12359,
+        "registerToAcceptUs": 1912555,
+        "visibleToAcceptUs": 956747,
+        "blockedOffset": 30,
+        "queuedEnd": 32,
+        "registrationObservationUs": 955808,
+        "maxDbCommitToAcceptUs": 969106
+      },
+      "assignmentToAcceptUs": 8255913,
+      "joinToAcceptUs": 8562913,
+      "withinTenSeconds": false,
+      "marginUs": -6635913,
+      "initialAssignment": {
+        "initialA": 1,
+        "initialB": 1,
+        "generation": 1,
+        "beforeA": 1,
+        "beforeB": 1,
+        "generationA": 1,
+        "generationB": 1
+      },
+      "beforeStop": {
+        "generation": 1,
+        "changes": 0,
+        "joins": 0,
+        "ownerBeats": 135,
+        "standbyBeats": 137,
+        "windowMs": 68701,
+        "heartbeatRequestBytes": 55760
+      },
+      "kafkaLink": {
+        "oneWayMs": 50,
+        "probeMedianUs": 106200,
+        "ownerBeats": 135,
+        "standbyBeats": 169,
+        "lastOwnerBeatToStopMs": 379,
+        "standbyJoinMs": 8073
+      },
+      "readLoad": {
+        "clients": 8,
+        "normalGets": 203420,
+        "beforeStopGets": 300949,
+        "stoppedGets": 82941,
+        "stoppedMs": 16635,
+        "totalGets": 423817,
+        "totalMs": 90724
+      },
+      "realTime": {
+        "warmup": {
+          "count": 8,
+          "elapsedMs": 1612,
+          "calls": 8,
+          "receipts": 8,
+          "offsets": [3, 4, 1],
+          "apiUs": [307913, 17622, 89074, 54701, 26101, 23195, 36686, 20286],
+          "acceptUs": [767850, 549617, 512627, 289960, 621257, 515675, 450070, 233737],
+          "campaignCommitted": 30,
+          "campaignEnd": 30,
+          "api": {
+            "n": 8,
+            "p50Us": 26101,
+            "p95Us": 307913,
+            "maxUs": 307913
+          },
+          "toReceipt": {
+            "n": 8,
+            "p50Us": 512627,
+            "p95Us": 767850,
+            "maxUs": 767850
+          },
+          "jdbcSamplesNs": [
+            [187558584, 68214292, 48059665, 124166, 7308042, 69417, 7688042, 19997166, 1966041, 6035667, 3419667],
+            [16117000, 13938334, 12883709, 21084, 3529416, 68709, 1725500, 1710667, 1330458, 1086125, 2156375],
+            [84561834, 80272875, 78796792, 31592583, 10474167, 22500, 17862709, 7406542, 2862042, 3724708, 3863583],
+            [50223458, 47154667, 45495001, 44500, 15858208, 27625, 16689333, 4789917, 2543000, 2378917, 2383208],
+            [24191458, 22444625, 21587872, 21166, 6636084, 45958, 2966541, 2745917, 1317833, 5083083, 2122417],
+            [21124666, 18330208, 17323457, 47916, 5135666, 18875, 3644583, 3041500, 1012500, 1668458, 2121750],
+            [32544625, 30522125, 29213542, 29041, 6177542, 34166, 6287209, 2085917, 3669333, 2168208, 7972042],
+            [18413375, 16051417, 15036210, 40041, 3690667, 15833, 2307875, 4314708, 1293417, 1137917, 1699167]
+          ]
+        },
+        "baseline": {
+          "count": 32,
+          "elapsedMs": 5930,
+          "calls": 40,
+          "receipts": 40,
+          "offsets": [14, 15, 11],
+          "apiUs": [23357, 20252, 21052, 31581, 331572, 49141, 34029, 39234, 40750, 21645, 19450, 17266, 19162, 25126, 12897, 12182, 24346, 12936, 27104, 14619, 38025, 39450, 12843, 13755, 15760, 26241, 25298, 21148, 30304, 19619, 34023, 35206],
+          "acceptUs": [142650, 822690, 146433, 612188, 1231778, 630624, 545301, 457167, 350630, 326572, 510284, 425174, 309169, 505246, 459826, 232331, 649728, 412361, 195806, 636203, 422720, 214452, 583780, 510688, 420224, 547128, 310252, 84914, 435695, 161610, 598258, 576794],
+          "campaignCommitted": 30,
+          "campaignEnd": 30,
+          "api": {
+            "n": 32,
+            "p50Us": 23357,
+            "p95Us": 49141,
+            "maxUs": 331572
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 435695,
+            "p95Us": 822690,
+            "maxUs": 1231778
+          },
+          "jdbcSamplesNs": [
+            [21601166, 18438458, 16623165, 32916, 4469791, 16834, 2786584, 2856292, 1791458, 1786583, 2381208],
+            [18384958, 16209333, 14950586, 29667, 3862542, 24500, 2151834, 2750875, 2098625, 1777875, 1609541],
+            [18903834, 16553209, 15530249, 17458, 6680333, 23084, 2312125, 1752709, 1545667, 1219541, 1542041],
+            [28181791, 25610292, 24526461, 207792, 4900875, 22625, 3144085, 2773875, 8435875, 2541375, 1909667],
+            [326456542, 321010250, 316800126, 33750, 95313917, 17584, 25756667, 134275125, 11293250, 11916333, 37315417],
+            [46619292, 43935958, 42891705, 31583, 17657416, 15750, 11059709, 3073666, 6777916, 2235000, 1635583],
+            [30642625, 25107083, 24065460, 22584, 9753000, 42833, 2392251, 4347875, 2771667, 1932958, 2364541],
+            [36568209, 31823500, 30381042, 23333, 9172542, 32583, 5515043, 4075000, 3494083, 2553834, 4865750],
+            [39538833, 37712584, 36852331, 23542, 13261208, 19708, 2579458, 2815083, 1302208, 12748833, 3657583],
+            [20051959, 17826500, 17064249, 13709, 5737750, 26042, 3192249, 2191166, 2112291, 1718958, 1636625],
+            [17689125, 15193459, 14408291, 24292, 4979041, 19584, 2850293, 1888375, 1073541, 1641416, 1540500],
+            [16262875, 14590584, 13739248, 12791, 3806292, 26666, 2942791, 2545375, 1232250, 1456167, 1432166],
+            [17765458, 14960458, 13709583, 15250, 3337083, 16375, 2474041, 2911500, 1615500, 1005042, 1697500],
+            [20483875, 17390708, 16465082, 16917, 3825083, 32417, 2806291, 4283750, 1813625, 1825125, 1440542],
+            [11890750, 9839875, 9308123, 9542, 2992208, 20125, 1380501, 1161541, 1147541, 992250, 1346583],
+            [10983167, 9361542, 8710165, 10375, 2733167, 24375, 1983459, 1508166, 827667, 575042, 808083],
+            [22656458, 20193750, 19296332, 14917, 4285625, 22459, 2823999, 6040250, 1347667, 2179916, 2102416],
+            [11659209, 9839166, 9128500, 9459, 2639167, 13250, 1573667, 1560000, 827583, 1304041, 921750],
+            [25299583, 20873542, 19870207, 14917, 7323958, 19750, 4341583, 2166458, 1110625, 1674708, 2666875],
+            [13593000, 11653208, 10967583, 13584, 2944291, 7875, 1397749, 2646291, 1526708, 828000, 1277000],
+            [34138792, 30496292, 29377958, 11792, 5707458, 76375, 12838584, 4099583, 2416000, 1589917, 2062375],
+            [37147625, 33887834, 32744749, 14208, 14191750, 24500, 3650000, 4096917, 3594625, 3182125, 3466292],
+            [11549792, 9382167, 8770580, 15833, 2890166, 36583, 1685583, 1370167, 726041, 877208, 883709],
+            [12517167, 10645792, 10048956, 10792, 2941375, 14750, 1380916, 1257500, 627458, 750833, 1816125],
+            [14465250, 12450250, 12004332, 8250, 5158750, 21917, 1460749, 1573875, 854750, 1043250, 1623125],
+            [24766583, 23362375, 22545586, 9250, 6867500, 18000, 3167709, 2541584, 1337500, 1851333, 6248500],
+            [23284042, 21171916, 20135666, 14000, 8610750, 15667, 2899209, 2462166, 1466750, 1832667, 2179666],
+            [19084333, 17061167, 16045461, 11750, 5034459, 25750, 2817876, 2043792, 910959, 1899292, 2584042],
+            [28806875, 26062416, 25138917, 10458, 7759250, 17416, 2565584, 2121833, 7975917, 2978167, 1115833],
+            [17902750, 15308250, 14340832, 10916, 3461458, 13875, 1529167, 2254750, 1399583, 1177708, 3740416],
+            [32226500, 29037833, 28400538, 11208, 19342292, 32916, 3951166, 1818708, 701958, 757917, 1500583],
+            [33019208, 29695458, 28404583, 10625, 7096500, 20583, 9853666, 2528167, 4141917, 2237958, 1735792]
+          ]
+        },
+        "ownerWaiting": {
+          "count": 32,
+          "elapsedMs": 5440,
+          "calls": 72,
+          "receipts": 72,
+          "offsets": [26, 25, 21],
+          "apiUs": [98170, 98227, 86800, 29270, 22479, 84870, 25224, 43218, 26842, 37195, 42723, 18407, 16431, 141398, 200188, 118604, 49614, 141728, 64848, 26318, 26674, 192870, 76827, 24454, 26948, 35553, 49732, 33583, 23579, 15701, 21417, 18089],
+          "acceptUs": [493715, 462979, 374007, 284842, 372473, 149515, 198641, 202614, 112082, 479357, 379549, 425356, 667036, 622289, 684683, 601574, 532684, 477974, 877360, 801245, 472499, 1056508, 720714, 620466, 286628, 657734, 445076, 463738, 238301, 474926, 354763, 230799],
+          "campaignCommitted": 30,
+          "campaignEnd": 31,
+          "api": {
+            "n": 32,
+            "p50Us": 35553,
+            "p95Us": 192870,
+            "maxUs": 200188
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 463738,
+            "p95Us": 877360,
+            "maxUs": 1056508
+          },
+          "jdbcSamplesNs": [
+            [93685875, 58680542, 54873788, 3572667, 16466417, 304541, 5264541, 6460417, 4474583, 2963541, 14315083],
+            [81773833, 75895417, 74002711, 196125, 30789084, 125125, 13047000, 10545792, 7775667, 5768083, 2895542],
+            [80538500, 74797792, 73718418, 13250, 32088125, 66625, 13621875, 16780292, 4155917, 2939208, 3359042],
+            [26515708, 23459708, 22717831, 10500, 6795416, 20875, 4945416, 3937083, 2918417, 1003083, 2478958],
+            [20307416, 15999542, 15206166, 9792, 3494250, 21375, 3284708, 2662834, 1565875, 1370375, 2287500],
+            [83088375, 79962416, 78837585, 13292, 28662792, 28875, 5268917, 10601333, 7587667, 5571834, 20542666],
+            [23138709, 20053083, 19345166, 11625, 8291750, 12167, 2534708, 3547000, 1737792, 1297250, 1545333],
+            [41088125, 18392291, 17690002, 9417, 6237333, 17333, 2228875, 2642834, 2155042, 1485125, 2550667],
+            [25365167, 23710667, 23047876, 9292, 5622125, 15417, 3688376, 2414791, 2371458, 6521708, 1946666],
+            [35941500, 33782583, 32959959, 11416, 9905959, 17834, 3996542, 9597417, 3506750, 2400167, 2950584],
+            [41182917, 39218750, 38405873, 11375, 12911458, 24500, 12176084, 4509666, 3208125, 3210958, 1929917],
+            [15689542, 13341125, 12746793, 10958, 2345792, 15667, 3567458, 1522792, 1592208, 1923583, 1456500],
+            [14769708, 13060750, 12241208, 12000, 3465541, 18292, 2333083, 2841084, 887417, 1183500, 1155041],
+            [130666125, 127329667, 126471209, 15750, 25652125, 34250, 17156792, 10517750, 5902500, 13886917, 52690500],
+            [192486291, 184961667, 183378622, 124417, 59251708, 26709, 35295290, 15718333, 18836791, 20488292, 33075708],
+            [115391708, 110467917, 109557457, 12541, 68234750, 34042, 7815167, 17974250, 963792, 11974750, 1558125],
+            [42250834, 39993917, 39162915, 11000, 13502958, 23125, 7782041, 7195708, 2390916, 2479791, 4682333],
+            [135452167, 125740333, 123668250, 10625, 39228333, 29583, 25724833, 14948542, 27862417, 10451917, 4833042],
+            [60558417, 56358375, 54500793, 32083, 19950500, 22625, 7430500, 1962000, 5609667, 3637125, 14515250],
+            [25347583, 23914709, 23206711, 4500, 5567416, 18333, 8117209, 3322083, 2188667, 1782417, 1820709],
+            [25119500, 23153250, 22416583, 7125, 4849209, 23541, 3557583, 4178083, 6508916, 1515959, 1291625],
+            [185749666, 167841125, 164799875, 11625, 37935583, 41042, 18070126, 23724250, 27834833, 24962583, 31270333],
+            [73882834, 70263583, 68945292, 15708, 11277375, 26084, 27140417, 11655250, 3515834, 6455000, 7499959],
+            [20600708, 16225833, 14694876, 8750, 3574750, 28666, 3333042, 2150791, 2324667, 1047958, 1833667],
+            [24097083, 21414250, 20216500, 19500, 5963875, 18042, 2095541, 4528000, 3017916, 2526625, 1563625],
+            [32098584, 28712542, 27743833, 16333, 17770541, 30000, 2456167, 2775917, 1519708, 1360958, 1352125],
+            [46329000, 43890458, 43147751, 9958, 19075625, 16166, 8508793, 3079333, 4969917, 2742250, 4274500],
+            [30404042, 28636584, 27214082, 10291, 5688834, 13250, 5134124, 5056958, 2488083, 3328292, 2645041],
+            [21506375, 19667791, 18726833, 9834, 6314583, 26167, 3764042, 3277250, 1134333, 1053041, 2659667],
+            [14087250, 12249208, 11670457, 9833, 4196542, 16166, 2550000, 1480792, 1150917, 836791, 1116458],
+            [19568917, 17867875, 17144873, 10833, 3324625, 19708, 3918750, 3611916, 2203125, 1704958, 1944625],
+            [16554750, 13162584, 11182918, 13792, 3446042, 28084, 2770792, 1291666, 718708, 1097375, 1365958]
+          ]
+        },
+        "takeover": {
+          "count": 32,
+          "elapsedMs": 5453,
+          "calls": 104,
+          "receipts": 104,
+          "offsets": [36, 36, 32],
+          "apiUs": [26002, 54867, 40227, 19669, 15471, 12714, 16298, 19642, 12948, 38861, 13635, 15774, 51882, 19280, 23596, 14135, 9792, 11895, 20449, 14822, 10742, 15052, 14461, 14935, 24944, 15074, 23315, 13318, 15563, 15307, 105427, 22968],
+          "acceptUs": [179868, 341771, 116017, 93041, 117549, 440335, 326770, 204901, 121657, 111337, 90833, 78605, 184064, 321102, 114509, 77532, 359033, 150051, 118803, 289635, 84975, 52751, 123112, 104975, 87818, 444680, 333691, 622574, 528522, 97592, 286355, 189193],
+          "campaignCommitted": 30,
+          "campaignEnd": 32,
+          "api": {
+            "n": 32,
+            "p50Us": 15563,
+            "p95Us": 54867,
+            "maxUs": 105427
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 123112,
+            "p95Us": 528522,
+            "maxUs": 622574
+          },
+          "jdbcSamplesNs": [
+            [22675834, 15901709, 14943252, 842458, 4623208, 16708, 1473834, 3126292, 809625, 1640208, 2039042],
+            [53128334, 50508125, 49589042, 8750, 13782417, 25166, 8606917, 5488708, 4824584, 4593750, 11438333],
+            [39448291, 37905083, 37235456, 20000, 6661916, 40833, 7186374, 9311584, 5201834, 6900750, 1525916],
+            [18743375, 17489333, 16878873, 6708, 5081750, 7792, 2399374, 1730750, 1397542, 1751958, 4025541],
+            [14294834, 11863125, 11338916, 11000, 3422125, 19958, 1707084, 2459333, 1559417, 1039916, 840625],
+            [11958417, 10517125, 9988957, 7708, 3773708, 12291, 1491792, 1614000, 571708, 1228166, 1020875],
+            [14578541, 11716750, 10941042, 12916, 3105042, 36500, 2434709, 1375375, 902000, 1192083, 1354625],
+            [15901458, 14092917, 13297500, 6958, 2661583, 12417, 1707709, 4996750, 1027667, 1158750, 1413667],
+            [11876041, 9813917, 9192083, 7625, 2529667, 45375, 2353167, 1389459, 967833, 778375, 693250],
+            [36534959, 31526208, 30236207, 12417, 7159417, 20292, 5214084, 6254208, 3289583, 2440125, 4788958],
+            [12596542, 10821375, 10227125, 12666, 4047042, 20750, 1424667, 1278125, 736875, 837791, 1486375],
+            [14539042, 13008500, 12282416, 9584, 2834875, 11625, 1937707, 2643875, 1645000, 1238291, 1168375],
+            [50051542, 28401667, 27369498, 14250, 9008666, 15000, 2795166, 4168542, 3458875, 3277625, 3712666],
+            [17741334, 15194500, 14672834, 10875, 4230666, 16833, 1914125, 1867833, 2372584, 1985792, 2015750],
+            [21658000, 19276250, 18660919, 6459, 5047667, 26375, 3260001, 3445375, 1760167, 2374834, 2348375],
+            [13242625, 11913125, 11378207, 6458, 2922625, 18042, 2331542, 1664708, 920125, 1142833, 2054250],
+            [8885084, 7615792, 7231000, 8000, 2271625, 9334, 965374, 1427083, 596875, 792500, 975292],
+            [10790792, 9201125, 8806250, 6958, 3120166, 12959, 1391792, 1274625, 753750, 1080625, 868375],
+            [19175250, 17786709, 17141252, 7667, 3914583, 9042, 1960834, 2368917, 3403250, 3302750, 1779417],
+            [13560542, 11360334, 10721292, 9416, 3323166, 16792, 1407417, 1672250, 1159208, 1219750, 1503959],
+            [9637708, 8132625, 7633707, 6708, 2644250, 10875, 1268833, 1145583, 779542, 673334, 806208],
+            [13441750, 11509792, 10802541, 10000, 3780959, 25875, 2208792, 1912875, 668917, 875708, 891750],
+            [13460084, 11958833, 11479001, 7750, 3741792, 10875, 1495708, 1780542, 920542, 1077875, 2039500],
+            [13562167, 11570667, 11007499, 6875, 3266125, 27458, 2224500, 1777959, 868209, 1120750, 1287167],
+            [22648959, 19910750, 19078418, 7334, 5918875, 27916, 3183374, 2038542, 2163250, 2063542, 2834000],
+            [13544416, 11921000, 11242711, 8042, 3266042, 13750, 1366667, 1678584, 1388584, 1981792, 1084250],
+            [21468709, 17572083, 16651877, 11250, 7358125, 27417, 2224876, 1437083, 1551166, 1963834, 1672916],
+            [12211333, 10657334, 10244581, 6542, 2854000, 14166, 1828083, 1786125, 1224000, 1259625, 994875],
+            [13943583, 11731875, 11179876, 8084, 3365000, 10834, 1694583, 1800375, 1179458, 1511875, 1303167],
+            [13875834, 11953584, 10822874, 10375, 3574625, 20916, 1778042, 1423125, 941458, 1170833, 1560625],
+            [103621917, 99266542, 98416666, 9833, 41323834, 11958, 16240958, 10845667, 16168625, 6888750, 6448875],
+            [21993833, 20516458, 20032457, 4666, 6140792, 28042, 4820666, 2818542, 1559708, 1222000, 3245250]
+          ]
+        },
+        "standbyWaiting": {
+          "count": 32,
+          "elapsedMs": 5548,
+          "calls": 136,
+          "receipts": 136,
+          "offsets": [51, 47, 38],
+          "apiUs": [41539, 22142, 10564, 17628, 14225, 16355, 31772, 35633, 27970, 33600, 13819, 11828, 56443, 15229, 32321, 13096, 15794, 11670, 16314, 22154, 19057, 144750, 226022, 51572, 15172, 26200, 16054, 35341, 12515, 16810, 14312, 11196],
+          "acceptUs": [145275, 105584, 265141, 64667, 368938, 141891, 210129, 146712, 299759, 93678, 65446, 144072, 132361, 148097, 289869, 79769, 472879, 378553, 87196, 102893, 569591, 556137, 432586, 126012, 109003, 456838, 335214, 207002, 125025, 89219, 53226, 396605],
+          "campaignCommitted": 30,
+          "campaignEnd": 32,
+          "api": {
+            "n": 32,
+            "p50Us": 16810,
+            "p95Us": 144750,
+            "maxUs": 226022
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 145275,
+            "p95Us": 556137,
+            "maxUs": 569591
+          },
+          "jdbcSamplesNs": [
+            [35046416, 13919625, 12429083, 1410000, 3076375, 9292, 1282500, 2121333, 788875, 1222166, 2146834],
+            [20894792, 19265208, 18559959, 5791, 4747042, 31500, 1455416, 1772959, 1227667, 1088959, 7863000],
+            [9498375, 7859875, 7540541, 5584, 3022125, 10375, 1062168, 1170375, 702375, 697625, 711250],
+            [16134875, 14159250, 13433331, 8375, 4086333, 15541, 2897625, 2615875, 1382667, 1094166, 937458],
+            [13034500, 11469750, 10948000, 9667, 4297958, 14916, 2239207, 1554625, 668292, 792542, 1135084],
+            [15150416, 13765583, 13179378, 6125, 4749417, 18375, 2091125, 1991750, 1688500, 1315042, 948000],
+            [30083166, 27722792, 26174874, 3250, 4956584, 21791, 7816958, 5523083, 3313459, 1998458, 2189042],
+            [34826125, 33387250, 32685999, 3588375, 3664541, 20625, 7289667, 4593666, 6258875, 4739875, 2122666],
+            [26768458, 25490459, 24962999, 6416, 6150333, 19334, 7472915, 2801584, 2817000, 2056584, 3274416],
+            [31559875, 28457125, 27718959, 5708, 16569583, 24833, 3462792, 2012833, 1241167, 1822000, 2045750],
+            [12197667, 10653667, 10199665, 6708, 3383500, 13708, 1934334, 1565958, 914583, 942667, 1113083],
+            [10935125, 9439417, 8983376, 5625, 3803458, 9875, 1320208, 1227209, 656459, 734917, 914000],
+            [54528667, 50215667, 49495081, 7833, 19223084, 25708, 15728958, 4470083, 1865250, 3153166, 4408708],
+            [13504250, 11748584, 11062539, 7583, 3081667, 32208, 2712333, 1666542, 800916, 1342833, 1184000],
+            [30787750, 28281084, 27239377, 8917, 10854833, 16750, 2556750, 3618333, 3164667, 2483792, 3822125],
+            [11630000, 10314458, 9863539, 7208, 2869833, 14500, 1529166, 1417375, 1180541, 1512167, 929000],
+            [14265334, 12017000, 11553916, 6666, 2807417, 13250, 1306750, 1347125, 1377625, 1722333, 2487084],
+            [10887208, 9710250, 9201251, 900875, 2409583, 9875, 1095041, 1858917, 1026834, 855375, 713958],
+            [14894125, 12735709, 12181832, 7667, 3986041, 17375, 2426792, 1403500, 1397333, 1549125, 903125],
+            [20509500, 18561333, 17889500, 6500, 4590375, 15500, 3036459, 2352166, 2666375, 1730750, 2925791],
+            [16539041, 11994042, 11487500, 10083, 3408166, 27959, 4415667, 1049334, 593042, 971917, 728375],
+            [124949625, 102544333, 101554207, 5917, 65232125, 51500, 24920041, 4541500, 2107166, 1884333, 2304625],
+            [197375250, 140323125, 127288915, 4833, 7874083, 50333, 59870750, 25280500, 23430250, 5142209, 4768083],
+            [49759333, 43567167, 41130458, 9083, 15518958, 440000, 3843792, 6059209, 8657791, 1702458, 4500417],
+            [13481834, 11070167, 10631541, 5333, 3427125, 15958, 1686459, 2160166, 1297667, 913708, 905500],
+            [24707542, 21961667, 21324124, 11708, 7880250, 21084, 4653000, 3635375, 2003750, 1312000, 1433333],
+            [14084417, 11124667, 10418040, 14125, 2634083, 11958, 1961167, 1665250, 1164458, 1289792, 1218458],
+            [27812416, 24469125, 23484497, 2110875, 7332041, 29083, 4025875, 3927125, 1995250, 1272833, 2229375],
+            [11402667, 9636875, 9149414, 5458, 3094208, 18875, 1426667, 1786416, 1045250, 792666, 718708],
+            [15611375, 13671792, 13141001, 6542, 3188834, 20166, 2051917, 1529417, 906125, 3882708, 1148750],
+            [13556542, 12094209, 11601711, 6583, 2544125, 9375, 1245460, 3846667, 999250, 1786917, 834750],
+            [9231666, 7938916, 7519418, 6084, 2197917, 20166, 944833, 1263875, 857667, 1104542, 841917]
+          ]
+        },
+        "recovered": {
+          "count": 32,
+          "elapsedMs": 5427,
+          "calls": 168,
+          "receipts": 168,
+          "offsets": [63, 61, 44],
+          "apiUs": [32278, 13023, 13914, 11490, 10082, 12073, 11442, 91420, 48517, 11919, 14641, 9350, 16824, 22142, 10936, 18442, 11538, 10822, 19587, 13885, 9531, 14524, 10309, 14097, 16914, 10679, 14601, 11386, 12288, 13320, 10905, 10945],
+          "acceptUs": [85730, 157377, 290038, 96175, 62788, 525708, 438014, 320906, 600354, 510297, 307227, 623213, 549678, 425658, 184397, 138645, 479227, 354701, 123609, 250817, 54068, 135640, 102211, 63091, 313126, 116516, 84194, 415453, 290972, 52404, 434290, 357582],
+          "campaignCommitted": 33,
+          "campaignEnd": 33,
+          "api": {
+            "n": 32,
+            "p50Us": 12288,
+            "p95Us": 48517,
+            "maxUs": 91420
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 290038,
+            "p95Us": 600354,
+            "maxUs": 623213
+          },
+          "jdbcSamplesNs": [
+            [28350250, 15711167, 14013292, 907625, 3282042, 73542, 1711000, 2710417, 841708, 1888916, 2247000],
+            [11962250, 10377500, 9620831, 14958, 2846958, 18166, 1330166, 1346958, 1348834, 997375, 1275541],
+            [12792083, 11275958, 10749336, 6375, 2928875, 19250, 1849750, 1714209, 1153042, 955333, 1733334],
+            [10544291, 8817208, 8411457, 5500, 2929125, 17375, 1442458, 1217750, 774375, 906833, 820333],
+            [9307000, 8296042, 8016126, 5875, 2580416, 14750, 1090624, 1551084, 544584, 652583, 1421000],
+            [10941667, 9678542, 9132957, 728250, 2261167, 10208, 1216583, 1455500, 1099209, 1184333, 856667],
+            [10255875, 8909333, 8481873, 6250, 2928542, 11292, 1737375, 1096708, 606916, 539916, 1339958],
+            [90065667, 88187083, 87342584, 80792, 29581417, 22583, 12789917, 18628667, 8405667, 8178125, 9237292],
+            [45807917, 43968125, 43477835, 6625, 11732875, 16792, 12774375, 7342875, 5584875, 3869584, 1853459],
+            [10978167, 9670041, 9084209, 5125, 2100791, 9167, 1254583, 1547209, 1394334, 1337833, 1077750],
+            [13520208, 12154917, 11631538, 5667, 2701041, 19000, 1932208, 2688875, 879291, 1614000, 1485833],
+            [8521917, 7444584, 7066370, 4916, 2681625, 14416, 1421998, 943625, 481000, 605875, 731750],
+            [14881833, 11435334, 10934628, 7000, 3694375, 26834, 2244209, 1147584, 752917, 878042, 1940833],
+            [21211958, 19814208, 19154751, 6583, 7867917, 15291, 5016959, 1311834, 1258000, 1334708, 1954000],
+            [10148333, 8697500, 8211793, 6625, 2270209, 12750, 1393209, 1401625, 535584, 954625, 1327125],
+            [17834417, 16609250, 16156834, 1587375, 3161667, 15500, 4442709, 1820792, 1020625, 1686208, 2040250],
+            [10779875, 9224542, 8653499, 5708, 2414209, 14583, 1129792, 2096667, 895458, 728875, 1032958],
+            [9630625, 8169333, 7731415, 5417, 2211667, 31583, 1362041, 1761500, 859791, 503250, 736542],
+            [18660250, 17463667, 17077747, 4958, 5062666, 13458, 1655624, 892875, 844167, 1523541, 6799208],
+            [13230667, 12016917, 11621626, 3667, 3366708, 20542, 1783916, 1339167, 1094875, 1051250, 2711875],
+            [8658417, 7337208, 6961162, 6250, 2233041, 9000, 1391707, 1146958, 666166, 732208, 549750],
+            [10218250, 8912417, 8466584, 5334, 2756917, 9125, 1317625, 1402083, 976125, 934084, 771209],
+            [9503709, 8496875, 8091252, 5792, 2214792, 8334, 1335459, 1559500, 817583, 894459, 987583],
+            [12583333, 10566750, 10146002, 9875, 3721833, 16750, 1288167, 1437958, 706459, 1195209, 1486541],
+            [15578208, 12688167, 11731041, 8417, 3512625, 29958, 1677250, 988125, 1403417, 1207042, 2426875],
+            [9130750, 7928417, 7609207, 1026042, 2333708, 11667, 1254250, 871917, 646042, 690833, 631583],
+            [13685375, 12103750, 11569711, 6917, 3020042, 11542, 1742000, 2121250, 1090917, 1823625, 1401417],
+            [10516250, 9231875, 8810086, 5084, 3019833, 71958, 1184667, 1566708, 801250, 977584, 909042],
+            [11255541, 9974833, 9525833, 5500, 3277917, 36250, 1392041, 1211041, 1007292, 1413250, 839042],
+            [12639500, 11584500, 11204875, 5125, 2867500, 15416, 2670167, 1574167, 1294500, 1107791, 1466708],
+            [10121125, 9000542, 8614748, 4708, 2061667, 9750, 1524916, 1445708, 1284042, 1152500, 789583],
+            [10140041, 8755875, 8360878, 5959, 2846125, 18083, 1524042, 1210542, 519625, 882292, 1135166]
+          ]
+        }
+      }
+    },
+    {
+      "normalMs": 43642,
+      "exitCode": 137,
+      "requestMs": 25,
+      "startMs": 56,
+      "responseMs": 71,
+      "publishedMs": 119,
+      "assignmentMs": 8409,
+      "killToAcceptUs": 16347336,
+      "createToAcceptUs": 16322113,
+      "startToAcceptUs": 16290884,
+      "releasedMs": 16355,
+      "commitMs": 16454,
+      "before": 31,
+      "after": 32,
+      "final": 33,
+      "calls": 33,
+      "run": 3,
+      "pending": {
+        "waitingMs": 8659,
+        "holdMs": 6031,
+        "registerMs": 14690,
+        "visibleMs": 15594,
+        "visibilityWindowUs": 12451,
+        "registerToAcceptUs": 1656450,
+        "visibleToAcceptUs": 753164,
+        "blockedOffset": 30,
+        "queuedEnd": 32,
+        "registrationObservationUs": 903286,
+        "maxDbCommitToAcceptUs": 765615
+      },
+      "assignmentToAcceptUs": 7938336,
+      "joinToAcceptUs": 8222336,
+      "withinTenSeconds": false,
+      "marginUs": -6347336,
+      "initialAssignment": {
+        "initialA": 1,
+        "initialB": 1,
+        "generation": 2,
+        "beforeA": 1,
+        "beforeB": 1,
+        "generationA": 2,
+        "generationB": 2
+      },
+      "beforeStop": {
+        "generation": 2,
+        "changes": 0,
+        "joins": 0,
+        "ownerBeats": 135,
+        "standbyBeats": 136,
+        "windowMs": 68628,
+        "heartbeatRequestBytes": 55555
+      },
+      "kafkaLink": {
+        "oneWayMs": 50,
+        "probeMedianUs": 107922,
+        "ownerBeats": 135,
+        "standbyBeats": 169,
+        "lastOwnerBeatToStopMs": 237,
+        "standbyJoinMs": 8125
+      },
+      "readLoad": {
+        "clients": 8,
+        "normalGets": 244613,
+        "beforeStopGets": 380012,
+        "stoppedGets": 110076,
+        "stoppedMs": 16347,
+        "totalGets": 524509,
+        "totalMs": 90276
+      },
+      "realTime": {
+        "warmup": {
+          "count": 8,
+          "elapsedMs": 1704,
+          "calls": 8,
+          "receipts": 8,
+          "offsets": [3, 1, 4],
+          "apiUs": [250579, 21384, 19303, 25394, 17382, 17233, 22279, 34583],
+          "acceptUs": [526554, 421674, 206542, 160242, 346807, 119235, 517269, 416336],
+          "campaignCommitted": 30,
+          "campaignEnd": 30,
+          "api": {
+            "n": 8,
+            "p50Us": 21384,
+            "p95Us": 250579,
+            "maxUs": 250579
+          },
+          "toReceipt": {
+            "n": 8,
+            "p50Us": 346807,
+            "p95Us": 526554,
+            "maxUs": 526554
+          },
+          "jdbcSamplesNs": [
+            [168125083, 61487458, 43484543, 2175375, 5092417, 206333, 7413833, 11560250, 3796542, 4603959, 6844250],
+            [20225542, 17491083, 16507082, 22875, 2639541, 43166, 2183501, 3231833, 2256916, 2262083, 2666084],
+            [17859000, 16543541, 15668996, 14750, 6262708, 16542, 1942457, 1703333, 1084583, 1112250, 2771125],
+            [22966833, 21406042, 20327748, 27916, 5417500, 10667, 2443792, 6358542, 1012750, 1504250, 3055166],
+            [16133708, 14064291, 12358792, 15750, 4573250, 15166, 1417375, 2171958, 869542, 1481625, 1331834],
+            [15745417, 13494458, 12379123, 45625, 3487291, 22709, 1702751, 1899917, 1540500, 1769958, 1287416],
+            [20530750, 18065708, 16898919, 26625, 2987333, 21292, 2970250, 4562291, 2590459, 1784333, 1119334],
+            [32569667, 29854500, 28323749, 23333, 4274958, 24125, 3144500, 8182375, 2626000, 5840750, 3535208]
+          ]
+        },
+        "baseline": {
+          "count": 32,
+          "elapsedMs": 5612,
+          "calls": 40,
+          "receipts": 40,
+          "offsets": [11, 12, 17],
+          "apiUs": [24757, 17505, 13148, 16170, 21212, 42781, 13563, 13942, 20619, 18462, 14622, 13961, 13474, 62851, 23179, 19861, 12797, 24069, 25350, 21872, 14048, 16776, 12467, 14020, 16247, 13737, 20182, 16291, 29180, 23653, 20298, 16204],
+          "acceptUs": [369149, 268581, 153734, 100587, 95293, 186238, 627832, 374005, 264358, 188778, 392462, 166607, 276648, 190417, 150651, 293479, 90545, 62267, 152086, 300838, 91471, 69715, 152305, 341446, 134719, 102248, 70155, 163702, 504810, 380786, 258656, 494538],
+          "campaignCommitted": 30,
+          "campaignEnd": 30,
+          "api": {
+            "n": 32,
+            "p50Us": 16776,
+            "p95Us": 42781,
+            "maxUs": 62851
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 186238,
+            "p95Us": 504810,
+            "maxUs": 627832
+          },
+          "jdbcSamplesNs": [
+            [23096500, 20607625, 19128876, 32500, 5524041, 23208, 4175042, 4150334, 1604959, 1065875, 2110708],
+            [15646833, 12690791, 11938624, 31125, 4313875, 41459, 2713333, 1159625, 1061083, 814708, 1404959],
+            [11916333, 9912125, 9067500, 18584, 2734875, 12209, 1492500, 1329625, 1141417, 809083, 1132416],
+            [14877708, 12562542, 11570372, 23625, 3035500, 21416, 2897876, 1709083, 1324208, 1077208, 1016625],
+            [19802500, 17722250, 16832039, 16000, 8882833, 29041, 1802374, 1190750, 1040000, 1630834, 1829500],
+            [40739709, 36942042, 35481919, 28042, 6211375, 14792, 10509124, 4997667, 3983334, 3210250, 5942792],
+            [12380167, 10676792, 9887127, 4541, 2736709, 22209, 1741583, 2463083, 805167, 743666, 1114209],
+            [12539708, 10722625, 9916834, 15333, 3584166, 11458, 1991292, 1423083, 688417, 907708, 1009750],
+            [19371125, 17623792, 16653078, 8666, 5823917, 23916, 2549708, 1490125, 2513458, 1358625, 2476291],
+            [16866500, 14408208, 13299876, 10708, 4457625, 30542, 3560792, 1776208, 1078375, 988833, 959792],
+            [13295625, 11341250, 10631585, 7583, 3050959, 18375, 1693625, 1911417, 1014958, 1461292, 1068791],
+            [12648541, 10297458, 9412999, 27000, 3208958, 20584, 1659792, 1582708, 1165166, 583500, 787209],
+            [12409500, 10202708, 9681960, 12500, 3040917, 18916, 1393291, 1742584, 850000, 1265125, 1111042],
+            [61771916, 59714542, 58896627, 37458, 19111917, 17459, 11242500, 7342500, 8309750, 8575125, 3816583],
+            [22348291, 20338417, 19522914, 9708, 6005000, 17458, 1986041, 2997958, 4649416, 1397667, 2105791],
+            [18518583, 15574416, 14909752, 7834, 5138500, 73375, 3078208, 2010791, 912167, 1273875, 2149000],
+            [11591292, 9832083, 9313500, 10458, 2680917, 17416, 1942250, 893167, 1121083, 1049958, 1355000],
+            [22695208, 20421084, 19541292, 12708, 9870916, 22542, 4340251, 901791, 1193375, 1316334, 1525166],
+            [24519750, 23265292, 22618792, 8791, 4394875, 12208, 5387292, 8780000, 1388417, 1091500, 1212458],
+            [20008958, 17711167, 16868459, 13625, 5991541, 22833, 1991917, 2668958, 1389875, 1600417, 2798209],
+            [12747834, 10543917, 9588706, 11708, 2890125, 19583, 2093874, 1664292, 885667, 766000, 943541],
+            [15304125, 13494250, 12593168, 9875, 3382584, 12291, 2746709, 1110792, 1402292, 1538250, 1749500],
+            [10983916, 8971208, 8158084, 13042, 2608083, 19917, 1192542, 1192500, 785125, 768792, 1235542],
+            [13073791, 11369250, 10580334, 9625, 2850666, 23333, 1539417, 1911042, 1018250, 728209, 1244125],
+            [14872875, 12627333, 11915125, 11875, 3285167, 14958, 2319667, 1896000, 1335708, 1205542, 1374083],
+            [12920958, 11764666, 11161665, 4000, 3750083, 24750, 1384875, 1632209, 1289458, 1204208, 1574708],
+            [18896875, 17251333, 16336750, 14875, 2986917, 21583, 2186958, 2816792, 1437875, 1558667, 4855417],
+            [15108167, 13224167, 12727584, 3416, 2765042, 20375, 2123750, 1546166, 1477917, 2408208, 2076500],
+            [26297083, 24360166, 23538249, 7500, 7971667, 14833, 2553625, 2210125, 1858708, 3545208, 4853125],
+            [20512750, 17963292, 16723000, 9750, 3665125, 23333, 2381458, 2570125, 2013958, 1663375, 3938709],
+            [19084791, 17019500, 16412958, 9417, 6132917, 15500, 1743916, 1372666, 1350709, 2418625, 3060083],
+            [14978083, 13258000, 12704497, 4583, 3686291, 17375, 2204041, 2050875, 1658708, 1230458, 1516875]
+          ]
+        },
+        "ownerWaiting": {
+          "count": 32,
+          "elapsedMs": 6147,
+          "calls": 72,
+          "receipts": 72,
+          "offsets": [20, 25, 27],
+          "apiUs": [18909, 17868, 32404, 14124, 503342, 65148, 24974, 14914, 20098, 12777, 20595, 19107, 15890, 12269, 29599, 12308, 15370, 12187, 14140, 14884, 18002, 14148, 13247, 23345, 25792, 15338, 18508, 19656, 13161, 28794, 77235, 143344],
+          "acceptUs": [148531, 1152903, 1073888, 720897, 804020, 443302, 320793, 78423, 463397, 353856, 252316, 617807, 410864, 336203, 549055, 433741, 323370, 201773, 409562, 289744, 165834, 479819, 269817, 720186, 514398, 436549, 111394, 800144, 715364, 255505, 435208, 731852],
+          "campaignCommitted": 30,
+          "campaignEnd": 31,
+          "api": {
+            "n": 32,
+            "p50Us": 18002,
+            "p95Us": 143344,
+            "maxUs": 503342
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 433741,
+            "p95Us": 1073888,
+            "maxUs": 1152903
+          },
+          "jdbcSamplesNs": [
+            [17475750, 14347167, 13490999, 905833, 2353209, 31584, 1544167, 2656958, 1016625, 2250416, 2278958],
+            [16693250, 14747125, 14130541, 7625, 3865750, 16875, 2363500, 1954416, 1429875, 1562458, 2502208],
+            [27617708, 24074209, 23159582, 12292, 6344583, 46000, 2524125, 5065666, 2446000, 2508458, 3597083],
+            [12935750, 10958625, 10298875, 6709, 2937041, 19167, 1858958, 1006167, 1534750, 1560791, 944583],
+            [500116625, 492637375, 484666666, 15958, 85650792, 96542, 41981292, 33047541, 22676459, 21525541, 274345042],
+            [61614958, 56285333, 55186293, 21167, 12631000, 185792, 18872584, 10985791, 2602042, 2386583, 7199083],
+            [22850042, 20003000, 19450043, 130917, 8470541, 22208, 3546001, 3560250, 937250, 1449042, 1036167],
+            [14060667, 12786958, 12151960, 6500, 3401625, 20875, 2349166, 1698083, 1488000, 1465584, 1339542],
+            [17567916, 15505458, 14609544, 11500, 5321667, 49792, 2415042, 2061125, 1715250, 928333, 1659084],
+            [11750500, 10120000, 9561585, 7208, 3060875, 16250, 1431001, 1549667, 725000, 1184750, 1209458],
+            [19003333, 17370917, 16584876, 13958, 3618958, 26584, 2597084, 1932708, 3607208, 2968750, 1472542],
+            [18141000, 16342875, 15795294, 11417, 7786500, 28709, 3613750, 1609292, 669459, 721250, 1165709],
+            [14438834, 12363208, 11712835, 8708, 3287667, 38875, 2009958, 1813125, 1868875, 993834, 1332625],
+            [10958792, 9188833, 8726914, 17458, 3077708, 24541, 1608208, 1423708, 593625, 570584, 1178666],
+            [27635292, 26070167, 25543957, 7625, 13024209, 25291, 4790625, 2787375, 1166166, 1877375, 1400833],
+            [11398959, 9375583, 8865208, 9125, 2686625, 21750, 1490916, 1355959, 1179167, 980208, 965542],
+            [14186084, 12917042, 12256415, 8291, 5853209, 21500, 1796166, 1387916, 787042, 765291, 1235625],
+            [10981542, 9433916, 8766748, 8416, 2795708, 18875, 1323707, 1251917, 1041959, 1154625, 720958],
+            [13037791, 11221792, 10734000, 8833, 4548167, 47500, 1940084, 1503083, 640959, 903083, 838333],
+            [14081500, 12306666, 11696503, 17250, 4039208, 37208, 1702084, 1702292, 1080208, 1399000, 1374292],
+            [16872541, 14906000, 14080627, 11292, 4616000, 45708, 2556167, 2923750, 1024458, 1034209, 1485792],
+            [12876292, 10872750, 10420376, 6334, 4103667, 20583, 1810626, 1472833, 1104833, 564000, 1066625],
+            [11897125, 9439167, 8863584, 7666, 2534250, 11917, 1492417, 1585125, 904250, 722333, 1267125],
+            [21754125, 19125833, 17734666, 7083, 7051209, 16417, 2324251, 3216083, 787625, 1762375, 2025833],
+            [23690750, 20704959, 18148499, 10291, 5083958, 25083, 4510250, 3794334, 777834, 2190625, 1368917],
+            [14020541, 12551833, 11913164, 10041, 4000750, 16916, 1704916, 2152416, 1002416, 1414625, 1254959],
+            [16700875, 15140791, 14239044, 6792, 5110709, 58209, 2558501, 2186125, 970917, 1291500, 1613708],
+            [15585584, 13813709, 13227123, 9125, 4120541, 15500, 2384291, 2060125, 822500, 1258292, 2220333],
+            [11873167, 9859292, 9087960, 9084, 3308417, 19583, 1379459, 1283000, 901541, 763959, 1032792],
+            [26479959, 23786125, 22933416, 10500, 3843916, 17250, 5932333, 3787584, 2206209, 3467167, 2589917],
+            [72751791, 70339750, 69164502, 3342667, 5834458, 28375, 11627793, 37968334, 2230084, 2212750, 5554583],
+            [99958583, 96785583, 95490080, 10541, 33926542, 26375, 8436457, 16249083, 11443125, 7268583, 17299625]
+          ]
+        },
+        "takeover": {
+          "count": 32,
+          "elapsedMs": 5420,
+          "calls": 104,
+          "receipts": 104,
+          "offsets": [31, 38, 35],
+          "apiUs": [33012, 13802, 10234, 12879, 13316, 13465, 10375, 13293, 11423, 9645, 9005, 11175, 11685, 10996, 10850, 11088, 16653, 47015, 15160, 57021, 10666, 10658, 20759, 10695, 11203, 12309, 13054, 11717, 11561, 11651, 9976, 9962],
+          "acceptUs": [89916, 53954, 290576, 89804, 53466, 396935, 268574, 143409, 420027, 293756, 163204, 444421, 317174, 190247, 530844, 416575, 295964, 381813, 129144, 269241, 55551, 432995, 304941, 182628, 136875, 501017, 369689, 143648, 271755, 76905, 37000, 377326],
+          "campaignCommitted": 30,
+          "campaignEnd": 32,
+          "api": {
+            "n": 32,
+            "p50Us": 11561,
+            "p95Us": 47015,
+            "maxUs": 57021
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 269241,
+            "p95Us": 501017,
+            "maxUs": 530844
+          },
+          "jdbcSamplesNs": [
+            [29982583, 20975375, 19377833, 1394417, 5986709, 13542, 1724042, 4208583, 1671583, 1802375, 2212667],
+            [12661209, 11069417, 10507875, 5500, 3748875, 19250, 1156876, 1594000, 1353416, 1213958, 1064042],
+            [9422459, 7550416, 7246249, 6208, 2916042, 16416, 901000, 1117458, 633000, 762500, 730708],
+            [11806916, 9746458, 9208167, 9792, 3275875, 23833, 1291625, 1333667, 1014458, 1085792, 823833],
+            [12088417, 10062792, 9672291, 6584, 3600125, 17416, 1415250, 1144042, 1039625, 1641666, 600167],
+            [12545042, 10860875, 10361500, 4750, 2784416, 12583, 1471499, 3636000, 636459, 537167, 1070459],
+            [9477708, 8229083, 7687666, 6375, 2135667, 10250, 1136916, 1288584, 750875, 1123375, 966250],
+            [12362583, 11077458, 10423292, 8250, 4082208, 22417, 1262833, 1422667, 1446417, 1069417, 780542],
+            [10671625, 8727125, 8259207, 5084, 3301125, 11458, 1272917, 861250, 658083, 1109750, 797916],
+            [8835875, 7546917, 7223458, 5958, 2584125, 8500, 1090708, 894167, 800541, 749333, 923292],
+            [8313791, 7084791, 6718875, 8125, 2116833, 18959, 1306167, 886250, 695416, 692917, 733833],
+            [10395291, 9065250, 8701333, 5958, 3423375, 9167, 1269500, 1003125, 836375, 985375, 933000],
+            [10331541, 8918542, 8482208, 6083, 3337375, 15333, 1128709, 1372333, 1034125, 750834, 564417],
+            [10076917, 8563000, 8061626, 5834, 2528416, 11334, 1355542, 1448209, 904625, 712333, 754666],
+            [9903583, 8189916, 7770415, 5667, 2312959, 32125, 1763791, 1116791, 756958, 719833, 834750],
+            [10130000, 8368292, 7994580, 7000, 2576208, 15166, 1121417, 1308875, 1209542, 627250, 854958],
+            [15427458, 13536416, 12871334, 9334, 4764833, 16417, 1505707, 1194750, 834375, 1138459, 2950625],
+            [46231666, 44850500, 44442625, 6667, 17537250, 11958, 5470792, 4717958, 2455125, 8520542, 5503500],
+            [14042834, 12982916, 12457041, 4834, 3431167, 15208, 2288124, 1540875, 2398834, 1442041, 959708],
+            [55452750, 52511333, 51809375, 8375, 3809542, 17000, 2052000, 36087166, 1698333, 1365875, 6367875],
+            [9737416, 8053375, 7524002, 6750, 1907875, 18833, 1221917, 1588500, 1063667, 608250, 906084],
+            [9593292, 8447792, 7996373, 5500, 3356584, 25375, 928874, 1316792, 502125, 672250, 936583],
+            [19524166, 18284208, 17503374, 7416, 4620834, 11959, 3076957, 1824166, 2023708, 1813458, 3760250],
+            [9702625, 8456375, 7958329, 5291, 2544459, 8291, 766790, 1884541, 906083, 761875, 739625],
+            [10057750, 8242916, 7802042, 6083, 2523000, 6042, 1293459, 1463667, 648208, 601750, 997500],
+            [11458333, 10339084, 9896250, 5333, 2735166, 13292, 1911041, 1285291, 900000, 1312417, 1477417],
+            [11972459, 10752083, 10240331, 5458, 2718208, 15000, 1573250, 3493708, 685416, 670458, 759541],
+            [10662459, 9285292, 8926376, 2459, 2396958, 9250, 1573625, 1078416, 796333, 1230833, 1584542],
+            [10299833, 8741500, 8283915, 5084, 2937333, 17167, 1156124, 1311167, 1138500, 600250, 893208],
+            [10868958, 9280125, 8786543, 5125, 3190416, 29041, 1191250, 1171792, 1063667, 827667, 1049375],
+            [8910708, 7729333, 7309876, 5167, 2224542, 7667, 1200042, 1483375, 490875, 680833, 904167],
+            [9095583, 7667667, 7292666, 4458, 2141791, 15708, 877249, 1582292, 884625, 818250, 746583]
+          ]
+        },
+        "standbyWaiting": {
+          "count": 32,
+          "elapsedMs": 5555,
+          "calls": 136,
+          "receipts": 136,
+          "offsets": [42, 48, 46],
+          "apiUs": [31116, 25772, 12078, 23333, 21261, 12559, 14397, 11013, 9143, 11134, 11635, 12520, 10343, 11999, 10155, 11422, 158768, 76474, 12859, 28546, 10725, 15917, 13381, 13941, 10492, 13892, 90352, 14840, 23558, 19988, 19654, 16459],
+          "acceptUs": [107275, 92605, 57040, 190009, 149470, 111869, 76396, 44150, 115168, 75494, 39658, 110862, 447652, 319507, 194860, 69608, 380745, 174188, 146483, 309573, 65720, 327153, 127797, 662586, 550329, 273401, 321278, 613119, 498739, 249577, 591427, 468120],
+          "campaignCommitted": 30,
+          "campaignEnd": 32,
+          "api": {
+            "n": 32,
+            "p50Us": 13892,
+            "p95Us": 90352,
+            "maxUs": 158768
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 174188,
+            "p95Us": 613119,
+            "maxUs": 662586
+          },
+          "jdbcSamplesNs": [
+            [25291292, 13748458, 12254041, 1494417, 3170416, 15292, 1728458, 1974917, 1242583, 879875, 1412500],
+            [24626833, 22734541, 22135544, 4709, 12906459, 25041, 1975667, 2288500, 1489958, 1906000, 1089209],
+            [11278334, 10164542, 9624708, 7000, 2942417, 12625, 1293917, 1409000, 1268791, 967709, 1360916],
+            [21834167, 20125167, 19605249, 7666, 6389083, 17125, 4793791, 2307875, 996792, 1805958, 2971792],
+            [20396792, 19110625, 18590879, 2250, 3489833, 10125, 2975084, 2673250, 2039625, 4710709, 2297792],
+            [11746542, 10522917, 10101250, 4875, 2771875, 27250, 1539458, 1999500, 924208, 1137166, 1464792],
+            [13272875, 11664250, 11057419, 5250, 4010125, 15500, 1256793, 1516709, 1383541, 1006167, 1471750],
+            [9849167, 8121084, 7792292, 5833, 2996208, 10292, 1680375, 1115916, 536542, 574667, 711208],
+            [8403958, 7176625, 6811750, 11333, 2110625, 19875, 1708291, 1081792, 615458, 458667, 647167],
+            [10135500, 8832042, 8322752, 5917, 2951209, 13292, 1359250, 1455750, 820875, 515125, 865083],
+            [10742959, 9197417, 8819664, 6375, 3689042, 9333, 1179292, 1308500, 674125, 973625, 679666],
+            [11714833, 10355958, 9831790, 5458, 2929458, 17917, 1415541, 1436708, 1638458, 1014125, 1090209],
+            [9593667, 8550958, 8012459, 4833, 3104042, 9833, 874000, 1009834, 988084, 709625, 1064708],
+            [10934625, 9828291, 9472625, 4834, 4428750, 7541, 1167333, 1186584, 700958, 833834, 888291],
+            [9392041, 8206708, 7871711, 4792, 2692000, 11000, 1266042, 1497875, 687167, 653417, 858375],
+            [10372083, 8871250, 8482084, 3042, 2719625, 10209, 1461917, 1172417, 781458, 830416, 1258000],
+            [133857167, 114482083, 112236959, 11750, 51079334, 87208, 12735959, 7787500, 1844667, 9375916, 22772417],
+            [75278000, 68269166, 67652624, 8875, 8582542, 15917, 19892750, 9996375, 5582291, 11296583, 12014000],
+            [12002541, 10715584, 10310416, 5542, 4094750, 7708, 1305167, 1382459, 776791, 893791, 1559792],
+            [24848000, 23640667, 22927127, 5417, 6473459, 10250, 3634084, 2720167, 1856416, 2293500, 5240834],
+            [9689500, 7766333, 7377499, 7375, 2271792, 8292, 1342166, 1139500, 674833, 999417, 752791],
+            [14581584, 12912083, 12354208, 6792, 2483916, 9958, 1664917, 3746458, 1172583, 1522041, 1394292],
+            [12172625, 10393917, 8756374, 8125, 2133625, 8833, 1463125, 1503125, 703541, 1311583, 1196000],
+            [12579583, 9622542, 8486916, 4083, 3255625, 177208, 1519083, 1057334, 770333, 749875, 624958],
+            [9386958, 7433208, 6872917, 6583, 1843250, 17250, 1174667, 1360917, 977750, 698958, 551917],
+            [12978209, 11440708, 10997664, 4833, 3759792, 18333, 1293625, 2395792, 836250, 1312791, 1038875],
+            [89230667, 87663333, 87062582, 5375, 25176666, 23708, 12288959, 15260209, 6893084, 5863333, 21108000],
+            [13451375, 11396000, 10957250, 4292, 3438834, 13333, 1488626, 1654708, 964333, 1159292, 1944209],
+            [22348792, 20245292, 19519457, 7250, 7038834, 19333, 3474668, 3263333, 1592625, 1705833, 1987583],
+            [19142333, 17307791, 16684003, 7000, 4798542, 18500, 1318750, 1310917, 1193084, 6687084, 985375],
+            [17769459, 15388167, 14690709, 8791, 2997667, 19083, 4066333, 3449708, 1543625, 972834, 1266709],
+            [15863125, 14830667, 14414084, 3291, 5522375, 9458, 1663834, 2192167, 1575292, 962083, 2304666]
+          ]
+        },
+        "recovered": {
+          "count": 32,
+          "elapsedMs": 5257,
+          "calls": 168,
+          "receipts": 168,
+          "offsets": [54, 59, 55],
+          "apiUs": [80557, 21952, 14646, 13964, 11378, 14719, 12048, 10429, 20989, 9561, 10169, 13090, 12138, 21357, 10280, 14309, 15201, 12047, 17829, 29537, 28193, 19749, 12655, 28115, 33883, 42357, 17186, 13475, 10851, 11780, 13519, 11390],
+          "acceptUs": [191915, 335722, 134119, 104898, 446095, 344814, 152770, 68880, 144866, 492187, 384769, 286224, 510909, 403414, 280197, 154672, 128776, 517521, 395978, 137692, 120368, 591459, 536054, 189145, 389935, 183439, 150571, 295919, 91012, 542034, 306527, 177596],
+          "campaignCommitted": 33,
+          "campaignEnd": 33,
+          "api": {
+            "n": 32,
+            "p50Us": 13964,
+            "p95Us": 42357,
+            "maxUs": 80557
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 280197,
+            "p95Us": 542034,
+            "maxUs": 591459
+          },
+          "jdbcSamplesNs": [
+            [74741833, 58699834, 57158916, 5461583, 24631750, 76917, 4880417, 2810916, 1247666, 1296667, 16343125],
+            [21130834, 20069250, 19727539, 4666, 3463458, 11917, 1135666, 2180666, 1303166, 1038667, 5057167],
+            [13833417, 12372583, 12002501, 5458, 3889542, 18417, 2379167, 1647875, 1621042, 1024417, 1185542],
+            [13231791, 11887625, 11421833, 5833, 4546084, 9375, 1696874, 1886000, 602167, 891042, 1534417],
+            [10453208, 9003875, 8686167, 5250, 3443375, 19208, 1354083, 1330083, 772042, 524458, 1053167],
+            [13657167, 12212625, 11820749, 5834, 6362791, 19125, 1642124, 984625, 797042, 973708, 814083],
+            [11118417, 10024583, 9381791, 4625, 2692042, 29458, 1182625, 1367541, 1440167, 1127208, 1198833],
+            [9387792, 7662792, 7294166, 4666, 2204250, 14750, 1286500, 934167, 606625, 700667, 1306417],
+            [18720959, 17009042, 16478000, 8208, 3985916, 15875, 1903417, 1730250, 1016708, 5585666, 1906875],
+            [8799000, 7777417, 7511374, 5292, 2521416, 8416, 1630375, 1042958, 814125, 826875, 507250],
+            [9427458, 8456834, 8091168, 4584, 2596833, 14042, 1328417, 1406084, 704125, 809625, 945208],
+            [11987292, 10881583, 10496375, 5333, 3391500, 10125, 1275542, 1161792, 718166, 745083, 2998375],
+            [11277666, 9936625, 9432415, 4625, 2637708, 16875, 1278750, 1470958, 1451041, 1125000, 1183792],
+            [20234667, 18053583, 17398539, 7583, 5437833, 16750, 2993250, 2734208, 2318500, 1505625, 2022500],
+            [9540708, 8154917, 7765794, 8500, 3217625, 19209, 1322167, 903417, 656542, 659917, 726250],
+            [13414958, 11975333, 11418169, 7000, 3419000, 10125, 1564916, 2198334, 927167, 1584334, 1406250],
+            [13050458, 10358958, 9760084, 5916, 2273084, 13334, 1837707, 1446667, 1103166, 1061334, 1649417],
+            [11254375, 9866625, 9342039, 5125, 2351166, 18834, 1851708, 1310750, 1358834, 1054416, 1062291],
+            [16897625, 15597250, 15142999, 4541, 3850000, 15708, 1621792, 1891125, 1121541, 1010042, 5354541],
+            [27640500, 24769333, 23942668, 8167, 6530916, 24000, 2124626, 6236792, 5131125, 1513459, 1863959],
+            [26303917, 24370583, 23864624, 5708, 15076917, 23958, 2101166, 1112666, 1000042, 1610708, 2596500],
+            [17990500, 16054458, 15357375, 5208, 6499541, 22292, 2031626, 1852667, 1363333, 1194375, 1980167],
+            [11294083, 9730916, 9203998, 5333, 3119708, 29834, 1472291, 1092375, 742542, 1093750, 1350666],
+            [26464083, 24545750, 23924127, 8375, 6411084, 21084, 4408500, 3613417, 3565834, 2235458, 2447833],
+            [32773958, 31128875, 30449249, 9042, 3374916, 18958, 8803166, 10698542, 4101625, 1498792, 1675958],
+            [36408625, 32455709, 31654710, 14375, 7754959, 20834, 7386542, 2673833, 8443958, 2513834, 2455042],
+            [15844541, 12959209, 12421376, 16750, 3202666, 20917, 2252875, 1807042, 1210084, 2411750, 1225375],
+            [12254375, 10625042, 10171209, 6709, 2543750, 35625, 1881541, 1690875, 831500, 1565917, 1302666],
+            [10005833, 8833833, 8358458, 7708, 2754542, 12458, 1233207, 716334, 709959, 1168584, 1531083],
+            [10517875, 9115000, 8638957, 4458, 2395042, 62708, 1867500, 1351041, 1281250, 819541, 593125],
+            [12403333, 10970959, 10350583, 5375, 2400125, 31875, 1668749, 2410833, 1000625, 1094708, 1389750],
+            [10335834, 8638875, 8106626, 7167, 1979500, 12792, 1620333, 1296500, 906875, 635125, 1298666]
+          ]
+        }
+      }
+    },
+    {
+      "normalMs": 43177,
+      "exitCode": 137,
+      "requestMs": 19,
+      "startMs": 41,
+      "responseMs": 53,
+      "publishedMs": 126,
+      "assignmentMs": 8703,
+      "killToAcceptUs": 17096302,
+      "createToAcceptUs": 17076958,
+      "startToAcceptUs": 17054456,
+      "releasedMs": 17115,
+      "commitMs": 17263,
+      "before": 31,
+      "after": 32,
+      "final": 33,
+      "calls": 33,
+      "run": 4,
+      "pending": {
+        "waitingMs": 8851,
+        "holdMs": 6048,
+        "registerMs": 14900,
+        "visibleMs": 15763,
+        "visibilityWindowUs": 12299,
+        "registerToAcceptUs": 2196257,
+        "visibleToAcceptUs": 1332912,
+        "blockedOffset": 30,
+        "queuedEnd": 32,
+        "registrationObservationUs": 863345,
+        "maxDbCommitToAcceptUs": 1345211
+      },
+      "assignmentToAcceptUs": 8393302,
+      "joinToAcceptUs": 8679302,
+      "withinTenSeconds": false,
+      "marginUs": -7096302,
+      "initialAssignment": {
+        "initialA": 2,
+        "initialB": 1,
+        "generation": 2,
+        "beforeA": 2,
+        "beforeB": 1,
+        "generationA": 2,
+        "generationB": 2
+      },
+      "beforeStop": {
+        "generation": 2,
+        "changes": 0,
+        "joins": 0,
+        "ownerBeats": 133,
+        "standbyBeats": 134,
+        "windowMs": 67350,
+        "heartbeatRequestBytes": 54735
+      },
+      "kafkaLink": {
+        "oneWayMs": 50,
+        "probeMedianUs": 111093,
+        "ownerBeats": 133,
+        "standbyBeats": 168,
+        "lastOwnerBeatToStopMs": 10,
+        "standbyJoinMs": 8417
+      },
+      "readLoad": {
+        "clients": 8,
+        "normalGets": 257843,
+        "beforeStopGets": 383849,
+        "stoppedGets": 104254,
+        "stoppedMs": 17096,
+        "totalGets": 528635,
+        "totalMs": 89732
+      },
+      "realTime": {
+        "warmup": {
+          "count": 8,
+          "elapsedMs": 1737,
+          "calls": 8,
+          "receipts": 8,
+          "offsets": [6, 2, 0],
+          "apiUs": [235680, 21596, 29374, 23472, 31675, 76763, 25521, 45262],
+          "acceptUs": [560711, 417783, 323272, 505597, 229663, 685499, 582950, 459178],
+          "campaignCommitted": 30,
+          "campaignEnd": 30,
+          "api": {
+            "n": 8,
+            "p50Us": 29374,
+            "p95Us": 235680,
+            "maxUs": 235680
+          },
+          "toReceipt": {
+            "n": 8,
+            "p50Us": 459178,
+            "p95Us": 685499,
+            "maxUs": 685499
+          },
+          "jdbcSamplesNs": [
+            [130325625, 37504125, 24007123, 29584, 4766083, 110500, 3430250, 7631208, 1566125, 2481292, 2421708],
+            [19434292, 16021167, 14881207, 28500, 5350125, 25375, 1813542, 1968458, 1474917, 991208, 2456166],
+            [26860166, 24660083, 22915250, 20625, 5427917, 39292, 5289042, 4893250, 2345167, 2251042, 1660791],
+            [22397250, 20393209, 19572166, 29584, 4319666, 14542, 3511582, 3682875, 3366291, 1460667, 2631000],
+            [29030750, 26529500, 25413291, 30167, 4907250, 30625, 9047333, 4413125, 1362792, 1719666, 3477833],
+            [74579750, 72197792, 70865249, 36541, 30910166, 20375, 7550125, 12327291, 7424750, 6454209, 5367583],
+            [24305750, 21629375, 20882210, 23458, 6802542, 18625, 3598749, 5160500, 1488459, 1422250, 1949167],
+            [43239625, 38821375, 37371541, 22084, 3489500, 18292, 10929251, 5488833, 4459916, 7104166, 5115667]
+          ]
+        },
+        "baseline": {
+          "count": 32,
+          "elapsedMs": 5324,
+          "calls": 40,
+          "receipts": 40,
+          "offsets": [16, 11, 13],
+          "apiUs": [23329, 15960, 12585, 12379, 13029, 17383, 25536, 16777, 15939, 14028, 17395, 13538, 17102, 19450, 17467, 12527, 15921, 17647, 13193, 13889, 12034, 19863, 42096, 23202, 25863, 16051, 21570, 15001, 27103, 38430, 18784, 15144],
+          "acceptUs": [140194, 115883, 92259, 445119, 331145, 233960, 306869, 98587, 70780, 151441, 119270, 91483, 361484, 151667, 449172, 332015, 59654, 140031, 117758, 78023, 466651, 243218, 334299, 91606, 91414, 64722, 158330, 168078, 122025, 465299, 339584, 232172],
+          "campaignCommitted": 30,
+          "campaignEnd": 30,
+          "api": {
+            "n": 32,
+            "p50Us": 16777,
+            "p95Us": 38430,
+            "maxUs": 42096
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 151441,
+            "p95Us": 465299,
+            "maxUs": 466651
+          },
+          "jdbcSamplesNs": [
+            [21617750, 18980208, 12468085, 1000667, 3673292, 19209, 1575500, 2032625, 1572709, 793625, 1287000],
+            [14856958, 13140000, 12042332, 20458, 2893875, 18167, 2145584, 2444958, 1392959, 1122791, 1449500],
+            [11675542, 9518167, 8843082, 27833, 2370083, 11917, 1508417, 1709542, 710041, 967875, 1281500],
+            [11270042, 9840833, 9227958, 14458, 3088417, 10042, 1437667, 1189375, 1032875, 983208, 1153875],
+            [11438833, 9330959, 8825124, 13625, 3018875, 25208, 1772625, 1280333, 806041, 896375, 784334],
+            [15451375, 13626250, 12776667, 22583, 3686792, 14417, 2228459, 1574500, 2283417, 1227208, 1380666],
+            [23583208, 20653875, 19739460, 30500, 8945500, 25167, 3703041, 2104917, 1775750, 1389042, 1321000],
+            [14805584, 13057125, 12308375, 7583, 5214209, 23667, 2145583, 1507041, 593917, 1370333, 1102333],
+            [14715458, 12698083, 11502667, 7833, 3429792, 16708, 1898458, 1681625, 1002958, 1567208, 1424167],
+            [12904500, 10410375, 9746834, 10792, 3877208, 20958, 1918833, 1153250, 1053292, 602250, 876667],
+            [16106000, 14365333, 13487043, 10292, 3026375, 12833, 1492791, 3814125, 1258000, 1690917, 1659000],
+            [12193042, 9931500, 9349497, 8375, 2847708, 31542, 1791749, 914500, 778709, 853750, 1858625],
+            [15606250, 13706625, 12879123, 7875, 2960958, 10833, 2742041, 2304125, 1071625, 1526875, 1883583],
+            [18033000, 15326459, 14546708, 10250, 7100500, 13416, 1827250, 2031666, 854958, 935125, 1365000],
+            [15691875, 13414750, 12690542, 7750, 3817208, 15083, 2100209, 1788250, 914208, 2335708, 1071083],
+            [11329625, 9598625, 9144247, 9417, 2934291, 34125, 1582625, 1385833, 1039416, 805333, 1138500],
+            [14467292, 12193917, 11311414, 11083, 2901042, 16416, 1537041, 2201583, 1757208, 941500, 1534875],
+            [16487250, 14229375, 13472791, 7583, 2725834, 16333, 2020667, 2539875, 2530125, 1838542, 1466458],
+            [12555708, 11348625, 10847331, 9791, 2823125, 15209, 1724124, 1862541, 738083, 1593958, 1832958],
+            [12580167, 10342709, 9661542, 44417, 3086125, 20208, 2305082, 1674958, 653292, 663875, 979083],
+            [11071084, 9661875, 9035791, 8667, 2486291, 10333, 1824208, 1563833, 890500, 982667, 977458],
+            [18439583, 16143917, 15253126, 12083, 5729708, 13792, 2765043, 2370042, 1028917, 1456292, 1385917],
+            [40965625, 38946375, 38144289, 12291, 6933917, 15583, 14865249, 7926666, 3520167, 2645333, 1710041],
+            [22232083, 20143334, 18927085, 22750, 4676750, 26542, 5161251, 2706625, 1383000, 1930208, 1765167],
+            [23504042, 20136792, 19420875, 17750, 8294917, 22792, 2896708, 2929292, 2208125, 1177833, 1528750],
+            [14671041, 12232583, 11551417, 9541, 3109459, 21500, 2140459, 1794334, 1044834, 634333, 2481083],
+            [19268792, 15580959, 14795877, 11333, 5268917, 25167, 2605833, 1810084, 1666625, 1489459, 1545250],
+            [13674625, 11803500, 11237211, 8042, 3899416, 32875, 1768126, 1113417, 1343917, 1561542, 1233750],
+            [22501084, 20032458, 19215082, 11875, 5649291, 23500, 3452333, 3955375, 1663375, 1761833, 2157291],
+            [36856709, 34688125, 33800832, 12833, 11440125, 12125, 2300333, 5738542, 2805167, 3262375, 7698166],
+            [17230625, 15235625, 14356418, 10542, 3278042, 24292, 3112500, 2672666, 1935250, 1297625, 1510042],
+            [13982000, 12264875, 11594541, 10167, 2803125, 24667, 2346666, 2135584, 1733208, 1015708, 1083666]
+          ]
+        },
+        "ownerWaiting": {
+          "count": 32,
+          "elapsedMs": 5529,
+          "calls": 72,
+          "receipts": 72,
+          "offsets": [21, 23, 28],
+          "apiUs": [14690, 15650, 13471, 14434, 14088, 10636, 15892, 11089, 12928, 12087, 11255, 13268, 32359, 100008, 23614, 17188, 14497, 11331, 18968, 18172, 23619, 12323, 13503, 27876, 14899, 15693, 30546, 18929, 26514, 34318, 15561, 14926],
+          "acceptUs": [118525, 89381, 82462, 44207, 426033, 305108, 65636, 415067, 294510, 301034, 81120, 66443, 423741, 328298, 361657, 158376, 611225, 397511, 344291, 463956, 348942, 90079, 467301, 342683, 217566, 575502, 514333, 191218, 262345, 155742, 95639, 436872],
+          "campaignCommitted": 30,
+          "campaignEnd": 31,
+          "api": {
+            "n": 32,
+            "p50Us": 14926,
+            "p95Us": 34318,
+            "maxUs": 100008
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 301034,
+            "p95Us": 575502,
+            "maxUs": 611225
+          },
+          "jdbcSamplesNs": [
+            [13184250, 10952209, 10296961, 935542, 2746417, 22750, 1952084, 1290584, 950500, 942416, 1118875],
+            [14464208, 12443250, 11659748, 8000, 3411166, 15500, 2297292, 1825958, 1086666, 1426042, 1195250],
+            [12496958, 10512167, 9889293, 9334, 3398375, 120417, 1528999, 1825208, 900708, 927625, 924000],
+            [13547791, 11875666, 11253705, 7208, 3104333, 12166, 1627250, 1410083, 2299708, 1309958, 1084417],
+            [12914459, 10959667, 10376166, 8042, 3171291, 9250, 1570250, 1067709, 1489916, 1314875, 1336375],
+            [9702583, 8093500, 7562127, 7959, 2154041, 17917, 1066792, 1610792, 624125, 655583, 1140875],
+            [14917042, 13408875, 12688041, 8333, 3816125, 18084, 1584626, 1912208, 872083, 737041, 3347000],
+            [10148792, 8632667, 8129501, 10042, 2909583, 9666, 1523293, 1210333, 620375, 805459, 783583],
+            [11894417, 10469041, 9798374, 7709, 3446584, 16625, 1482666, 1529500, 926167, 689083, 1314125],
+            [11145541, 9526417, 9071751, 11417, 2958167, 9334, 1241167, 1260042, 973875, 1301125, 1052958],
+            [10497750, 8843250, 8450833, 6375, 3213083, 31208, 1092042, 1597625, 693583, 669708, 916167],
+            [11984792, 10041459, 9442670, 11125, 3272708, 24416, 1678418, 1295500, 912584, 1110542, 853625],
+            [31046500, 29231500, 28544291, 10750, 11885542, 22167, 2934582, 4100000, 2008167, 3616459, 3619750],
+            [98619417, 96998542, 96124080, 8750, 5269000, 15333, 40148748, 7250625, 2094083, 37091125, 3716625],
+            [22407292, 19584208, 18795375, 11250, 4434792, 24250, 8248000, 1255083, 1538375, 1445042, 1421958],
+            [16161042, 14209750, 13620294, 5959, 4731666, 69042, 3070250, 1742625, 1500708, 1011792, 1234333],
+            [13469250, 11558000, 10979788, 6833, 4491958, 19541, 1500083, 1678916, 825625, 770916, 1310500],
+            [10450167, 9008167, 8401207, 7166, 2294584, 10125, 1374208, 1960958, 1088375, 779708, 491666],
+            [17178208, 14930166, 14243710, 12375, 4835500, 17708, 2343583, 2978000, 1068875, 1607708, 1049750],
+            [16508791, 14092792, 13308377, 30167, 3322667, 13500, 3697500, 2256708, 1486084, 1013167, 1041583],
+            [22174583, 20111166, 19603169, 10834, 9697667, 18416, 4030251, 1271834, 757458, 1923625, 1303459],
+            [11118583, 9569042, 9105293, 11250, 2358250, 9958, 1446293, 1718833, 1319375, 671333, 1187292],
+            [12082750, 10141250, 9679044, 8542, 3089542, 8792, 1560792, 1570250, 1180542, 1081917, 889417],
+            [26357375, 22815250, 21195082, 12167, 5755375, 20334, 3302874, 3221083, 2480166, 2724125, 3170584],
+            [13787500, 11755583, 11149624, 7958, 4036041, 12042, 2051458, 1661917, 1163750, 854750, 1010333],
+            [14528167, 12944084, 12437250, 6041, 4359542, 17125, 1187500, 1234291, 2618417, 1340125, 1444708],
+            [29645584, 28412000, 27844961, 7541, 10424042, 15167, 2553585, 10945667, 842500, 749334, 1906833],
+            [18065417, 16738292, 15992460, 7166, 3838833, 8833, 3759417, 2199334, 1769459, 1877667, 1959167],
+            [22753625, 20529292, 19801830, 7916, 7410750, 14916, 3433833, 3128333, 1416916, 2634875, 1442416],
+            [30648416, 27360375, 26581123, 70875, 9526167, 9958, 3200666, 5770625, 2497709, 2005583, 3148541],
+            [13913166, 12021250, 11355710, 7084, 3718375, 14083, 1734125, 1504625, 1093875, 1236875, 1645459],
+            [12981333, 11148083, 10501585, 10959, 2610209, 12667, 2137916, 2262708, 1210250, 1325834, 550083]
+          ]
+        },
+        "takeover": {
+          "count": 32,
+          "elapsedMs": 5722,
+          "calls": 104,
+          "receipts": 104,
+          "offsets": [29, 35, 40],
+          "apiUs": [28021, 10896, 9662, 12102, 10184, 9256, 14729, 13758, 11172, 15485, 9848, 28716, 41257, 27609, 29202, 15210, 19611, 11264, 21856, 18479, 20979, 20668, 13240, 18684, 11695, 31274, 9961, 13909, 11624, 10991, 10649, 25661],
+          "acceptUs": [80013, 305839, 111082, 240709, 39338, 119425, 483888, 361177, 229664, 782709, 404219, 363067, 683880, 467195, 409172, 716835, 597658, 306210, 191562, 490388, 405185, 203487, 561335, 440455, 205375, 573514, 445495, 215851, 585943, 535270, 419944, 619264],
+          "campaignCommitted": 30,
+          "campaignEnd": 32,
+          "api": {
+            "n": 32,
+            "p50Us": 13909,
+            "p95Us": 31274,
+            "maxUs": 41257
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 405185,
+            "p95Us": 716835,
+            "maxUs": 782709
+          },
+          "jdbcSamplesNs": [
+            [25278583, 17703208, 16058331, 1415917, 3389542, 16083, 1621874, 3566541, 1082917, 1982791, 2685125],
+            [10042750, 8443000, 7944793, 8792, 2578500, 9375, 1342625, 1086792, 751125, 984708, 917834],
+            [8666000, 6919084, 6479586, 6834, 1704708, 9500, 871000, 1121625, 869000, 814375, 845125],
+            [11258375, 9853084, 9295789, 7417, 3473167, 21333, 1540458, 1589875, 1050208, 582083, 769916],
+            [9403667, 7706875, 7379336, 19000, 3240000, 10000, 1171875, 848459, 807834, 510459, 606542],
+            [8447084, 7209708, 6893207, 6542, 2225416, 8959, 1226708, 1038833, 953500, 556750, 719250],
+            [13416041, 11084125, 10341878, 9000, 3625250, 18667, 1544792, 1243792, 1153333, 766500, 1603959],
+            [12824833, 11362000, 10950293, 7750, 2360458, 10042, 1277668, 4646834, 747458, 635750, 997083],
+            [10415958, 8775500, 8343084, 8333, 3166000, 12167, 1279750, 1162958, 773042, 650708, 988500],
+            [14532208, 12959208, 12623123, 4834, 3001458, 11459, 2666040, 1672666, 857250, 1478708, 2737792],
+            [9031584, 7860291, 7518377, 7459, 2677000, 9417, 1246626, 1017250, 911750, 616250, 816125],
+            [27261250, 24887125, 23922918, 9375, 11249708, 23166, 4214001, 3441333, 1670208, 1530459, 1236250],
+            [40203834, 38263750, 37100541, 8833, 13085250, 18166, 4104042, 2890750, 3796875, 3559250, 8904041],
+            [25875792, 22165916, 21247498, 75083, 5111958, 20917, 4126374, 3966708, 2641708, 1523584, 3375208],
+            [27800708, 25608167, 24849455, 10042, 8799750, 17583, 3365625, 4226083, 2609125, 2950916, 2246375],
+            [14054834, 11939292, 11180499, 12625, 2743000, 11416, 1496292, 1436333, 1497208, 1715417, 1906208],
+            [18230625, 16762417, 16190252, 6459, 5791042, 14500, 2257709, 2282416, 1408709, 990167, 3075375],
+            [10486875, 9188625, 8444083, 6208, 2444916, 11084, 1350874, 1627083, 758000, 967625, 894500],
+            [19969167, 17784875, 17058458, 12958, 6826292, 16958, 2618291, 2356959, 2127542, 1156500, 1550000],
+            [17310417, 15622583, 14893419, 10667, 5320292, 13917, 2855251, 1677416, 1741750, 1832750, 871209],
+            [19960250, 18221500, 17461582, 9333, 8867667, 10458, 1413168, 1289208, 939625, 863583, 3677667],
+            [19692583, 18180708, 17610873, 6250, 8536458, 13833, 2302791, 2850125, 1237917, 1320375, 1012416],
+            [12060083, 10624208, 10172250, 11458, 3722167, 10833, 1277584, 1112667, 1039625, 1012375, 1540958],
+            [17440458, 15285833, 14659874, 7084, 4264916, 16958, 2148000, 2150625, 3291583, 940541, 924292],
+            [10864333, 9691333, 9099749, 5292, 2410458, 9417, 1235999, 1839666, 1314917, 1190542, 755708],
+            [29834125, 25795500, 24993291, 7791, 6460750, 8292, 1955374, 3435041, 6187375, 3849500, 2421459],
+            [9235667, 7951292, 7649248, 4292, 3114334, 12583, 1850416, 1130542, 408041, 269916, 692208],
+            [12770917, 11054375, 10512835, 12250, 3680750, 11792, 2111000, 1387584, 706792, 1117584, 1235416],
+            [10358291, 8806708, 8240666, 5916, 1988875, 9042, 1435708, 1648166, 843250, 1062833, 933542],
+            [10275916, 9038917, 8659206, 4583, 3960416, 15625, 1556582, 1108708, 574375, 594375, 630167],
+            [9898250, 8564458, 8168543, 5750, 3316750, 14709, 1060959, 1263625, 663250, 872958, 673250],
+            [24274250, 22016917, 20870292, 7792, 5883792, 13333, 5264250, 2743041, 2190208, 1896834, 1857500]
+          ]
+        },
+        "standbyWaiting": {
+          "count": 32,
+          "elapsedMs": 5172,
+          "calls": 136,
+          "receipts": 136,
+          "offsets": [40, 44, 52],
+          "apiUs": [25640, 20359, 16247, 61471, 23620, 17548, 11315, 11693, 9113, 19570, 10644, 11126, 9313, 21739, 8870, 16139, 11276, 13166, 12050, 18964, 13383, 11433, 14371, 12357, 10907, 43955, 11147, 19309, 21309, 18387, 15856, 9889],
+          "acceptUs": [142127, 113543, 462556, 231588, 187828, 90406, 57818, 134821, 542019, 315668, 187602, 578334, 335183, 215306, 319578, 123403, 513526, 426175, 300049, 173428, 259273, 61031, 134114, 104999, 353879, 150196, 113706, 78354, 333110, 131811, 265916, 74528],
+          "campaignCommitted": 30,
+          "campaignEnd": 32,
+          "api": {
+            "n": 32,
+            "p50Us": 13383,
+            "p95Us": 43955,
+            "maxUs": 61471
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 187602,
+            "p95Us": 542019,
+            "maxUs": 578334
+          },
+          "jdbcSamplesNs": [
+            [23411917, 17680000, 13135876, 974625, 2009875, 18750, 2135167, 3776125, 1317750, 1276125, 1192625],
+            [18377625, 16383333, 15780500, 7833, 5576083, 20625, 2717917, 2813291, 1393958, 656000, 2311583],
+            [14524166, 12969917, 12296498, 5416, 4691292, 160458, 2219917, 1876375, 855250, 929333, 1226750],
+            [59096334, 56160916, 55305083, 7292, 24323708, 25750, 8779041, 7146875, 4170208, 4222917, 5905666],
+            [22892250, 21548750, 20380335, 4417, 7483000, 8334, 2444166, 2681625, 2290000, 2052500, 3002000],
+            [16677500, 15256042, 14725336, 5541, 4129584, 17125, 2388584, 1695667, 1798334, 1315083, 2856500],
+            [10526292, 9176833, 8517670, 4125, 3055000, 12584, 1444834, 1065750, 560792, 633875, 1556625],
+            [10431000, 8712708, 8215334, 7750, 1952167, 8750, 1511708, 1295667, 692875, 1045375, 1439042],
+            [8079791, 7011708, 6476665, 4792, 1760250, 9625, 1028667, 668625, 635708, 1061083, 985375],
+            [17996375, 15264458, 14125667, 11208, 5838917, 13458, 1940375, 2141000, 1189000, 1234958, 1429083],
+            [9796583, 8360083, 7868998, 8000, 2491458, 8750, 1372458, 1525000, 700458, 695125, 839792],
+            [10250250, 8665416, 8390875, 5500, 3675375, 15750, 1257251, 1072875, 362959, 627000, 1242291],
+            [8528583, 7350625, 7031460, 5166, 2394792, 8583, 1067875, 734542, 456500, 1106250, 1092875],
+            [20200166, 18281917, 17297375, 5791, 4353042, 30542, 2018500, 2424333, 1486292, 4004167, 2603209],
+            [8078875, 7002042, 6716042, 4000, 2107083, 12125, 1080167, 1090708, 681541, 835583, 791250],
+            [15016625, 13606375, 13022206, 4959, 4276958, 17834, 1958666, 1698916, 1953583, 1380250, 1445333],
+            [10322667, 8855625, 8430041, 4750, 2814583, 14500, 1193167, 1404083, 925042, 867542, 915000],
+            [12141166, 11030375, 10441749, 6083, 2282667, 7458, 1835167, 2411166, 1410875, 991875, 1119833],
+            [11103334, 9624292, 9126458, 1005750, 2216375, 6958, 1226835, 1362833, 1161041, 1120625, 722500],
+            [18010375, 16261084, 15916294, 5417, 2875708, 14334, 8403126, 1327709, 1065541, 918958, 1130459],
+            [12308625, 10636792, 10117375, 5583, 3805750, 13667, 1703959, 1169208, 760417, 1230000, 1140292],
+            [10370583, 8977709, 8431249, 12250, 2726541, 13417, 1733458, 1337291, 614250, 933334, 748125],
+            [13322625, 11866791, 10234709, 5042, 4363458, 18833, 1748833, 1193792, 835250, 817625, 986833],
+            [11335792, 9024459, 8093040, 5167, 2857791, 147541, 1188083, 1049458, 695625, 759875, 1112041],
+            [9922083, 8515042, 8065167, 5000, 2978875, 22708, 1017375, 790959, 1130084, 655417, 1269208],
+            [38738875, 35778084, 34280540, 8667, 3078792, 14875, 5295041, 13178542, 6302041, 2595125, 3302375],
+            [10248041, 8651250, 8212041, 6916, 2263666, 10708, 1506083, 1429084, 824542, 1039375, 865667],
+            [18438416, 17094375, 16544917, 5000, 4949125, 42542, 1887708, 1743959, 1546458, 2129375, 3935292],
+            [20043959, 18377542, 17886416, 2411458, 4906875, 16416, 2577084, 2384250, 1640833, 2268333, 1422958],
+            [16474042, 14591666, 14225955, 4375, 5102583, 28291, 1634916, 860792, 805958, 4040833, 1538500],
+            [14825458, 12929417, 12378916, 4250, 3006625, 21709, 2190957, 1991000, 1838166, 1095834, 1830584],
+            [9075458, 7997958, 7572001, 4917, 2498458, 9792, 1034542, 973000, 801250, 1178209, 843291]
+          ]
+        },
+        "recovered": {
+          "count": 32,
+          "elapsedMs": 5235,
+          "calls": 168,
+          "receipts": 168,
+          "offsets": [51, 55, 62],
+          "apiUs": [36491, 10174, 11016, 19606, 12449, 15750, 14015, 15719, 10450, 10976, 10420, 9809, 14190, 11175, 18746, 12643, 100889, 19658, 23181, 11874, 9876, 13368, 9362, 12923, 9853, 16765, 9567, 13834, 9732, 10940, 9322, 9836],
+          "acceptUs": [172669, 131237, 91202, 326643, 129539, 248626, 56925, 412907, 281496, 52136, 293345, 89646, 337570, 123224, 544118, 318616, 266242, 607615, 528425, 333622, 243190, 133811, 105062, 477284, 346764, 119873, 88113, 51032, 397840, 266884, 134439, 152276],
+          "campaignCommitted": 33,
+          "campaignEnd": 33,
+          "api": {
+            "n": 32,
+            "p50Us": 11874,
+            "p95Us": 36491,
+            "maxUs": 100889
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 243190,
+            "p95Us": 544118,
+            "maxUs": 607615
+          },
+          "jdbcSamplesNs": [
+            [31873334, 18472583, 16998420, 1693000, 3376084, 30084, 3014833, 2626584, 1238125, 3079042, 1561208],
+            [9488333, 8402167, 8056456, 4667, 2519875, 9875, 1375875, 1124541, 668958, 1256083, 890416],
+            [9905750, 8744709, 8314708, 6792, 2039375, 11584, 1725875, 1805417, 793791, 812791, 899833],
+            [18024291, 16882041, 16435459, 7167, 7617500, 14708, 2432042, 1150208, 1825500, 2201875, 902792],
+            [11345541, 9719167, 9350086, 6042, 3460875, 10292, 1412583, 1198917, 811959, 736208, 1305167],
+            [14870667, 12786709, 12371668, 5000, 4554708, 10666, 1766167, 1509334, 1348750, 1544292, 1021125],
+            [12801500, 10299167, 9398791, 5417, 2200583, 28791, 1834583, 1453041, 853875, 863541, 1157333],
+            [14666125, 12908125, 11840167, 7583, 4978167, 17084, 1295958, 1390833, 953500, 1232208, 1065333],
+            [9815708, 8718875, 8315584, 4250, 2778625, 9125, 1450959, 1137875, 706750, 730833, 806458],
+            [10082333, 8533666, 8106248, 5583, 3192750, 10667, 1513666, 787041, 532500, 860500, 696083],
+            [9638000, 8575083, 8130085, 5209, 2645292, 8125, 1395333, 1403750, 951709, 783500, 567542],
+            [8645916, 6946458, 6614545, 5625, 2208875, 11042, 1216584, 1200375, 463417, 594667, 753292],
+            [13166750, 11769375, 11238082, 5458, 2791541, 17792, 1268376, 1976250, 1167833, 1788250, 1865708],
+            [10450417, 8993125, 8423750, 4583, 2600542, 7541, 1011541, 1294709, 1273833, 1193958, 765875],
+            [17307375, 15563584, 15053958, 5792, 4582041, 22833, 2409209, 2681292, 1653083, 1183125, 1999875],
+            [11529541, 9308208, 8785042, 4208, 2732208, 7917, 1274875, 1310000, 1364625, 917750, 926375],
+            [99110708, 97206875, 96531373, 9209, 35338042, 21208, 17871375, 7860500, 11874791, 7383416, 15777041],
+            [18491209, 17064083, 16597253, 6250, 4631167, 11417, 4232251, 1792250, 1686209, 1967875, 1859250],
+            [22061500, 19830667, 19267917, 6750, 3870042, 16042, 2548583, 2747292, 1137833, 1228166, 7431750],
+            [10738416, 9184709, 8838834, 6125, 3240417, 19875, 1450250, 1512417, 882584, 585958, 947250],
+            [9147583, 8006750, 7661541, 5000, 2313542, 10584, 1742875, 1197666, 737708, 808500, 676708],
+            [12234209, 10955834, 10551915, 5125, 3420833, 6958, 1344583, 1990959, 1324500, 1053083, 1206125],
+            [8703292, 7698292, 7283959, 4791, 2466584, 8750, 1393625, 915333, 513167, 861250, 905917],
+            [11791958, 10182584, 9679542, 5541, 3025375, 19916, 1375917, 1809666, 952667, 1320958, 771250],
+            [8981208, 7417041, 7108418, 5750, 2266042, 9375, 1132043, 1291500, 634084, 558375, 947541],
+            [15974000, 14493541, 13829294, 4666, 4075000, 19417, 1963167, 2153167, 3278625, 1044209, 877000],
+            [8366375, 7146250, 6853917, 5125, 2265250, 17042, 1094542, 1075833, 1193541, 463000, 577500],
+            [12600708, 10995500, 10313249, 5208, 3220750, 14917, 2501958, 1675250, 883083, 772166, 800125],
+            [9141625, 8143167, 7696417, 4708, 2310958, 15792, 1257375, 1160708, 627292, 864042, 1202333],
+            [10348459, 9261875, 8821625, 786584, 2604167, 16875, 1911917, 1146417, 727333, 697833, 717250],
+            [8472625, 7480500, 7104626, 5708, 2676709, 8250, 898542, 1083167, 757875, 650834, 777541],
+            [9058625, 8054292, 7680292, 6459, 2834458, 11833, 1550542, 817833, 835250, 659875, 740792]
+          ]
+        }
+      }
+    }
+  ],
+  "summary": {
+    "runs": 4,
+    "targets": 132,
+    "providerCalls": 132,
+    "uniqueMockReceipts": 132,
+    "matchedMysqlReceipts": 132,
+    "freshAfterExit": 4,
+    "withinTenSeconds": 0,
+    "withinTenSecondsFromCreate": 0,
+    "withinTenSecondsFromRegistration": 4,
+    "pending": {
+      "waitingMs": {
+        "min": 8659,
+        "median": 8762.5,
+        "max": 9104
+      },
+      "holdMs": {
+        "min": 6028,
+        "median": 6039.5,
+        "max": 6048
+      },
+      "registerMs": {
+        "min": 14690,
+        "median": 14811.5,
+        "max": 15133
+      },
+      "visibleMs": {
+        "min": 15594,
+        "median": 15721.0,
+        "max": 16029
+      },
+      "visibilityWindowUs": {
+        "min": 12299,
+        "median": 12405.0,
+        "max": 13740
+      },
+      "registrationObservationUs": {
+        "min": 863345,
+        "median": 899498.0,
+        "max": 955808
+      },
+      "registerToAcceptUs": {
+        "min": 1626823,
+        "median": 1784502.5,
+        "max": 2196257
+      },
+      "visibleToAcceptUs": {
+        "min": 731113,
+        "median": 854955.5,
+        "max": 1332912
+      },
+      "maxDbCommitToAcceptUs": {
+        "min": 744853,
+        "median": 867360.5,
+        "max": 1345211
+      }
+    },
+    "killToAcceptUs": {
+      "min": 16347336,
+      "median": 16698035.5,
+      "max": 17096302
+    },
+    "createToAcceptUs": {
+      "min": 16322113,
+      "median": 16674236.5,
+      "max": 17076958
+    },
+    "startToAcceptUs": {
+      "min": 16290884,
+      "median": 16649424.0,
+      "max": 17054456
+    },
+    "joinToAcceptUs": {
+      "min": 8186158,
+      "median": 8392624.5,
+      "max": 8679302
+    },
+    "assignmentToAcceptUs": {
+      "min": 7899158,
+      "median": 8097124.5,
+      "max": 8393302
+    },
+    "requestMs": {
+      "min": 19,
+      "median": 22.5,
+      "max": 27
+    },
+    "responseMs": {
+      "min": 46,
+      "median": 62.0,
+      "max": 76
+    },
+    "publishedMs": {
+      "min": 94,
+      "median": 122.5,
+      "max": 128
+    },
+    "assignmentMs": {
+      "min": 8380,
+      "median": 8556.0,
+      "max": 8861
+    },
+    "commitMs": {
+      "min": 16454,
+      "median": 16821.0,
+      "max": 17263
+    },
+    "standbyJoinMs": {
+      "min": 8073,
+      "median": 8271.0,
+      "max": 8574
+    },
+    "missingReceipts": 0,
+    "extraPosts": 0,
+    "duplicateAcceptances": 0,
+    "prematureCommitsObserved": 0,
+    "successfulGets": 1992650,
+    "getsWhileAwaitingAcceptance": 411364
+  },
+  "realtimeSummary": {
+    "includingWarmup": 672,
+    "measured": 640,
+    "whileCampaignUnconfirmed": 384,
+    "providerCalls": 672,
+    "uniqueMockReceipts": 672,
+    "matchedMysqlReceipts": 672,
+    "publishedOutbox": 672,
+    "committed": 672,
+    "retryRecords": 0,
+    "dlqRecords": 0,
+    "extraPosts": 0,
+    "missingReceipts": 0,
+    "duplicateAcceptances": 0,
+    "perPhase": {
+      "warmup": {
+        "api": {
+          "n": 32,
+          "p50Us": 23472,
+          "p95Us": 307913,
+          "maxUs": 333530
+        },
+        "toReceipt": {
+          "n": 32,
+          "p50Us": 417783,
+          "p95Us": 685499,
+          "maxUs": 767850
+        },
+        "apiOver50ms": 7,
+        "runsApiP95Within50ms": 0
+      },
+      "baseline": {
+        "api": {
+          "n": 128,
+          "p50Us": 19863,
+          "p95Us": 43792,
+          "maxUs": 331572
+        },
+        "toReceipt": {
+          "n": 128,
+          "p50Us": 300838,
+          "p95Us": 649728,
+          "maxUs": 1231778
+        },
+        "apiOver50ms": 5,
+        "runsApiP95Within50ms": 3
+      },
+      "ownerWaiting": {
+        "api": {
+          "n": 128,
+          "p50Us": 18089,
+          "p95Us": 118604,
+          "maxUs": 503342
+        },
+        "toReceipt": {
+          "n": 128,
+          "p50Us": 328298,
+          "p95Us": 800144,
+          "maxUs": 1152903
+        },
+        "apiOver50ms": 17,
+        "runsApiP95Within50ms": 2
+      },
+      "takeover": {
+        "api": {
+          "n": 128,
+          "p50Us": 13802,
+          "p95Us": 40227,
+          "maxUs": 105427
+        },
+        "toReceipt": {
+          "n": 128,
+          "p50Us": 255525,
+          "p95Us": 609084,
+          "maxUs": 782709
+        },
+        "apiOver50ms": 4,
+        "runsApiP95Within50ms": 3
+      },
+      "standbyWaiting": {
+        "api": {
+          "n": 128,
+          "p50Us": 15229,
+          "p95Us": 61471,
+          "maxUs": 226022
+        },
+        "toReceipt": {
+          "n": 128,
+          "p50Us": 148097,
+          "p95Us": 550329,
+          "maxUs": 662586
+        },
+        "apiOver50ms": 9,
+        "runsApiP95Within50ms": 2
+      },
+      "recovered": {
+        "api": {
+          "n": 128,
+          "p50Us": 13885,
+          "p95Us": 52119,
+          "maxUs": 288065
+        },
+        "toReceipt": {
+          "n": 128,
+          "p50Us": 264823,
+          "p95Us": 562252,
+          "maxUs": 623213
+        },
+        "apiOver50ms": 8,
+        "runsApiP95Within50ms": 3
+      }
+    },
+    "whileUnconfirmed": {
+      "api": {
+        "n": 384,
+        "p50Us": 15307,
+        "p95Us": 76474,
+        "maxUs": 503342
+      },
+      "toReceipt": {
+        "n": 384,
+        "p50Us": 255525,
+        "p95Us": 657734,
+        "maxUs": 1152903
+      },
+      "apiOver50ms": 30,
+      "phaseRunsApiP95Within50ms": 7,
+      "phaseRuns": 12
+    }
+  },
+  "admissionTiming": {
+    "measured": {
+      "n": 640,
+      "apiAbove50ms": 43,
+      "largestCount": {
+        "sqlNs": 542,
+        "commitNs": 80,
+        "autoNs": 5,
+        "otherServletNs": 10,
+        "outsideServletNs": 2,
+        "otherStoreNs": 1
+      },
+      "overHalfOfClientTimeCount": {
+        "acquireNs": 0,
+        "sqlNs": 38,
+        "commitNs": 7,
+        "releaseNs": 0,
+        "autoNs": 0,
+        "otherJdbcNs": 0,
+        "otherStoreNs": 0,
+        "otherServletNs": 2,
+        "outsideServletNs": 0
+      },
+      "negativeOutsideServletCount": 0,
+      "times": {
+        "apiNs": {
+          "p50Ns": 15760000,
+          "p95Ns": 64848000,
+          "maxNs": 503342000,
+          "sumNs": 15943813000
+        },
+        "serverNs": {
+          "p50Ns": 14467292,
+          "p95Ns": 60476708,
+          "maxNs": 500116625,
+          "sumNs": 14687325073
+        },
+        "storeNs": {
+          "p50Ns": 12478083,
+          "p95Ns": 56285333,
+          "maxNs": 492637375,
+          "sumNs": 13016475056
+        },
+        "jdbcNs": {
+          "p50Ns": 11731041,
+          "p95Ns": 54873788,
+          "maxNs": 484666666,
+          "sumNs": 12530559425
+        },
+        "acquireNs": {
+          "p50Ns": 7875,
+          "p95Ns": 207792,
+          "maxNs": 5461583,
+          "sumNs": 59668159
+        },
+        "sqlNs": {
+          "p50Ns": 5781916,
+          "p95Ns": 24824959,
+          "maxNs": 351594583,
+          "sumNs": 6077847760
+        },
+        "commitNs": {
+          "p50Ns": 3501166,
+          "p95Ns": 17907667,
+          "maxNs": 95313917,
+          "sumNs": 4004473655
+        },
+        "releaseNs": {
+          "p50Ns": 16792,
+          "p95Ns": 46000,
+          "maxNs": 900625,
+          "sumNs": 15104416
+        },
+        "autoNs": {
+          "p50Ns": 1858958,
+          "p95Ns": 10256166,
+          "maxNs": 59870750,
+          "sumNs": 2093441195
+        },
+        "otherJdbcNs": {
+          "p50Ns": 351042,
+          "p95Ns": 829749,
+          "maxNs": 9796707,
+          "sumNs": 280024240
+        },
+        "otherStoreNs": {
+          "p50Ns": 606542,
+          "p95Ns": 1494417,
+          "maxNs": 13034210,
+          "sumNs": 485915631
+        },
+        "otherServletNs": {
+          "p50Ns": 1755666,
+          "p95Ns": 4939499,
+          "maxNs": 85035292,
+          "sumNs": 1670850017
+        },
+        "outsideServletNs": {
+          "p50Ns": 1211167,
+          "p95Ns": 4305750,
+          "maxNs": 114975541,
+          "sumNs": 1256487927
+        },
+        "sql1Ns": {
+          "p50Ns": 1756209,
+          "p95Ns": 8237708,
+          "maxNs": 134275125,
+          "sumNs": 1959281287
+        },
+        "sql2Ns": {
+          "p50Ns": 1138000,
+          "p95Ns": 5582291,
+          "maxNs": 27862417,
+          "sumNs": 1188560839
+        },
+        "sql3Ns": {
+          "p50Ns": 1178209,
+          "p95Ns": 5571834,
+          "maxNs": 37091125,
+          "sumNs": 1193834283
+        },
+        "sql4Ns": {
+          "p50Ns": 1346583,
+          "p95Ns": 6355625,
+          "maxNs": 274345042,
+          "sumNs": 1736171351
+        },
+        "acceptNs": {
+          "p50Ns": 266133000,
+          "p95Ns": 622289000,
+          "maxNs": 1231778000,
+          "sumNs": 187191886000
+        }
+      }
+    },
+    "above50ms": {
+      "n": 43,
+      "apiAbove50ms": 43,
+      "largestCount": {
+        "commitNs": 14,
+        "sqlNs": 24,
+        "otherServletNs": 3,
+        "outsideServletNs": 1,
+        "autoNs": 1
+      },
+      "overHalfOfClientTimeCount": {
+        "acquireNs": 0,
+        "sqlNs": 11,
+        "commitNs": 3,
+        "releaseNs": 0,
+        "autoNs": 0,
+        "otherJdbcNs": 0,
+        "otherStoreNs": 0,
+        "otherServletNs": 0,
+        "outsideServletNs": 0
+      },
+      "negativeOutsideServletCount": 0,
+      "times": {
+        "apiNs": {
+          "p50Ns": 86800000,
+          "p95Ns": 288065000,
+          "maxNs": 503342000,
+          "sumNs": 5021219000
+        },
+        "serverNs": {
+          "p50Ns": 81773833,
+          "p95Ns": 197375250,
+          "maxNs": 500116625,
+          "sumNs": 4637400127
+        },
+        "storeNs": {
+          "p50Ns": 74797792,
+          "p95Ns": 184961667,
+          "maxNs": 492637375,
+          "sumNs": 4205025209
+        },
+        "jdbcNs": {
+          "p50Ns": 73718418,
+          "p95Ns": 183378622,
+          "maxNs": 484666666,
+          "sumNs": 4126897279
+        },
+        "acquireNs": {
+          "p50Ns": 12541,
+          "p95Ns": 3342667,
+          "maxNs": 5461583,
+          "sumNs": 15528915
+        },
+        "sqlNs": {
+          "p50Ns": 29126043,
+          "p95Ns": 107791999,
+          "maxNs": 351594583,
+          "sumNs": 2073654580
+        },
+        "commitNs": {
+          "p50Ns": 24631750,
+          "p95Ns": 79484542,
+          "maxNs": 95313917,
+          "sumNs": 1340517586
+        },
+        "releaseNs": {
+          "p50Ns": 26709,
+          "p95Ns": 185792,
+          "maxNs": 440000,
+          "sumNs": 2452209
+        },
+        "autoNs": {
+          "p50Ns": 11627793,
+          "p95Ns": 40148748,
+          "maxNs": 59870750,
+          "sumNs": 653564748
+        },
+        "otherJdbcNs": {
+          "p50Ns": 561374,
+          "p95Ns": 2860293,
+          "maxNs": 6542208,
+          "sumNs": 41179241
+        },
+        "otherStoreNs": {
+          "p50Ns": 1099040,
+          "p95Ns": 4210124,
+          "maxNs": 13034210,
+          "sumNs": 78127930
+        },
+        "otherServletNs": {
+          "p50Ns": 4355375,
+          "p95Ns": 35005333,
+          "maxNs": 85035292,
+          "sumNs": 432374918
+        },
+        "outsideServletNs": {
+          "p50Ns": 3533042,
+          "p95Ns": 28646750,
+          "maxNs": 114975541,
+          "sumNs": 383818873
+        },
+        "sql1Ns": {
+          "p50Ns": 9996375,
+          "p95Ns": 37968334,
+          "maxNs": 134275125,
+          "sumNs": 659537418
+        },
+        "sql2Ns": {
+          "p50Ns": 5582291,
+          "p95Ns": 23430250,
+          "maxNs": 27862417,
+          "sumNs": 328679626
+        },
+        "sql3Ns": {
+          "p50Ns": 5863333,
+          "p95Ns": 22505958,
+          "maxNs": 37091125,
+          "sumNs": 348418913
+        },
+        "sql4Ns": {
+          "p50Ns": 7004000,
+          "p95Ns": 37315417,
+          "maxNs": 274345042,
+          "sumNs": 737018623
+        },
+        "acceptNs": {
+          "p50Ns": 380759000,
+          "p95Ns": 877360000,
+          "maxNs": 1231778000,
+          "sumNs": 19178424000
+        }
+      }
+    },
+    "within50ms": {
+      "n": 597,
+      "apiAbove50ms": 0,
+      "largestCount": {
+        "sqlNs": 518,
+        "commitNs": 66,
+        "autoNs": 4,
+        "otherServletNs": 7,
+        "outsideServletNs": 1,
+        "otherStoreNs": 1
+      },
+      "overHalfOfClientTimeCount": {
+        "acquireNs": 0,
+        "sqlNs": 27,
+        "commitNs": 4,
+        "releaseNs": 0,
+        "autoNs": 0,
+        "otherJdbcNs": 0,
+        "otherStoreNs": 0,
+        "otherServletNs": 2,
+        "outsideServletNs": 0
+      },
+      "negativeOutsideServletCount": 0,
+      "times": {
+        "apiNs": {
+          "p50Ns": 15179000,
+          "p95Ns": 38430000,
+          "maxNs": 49732000,
+          "sumNs": 10922594000
+        },
+        "serverNs": {
+          "p50Ns": 13913166,
+          "p95Ns": 34987708,
+          "maxNs": 46619292,
+          "sumNs": 10049924946
+        },
+        "storeNs": {
+          "p50Ns": 11994042,
+          "p95Ns": 31886125,
+          "maxNs": 44850500,
+          "sumNs": 8811449847
+        },
+        "jdbcNs": {
+          "p50Ns": 11370167,
+          "p95Ns": 31338084,
+          "maxNs": 44442625,
+          "sumNs": 8403662146
+        },
+        "acquireNs": {
+          "p50Ns": 7750,
+          "p95Ns": 130917,
+          "maxNs": 3588375,
+          "sumNs": 44139244
+        },
+        "sqlNs": {
+          "p50Ns": 5509875,
+          "p95Ns": 14745335,
+          "maxNs": 28360334,
+          "sumNs": 4004193180
+        },
+        "commitNs": {
+          "p50Ns": 3419000,
+          "p95Ns": 11440125,
+          "maxNs": 22827791,
+          "sumNs": 2663956069
+        },
+        "releaseNs": {
+          "p50Ns": 16333,
+          "p95Ns": 39709,
+          "maxNs": 900625,
+          "sumNs": 12652207
+        },
+        "autoNs": {
+          "p50Ns": 1771916,
+          "p95Ns": 5853416,
+          "maxNs": 14865249,
+          "sumNs": 1439876447
+        },
+        "otherJdbcNs": {
+          "p50Ns": 340667,
+          "p95Ns": 690709,
+          "maxNs": 9796707,
+          "sumNs": 238844999
+        },
+        "otherStoreNs": {
+          "p50Ns": 588582,
+          "p95Ns": 1290001,
+          "maxNs": 6512123,
+          "sumNs": 407787701
+        },
+        "otherServletNs": {
+          "p50Ns": 1716958,
+          "p95Ns": 3543499,
+          "maxNs": 22695834,
+          "sumNs": 1238475099
+        },
+        "outsideServletNs": {
+          "p50Ns": 1186125,
+          "p95Ns": 3399209,
+          "maxNs": 10003375,
+          "sumNs": 872669054
+        },
+        "sql1Ns": {
+          "p50Ns": 1690875,
+          "p95Ns": 4803375,
+          "maxNs": 13178542,
+          "sumNs": 1299743869
+        },
+        "sql2Ns": {
+          "p50Ns": 1086666,
+          "p95Ns": 3403250,
+          "maxNs": 16836333,
+          "sumNs": 859881213
+        },
+        "sql3Ns": {
+          "p50Ns": 1128459,
+          "p95Ns": 3210250,
+          "maxNs": 12748833,
+          "sumNs": 845415370
+        },
+        "sql4Ns": {
+          "p50Ns": 1291625,
+          "p95Ns": 4025541,
+          "maxNs": 19130584,
+          "sumNs": 999152728
+        },
+        "acceptNs": {
+          "p50Ns": 254246000,
+          "p95Ns": 612188000,
+          "maxNs": 1152903000,
+          "sumNs": 168013462000
+        }
+      }
+    },
+    "whileUnconfirmed": {
+      "n": 384,
+      "apiAbove50ms": 30,
+      "largestCount": {
+        "sqlNs": 327,
+        "commitNs": 46,
+        "autoNs": 4,
+        "otherServletNs": 7
+      },
+      "overHalfOfClientTimeCount": {
+        "acquireNs": 0,
+        "sqlNs": 25,
+        "commitNs": 4,
+        "releaseNs": 0,
+        "autoNs": 0,
+        "otherJdbcNs": 0,
+        "otherStoreNs": 0,
+        "otherServletNs": 2,
+        "outsideServletNs": 0
+      },
+      "negativeOutsideServletCount": 0,
+      "times": {
+        "apiNs": {
+          "p50Ns": 15307000,
+          "p95Ns": 76474000,
+          "maxNs": 503342000,
+          "sumNs": 9680628000
+        },
+        "serverNs": {
+          "p50Ns": 14042834,
+          "p95Ns": 73649000,
+          "maxNs": 500116625,
+          "sumNs": 8963065832
+        },
+        "storeNs": {
+          "p50Ns": 11994042,
+          "p95Ns": 68269166,
+          "maxNs": 492637375,
+          "sumNs": 7948497629
+        },
+        "jdbcNs": {
+          "p50Ns": 11355710,
+          "p95Ns": 67652624,
+          "maxNs": 484666666,
+          "sumNs": 7660197961
+        },
+        "acquireNs": {
+          "p50Ns": 7667,
+          "p95Ns": 802500,
+          "maxNs": 3588375,
+          "sumNs": 36265997
+        },
+        "sqlNs": {
+          "p50Ns": 5533916,
+          "p95Ns": 27234459,
+          "maxNs": 351594583,
+          "sumNs": 3778790116
+        },
+        "commitNs": {
+          "p50Ns": 3473167,
+          "p95Ns": 19075625,
+          "maxNs": 85650792,
+          "sumNs": 2382355199
+        },
+        "releaseNs": {
+          "p50Ns": 15917,
+          "p95Ns": 47500,
+          "maxNs": 440000,
+          "sumNs": 8697285
+        },
+        "autoNs": {
+          "p50Ns": 1769000,
+          "p95Ns": 11627793,
+          "maxNs": 59870750,
+          "sumNs": 1294030459
+        },
+        "otherJdbcNs": {
+          "p50Ns": 341374,
+          "p95Ns": 820417,
+          "maxNs": 6542208,
+          "sumNs": 160058905
+        },
+        "otherStoreNs": {
+          "p50Ns": 586205,
+          "p95Ns": 1547918,
+          "maxNs": 13034210,
+          "sumNs": 288299668
+        },
+        "otherServletNs": {
+          "p50Ns": 1709000,
+          "p95Ns": 5878416,
+          "maxNs": 57052125,
+          "sumNs": 1014568203
+        },
+        "outsideServletNs": {
+          "p50Ns": 1188250,
+          "p95Ns": 4070416,
+          "maxNs": 43385417,
+          "sumNs": 717562168
+        },
+        "sql1Ns": {
+          "p50Ns": 1698916,
+          "p95Ns": 9996375,
+          "maxNs": 37968334,
+          "sumNs": 1142112456
+        },
+        "sql2Ns": {
+          "p50Ns": 1087000,
+          "p95Ns": 5201834,
+          "maxNs": 27862417,
+          "sumNs": 718104585
+        },
+        "sql3Ns": {
+          "p50Ns": 1138459,
+          "p95Ns": 5856000,
+          "maxNs": 37091125,
+          "sumNs": 743692582
+        },
+        "sql4Ns": {
+          "p50Ns": 1258000,
+          "p95Ns": 6602375,
+          "maxNs": 274345042,
+          "sumNs": 1174880493
+        },
+        "acceptNs": {
+          "p50Ns": 255525000,
+          "p95Ns": 657734000,
+          "maxNs": 1152903000,
+          "sumNs": 110340562000
+        }
+      }
+    },
+    "whileUnconfirmedAbove50ms": {
+      "n": 30,
+      "apiAbove50ms": 30,
+      "largestCount": {
+        "sqlNs": 18,
+        "commitNs": 9,
+        "otherServletNs": 2,
+        "autoNs": 1
+      },
+      "overHalfOfClientTimeCount": {
+        "acquireNs": 0,
+        "sqlNs": 10,
+        "commitNs": 2,
+        "releaseNs": 0,
+        "autoNs": 0,
+        "otherJdbcNs": 0,
+        "otherStoreNs": 0,
+        "otherServletNs": 0,
+        "outsideServletNs": 0
+      },
+      "negativeOutsideServletCount": 0,
+      "times": {
+        "apiNs": {
+          "p50Ns": 86800000,
+          "p95Ns": 226022000,
+          "maxNs": 503342000,
+          "sumNs": 3455825000
+        },
+        "serverNs": {
+          "p50Ns": 81773833,
+          "p95Ns": 197375250,
+          "maxNs": 500116625,
+          "sumNs": 3235363501
+        },
+        "storeNs": {
+          "p50Ns": 74797792,
+          "p95Ns": 184961667,
+          "maxNs": 492637375,
+          "sumNs": 2956403999
+        },
+        "jdbcNs": {
+          "p50Ns": 73718418,
+          "p95Ns": 183378622,
+          "maxNs": 484666666,
+          "sumNs": 2897782898
+        },
+        "acquireNs": {
+          "p50Ns": 11625,
+          "p95Ns": 3342667,
+          "maxNs": 3572667,
+          "sumNs": 7541040
+        },
+        "sqlNs": {
+          "p50Ns": 32470917,
+          "p95Ns": 107791999,
+          "maxNs": 351594583,
+          "sumNs": 1499371412
+        },
+        "commitNs": {
+          "p50Ns": 24323708,
+          "p95Ns": 68234750,
+          "maxNs": 85650792,
+          "sumNs": 857028626
+        },
+        "releaseNs": {
+          "p50Ns": 28375,
+          "p95Ns": 304541,
+          "maxNs": 440000,
+          "sumNs": 1941791
+        },
+        "autoNs": {
+          "p50Ns": 12735959,
+          "p95Ns": 41981292,
+          "maxNs": 59870750,
+          "sumNs": 499073331
+        },
+        "otherJdbcNs": {
+          "p50Ns": 612291,
+          "p95Ns": 5327499,
+          "maxNs": 6542208,
+          "sumNs": 32826698
+        },
+        "otherStoreNs": {
+          "p50Ns": 1079374,
+          "p95Ns": 7970709,
+          "maxNs": 13034210,
+          "sumNs": 58621101
+        },
+        "otherServletNs": {
+          "p50Ns": 4355375,
+          "p95Ns": 35005333,
+          "maxNs": 57052125,
+          "sumNs": 278959502
+        },
+        "outsideServletNs": {
+          "p50Ns": 3212292,
+          "p95Ns": 28646750,
+          "maxNs": 43385417,
+          "sumNs": 220461499
+        },
+        "sql1Ns": {
+          "p50Ns": 10545792,
+          "p95Ns": 36087166,
+          "maxNs": 37968334,
+          "sumNs": 389781000
+        },
+        "sql2Ns": {
+          "p50Ns": 4824584,
+          "p95Ns": 27834833,
+          "maxNs": 27862417,
+          "sumNs": 245880501
+        },
+        "sql3Ns": {
+          "p50Ns": 5571834,
+          "p95Ns": 24962583,
+          "maxNs": 37091125,
+          "sumNs": 253164497
+        },
+        "sql4Ns": {
+          "p50Ns": 6448875,
+          "p95Ns": 52690500,
+          "maxNs": 274345042,
+          "sumNs": 610545414
+        },
+        "acceptNs": {
+          "p50Ns": 432586000,
+          "p95Ns": 877360000,
+          "maxNs": 1056508000,
+          "sumNs": 13491304000
+        }
+      }
+    },
+    "sqlBreakdown": {
+      "above50ms": {
+        "sql1Ns": {
+          "countAbove50ms": 1,
+          "countOverHalfOfSql": 6,
+          "longestAmongFour": 17,
+          "shareOfExecuteTime": 0.318056
+        },
+        "sql2Ns": {
+          "countAbove50ms": 0,
+          "countOverHalfOfSql": 0,
+          "longestAmongFour": 4,
+          "shareOfExecuteTime": 0.158503
+        },
+        "sql3Ns": {
+          "countAbove50ms": 0,
+          "countOverHalfOfSql": 1,
+          "longestAmongFour": 5,
+          "shareOfExecuteTime": 0.168022
+        },
+        "sql4Ns": {
+          "countAbove50ms": 2,
+          "countOverHalfOfSql": 6,
+          "longestAmongFour": 17,
+          "shareOfExecuteTime": 0.35542
+        }
+      },
+      "within50ms": {
+        "sql1Ns": {
+          "countAbove50ms": 0,
+          "countOverHalfOfSql": 20,
+          "longestAmongFour": 380,
+          "shareOfExecuteTime": 0.324596
+        },
+        "sql2Ns": {
+          "countAbove50ms": 0,
+          "countOverHalfOfSql": 4,
+          "longestAmongFour": 46,
+          "shareOfExecuteTime": 0.214745
+        },
+        "sql3Ns": {
+          "countAbove50ms": 0,
+          "countOverHalfOfSql": 6,
+          "longestAmongFour": 46,
+          "shareOfExecuteTime": 0.211133
+        },
+        "sql4Ns": {
+          "countAbove50ms": 0,
+          "countOverHalfOfSql": 12,
+          "longestAmongFour": 125,
+          "shareOfExecuteTime": 0.249527
+        }
+      }
+    },
+    "slowPaired": {
+      "n": 43,
+      "jdbcOverHalf": 42,
+      "sqlAndCommitOverHalf": 38,
+      "commitOverHalf": 3,
+      "maxAcquireNs": 5461583,
+      "acquireAbove50ms": 0,
+      "sqlAbove50ms": 11,
+      "commitAbove50ms": 8
+    },
+    "slowByTrial": [
+      {
+        "n": 10,
+        "jdbcOverHalf": 9,
+        "sqlAndCommitOverHalf": 8,
+        "commitOverHalf": 2,
+        "maxAcquireNs": 2230083,
+        "acquireAbove50ms": 0,
+        "sqlAbove50ms": 2,
+        "commitAbove50ms": 2
+      },
+      {
+        "n": 20,
+        "jdbcOverHalf": 20,
+        "sqlAndCommitOverHalf": 17,
+        "commitOverHalf": 1,
+        "maxAcquireNs": 3572667,
+        "acquireAbove50ms": 0,
+        "sqlAbove50ms": 6,
+        "commitAbove50ms": 4
+      },
+      {
+        "n": 10,
+        "jdbcOverHalf": 10,
+        "sqlAndCommitOverHalf": 10,
+        "commitOverHalf": 0,
+        "maxAcquireNs": 5461583,
+        "acquireAbove50ms": 0,
+        "sqlAbove50ms": 2,
+        "commitAbove50ms": 2
+      },
+      {
+        "n": 3,
+        "jdbcOverHalf": 3,
+        "sqlAndCommitOverHalf": 3,
+        "commitOverHalf": 0,
+        "maxAcquireNs": 9209,
+        "acquireAbove50ms": 0,
+        "sqlAbove50ms": 1,
+        "commitAbove50ms": 0
+      }
+    ],
+    "stillAbove50msAfterSubtractingAcquireOnly": 42
+  },
+  "comparison": {
+    "prior": {
+      "baseline": {
+        "count": 128,
+        "apiP95Us": 48784,
+        "receiptP95Us": 590077,
+        "apiAbove50ms": 6,
+        "apiP95AtMost50msRounds": 3
+      },
+      "ownerWaiting": {
+        "count": 128,
+        "apiP95Us": 34686,
+        "receiptP95Us": 520565,
+        "apiAbove50ms": 2,
+        "apiP95AtMost50msRounds": 4
+      },
+      "takeover": {
+        "count": 128,
+        "apiP95Us": 34169,
+        "receiptP95Us": 513130,
+        "apiAbove50ms": 1,
+        "apiP95AtMost50msRounds": 4
+      },
+      "standbyWaiting": {
+        "count": 128,
+        "apiP95Us": 33161,
+        "receiptP95Us": 441007,
+        "apiAbove50ms": 3,
+        "apiP95AtMost50msRounds": 3
+      },
+      "recovered": {
+        "count": 128,
+        "apiP95Us": 40109,
+        "receiptP95Us": 515434,
+        "apiAbove50ms": 4,
+        "apiP95AtMost50msRounds": 2
+      }
+    },
+    "withTiming": {
+      "baseline": {
+        "count": 128,
+        "apiP95Us": 43792,
+        "receiptP95Us": 649728,
+        "apiAbove50ms": 5,
+        "apiP95AtMost50msRounds": 3
+      },
+      "ownerWaiting": {
+        "count": 128,
+        "apiP95Us": 118604,
+        "receiptP95Us": 800144,
+        "apiAbove50ms": 17,
+        "apiP95AtMost50msRounds": 2
+      },
+      "takeover": {
+        "count": 128,
+        "apiP95Us": 40227,
+        "receiptP95Us": 609084,
+        "apiAbove50ms": 4,
+        "apiP95AtMost50msRounds": 3
+      },
+      "standbyWaiting": {
+        "count": 128,
+        "apiP95Us": 61471,
+        "receiptP95Us": 550329,
+        "apiAbove50ms": 9,
+        "apiP95AtMost50msRounds": 2
+      },
+      "recovered": {
+        "count": 128,
+        "apiP95Us": 52119,
+        "receiptP95Us": 562252,
+        "apiAbove50ms": 8,
+        "apiP95AtMost50msRounds": 3
+      }
+    },
+    "priorP95Us": 38796,
+    "priorAbove50ms": 16,
+    "currentP95Us": 64848
+  },
+  "priorExperiment": "prepared-fcm-local-realtime-2026-12-15.json",
+  "regression": {
+    "workingTreeTests": [
+      "campaignOccupiesItsOnlyHttpAndWorkerSlotWhileRealtimeCompletes",
+      "campaignQuotaPauseAndContextRestartDoNotPauseRealtimeOrSpendItsReservation",
+      "confirmedReceiptResumesTheSameConsumerWithoutAnotherSend",
+      "flexibleCampaignUsesTwoWorkersAlongsideThreeRealtimeWorkers",
+      "migrationKeepsExistingVersionSixRowsInRealtime",
+      "newHostWithoutMarkersMustNotResendAfterLostResponseAndFailedUnknownWrite",
+      "onlyTheBoundSingleCampaignSendsAndCommitsItsReceipt",
+      "previousSoloCallbackDoesNotCompleteTheTwoMemberGeneration",
+      "requiresBothAdminMembersAndCompletedCallbacksOfTheTargetGroup",
+      "retriesDlqRedriveAndIdempotencyPreserveCampaignRole",
+      "sameMembersAndOwnershipDoNotHideARealRebalance",
+      "wrongTopicCannotPromoteCampaignWorkOrAdvanceRealtimeOffset"
+    ],
+    "workingTreeTestsPassed": 12,
+    "skipped": 0,
+    "selectedLongMethodsExcludedByTag": [
+      "loadedStandbyInheritsUnknownAcceptanceAfterOwnerKill",
+      "standbyAcceptsNewCampaignAfterOwnerExit",
+      "newCampaignWaitsBehindUnknownReceiptOnSamePartition",
+      "realtimeNotificationsCompleteWhileCampaignAwaitsReceipt"
+    ],
+    "otherExcludedTags": [
+      "campaign-partition-latency"
+    ],
+    "unitTests": [
+      "compactTimingKeepsOnlyCommitMillisInSuccessfulRequestOrder",
+      "pairsDifferentClientAndServletThreadsAndDoesNotLeakTheServletScope",
+      "rejectsMissingConnectionCallsWrongCompletionAndUnboundedDetails",
+      "preservesServletFailureAndAllowsFollowingProbeWithoutLeakingItsJdbcScope",
+      "rejectsUncommittedOrUnexpectedSqlAndBoundsStorageBeforeSendingAnotherRequest",
+      "pairsClientAndServletJdbcWithoutExportingRequestIdentifiers",
+      "rejectsOverlappingClientsAndUnscopedOrDuplicateServerWork",
+      "preservesOriginalSqlFailureAndRollbackInsteadOfCommitting",
+      "preservesPoolUnwrappingAndDoesNotExportPoolConfiguration",
+      "countsOnlyAdmittedSqlByFixedOperationAndPreservesExecutionTotals",
+      "observesOneTransactionWithoutChangingCommitOrderOrRetainingSql",
+      "preservesStateChangeFailureAndDoesNotInventSqlOrCompletionBoundaries",
+      "boundedWindowPreservesOriginalSqlFailureAndRecordsRollbackWithoutInventingAcceptance",
+      "preservesConsumerCommitFailureAndWrapperIdentity",
+      "boundedFailureWindowReceivesRealSpringJdbcCallbacksWithoutExtraDriverCalls",
+      "recordsRestorationAfterRollbackWithoutTurningItIntoACommit",
+      "pairsApiAcquisitionFourStatementsAndCommitAcrossTheTransactionBoundary",
+      "doesNotRecordUnfinishedCallsOrInitiateConsumerCommits",
+      "preservesStatementOrderAndDoesNotCountTheTransactionTwice",
+      "rejectsMissingOrAmbiguousTransactionBoundaries",
+      "rejectsMissingOrdinalOrTimesOutsideTheEnclosingScope"
+    ],
+    "unitTestsPassed": 21
+  }
+}

@@ -1,0 +1,1453 @@
+{
+  "dateKst": "2026-12-15",
+  "baseCommit": "8e673724edfad183b7dabdb29a4c4996b1f96f7d",
+  "scope": "Fresh local working-tree snapshot including pre-existing edits. Synthetic loopback providers, no AWS, no real FCM. Timing is descriptive. Assertions cover progress and integrity.",
+  "task": "preparedFcmRealtimeTrial",
+  "test": "realtimeNotificationsCompleteWhileCampaignAwaitsReceipt",
+  "testSourceSha256": "72f14fdaf6dd73260bc8657a7c1a4b8601fe3ca5cf770c8d24da1ee6af7adcc4",
+  "kafkaLinkSourceSha256": "0384323fa5eda78d57005edcc2e81e623b9a338d1154dd29e926cf96a2262e5e",
+  "loadSourceSha256": "c6cc86022e76f7f6d28b2fe9dbad8a6bd2afe2e34ec44bdaa912d7ae814d1818",
+  "assignmentSourceSha256": "1e7c86dcec7bd4a8a402479e15487020969b396dd2474c44141e22efce740127",
+  "assignmentUnitTestSha256": "f32fec035587533178e7f55aa815067a03947940ba3c7236bc8836bc48e8ec6f",
+  "realtimeProbeSha256": "dd3ed6f4caac27a020ce4048f4369aeed6064668ab8c10029b04db2f9f648efa",
+  "buildGradleSha256": "79823d924e552fb659323132b3360785967df7d8be4c5b1e229225ceedeedeb9",
+  "existingApplicationChangesSha256": {
+    "src/main/java/dev/jinhyeon/notificationlab/notification/JdbcNotificationStore.java": "d122b43df4dd41ffc43da81d7b12b03950c870c1b2906473b6083b8b557acf01",
+    "src/main/java/dev/jinhyeon/notificationlab/worker/CampaignClaimBatches.java": "b6f2d7342abdc63e0777d0258b4bf815304e5c930fcf72aead0257dada9e10e8",
+    "src/main/java/dev/jinhyeon/notificationlab/worker/NotificationWorker.java": "480ac25d81c593f3ecb0e8632064e4f94380067d59d7306959e94c18ce34062c",
+    "src/main/java/dev/jinhyeon/notificationlab/worker/WorkerPauseErrorHandler.java": "c60c73313d8cac092baa1715e181e22cebf4eb23bb52cc3410b437600daf96f8",
+    "src/main/java/dev/jinhyeon/notificationlab/worker/WorkerStore.java": "c6d6ef52e9c949a7a58ac65819a4318719e654af917341e6fe7f522483d85149"
+  },
+  "environment": {
+    "java": 21,
+    "gradle": "8.14.5",
+    "springKafka": "3.3.16",
+    "kafkaClients": "3.9.2",
+    "kafkaBroker": "4.0.2",
+    "mysql": "8.4.8",
+    "redis": "7.4.11-alpine",
+    "protocol": "classic",
+    "sharedWorkerFiles": false,
+    "realFcm": false,
+    "testcontainers": "1.21.4",
+    "sessionTimeoutMs": 8000,
+    "heartbeatMs": 500,
+    "campaignWorkerJvms": 2,
+    "campaignPartitions": 1,
+    "realtimeWorkerJvms": 1,
+    "realtimeRequestPartitions": 3,
+    "host": "macOS arm64",
+    "javaRuntime": "Corretto 21.0.6"
+  },
+  "setup": {
+    "normalSingleTargetCampaigns": 30,
+    "normalPauseAfterCommitMs": 1000,
+    "preStopHoldMs": 10000,
+    "followUpCount": 1,
+    "loadTarget": "Initial standby Worker, serving GET /campaigns/{id} for the first committed campaign through the shared MySQL",
+    "loadClients": 8,
+    "perClientRequestLimit": 250000,
+    "requestTimeoutMs": 3000,
+    "readChecks": "HTTP 200 and matching synthetic campaign ID on every response",
+    "oneWayDelayMs": 50,
+    "kafkaPath": "Two campaign workers via delayed advertised listener. Campaign API publisher, realtime API/worker, admin observer directly on the same broker.",
+    "holdInitialSync": false,
+    "dropHttpResponseAfterDurableMockReceipt": true,
+    "precondition": "After 30 normal single-target campaigns run warmup and baseline. Drop the FCM success response for campaign 31. Measure ownerWaiting, then check stable assignment and committed offset 30 for 10 seconds before killing the owner.",
+    "fault": "Process.destroyForcibly on the test-owned active Worker JVM. Wait for the process to exit before creating a new single-recipient PREPARED campaign and requesting its start. No restart or alignment to a particular heartbeat.",
+    "acceptance": "Observe the new campaign only. On the mock server, capture System.nanoTime immediately after Files.write with CREATE_NEW, WRITE and SYNC. The client and mock use the same JVM monotonic clock.",
+    "responseGate": "After recording the time of durable mock acceptance for campaign 32, hold the success response for up to 2 seconds to observe commit 31, a PENDING batch, a null MySQL receipt and one send claim. Then release the response and verify commits 32 and 33.",
+    "deadlineMs": 10000,
+    "deadlineOrigin": "Kill request. Also report from campaign creation and from starting receipt registration separately. The 10 s threshold is a measured outcome, not a pass condition for the intentional wait.",
+    "assignmentPollMs": 20,
+    "pendingHoldMs": 6000,
+    "pendingHoldOrigin": "Receipt wait first observed on standby. Verify the offset and no claim on the new record across the realtime probe, then check every ~100 ms for the rest of the hold.",
+    "registration": "After the hold, run the existing reconciliation command for campaign 31 once with the matching mock evidence. Read MySQL independently, sleeping 10 ms between reads until ACCEPTED.",
+    "assignmentPollWindow": "Check assignment count after the takeover probe. Then poll the log every 20 ms. The probe must finish before another assignment is observed."
+  },
+  "realtimeSetup": {
+    "method": "POST /notifications with a fresh idempotency key per synthetic request, require HTTP 202 and unique notification ID",
+    "lane": "REALTIME",
+    "provider": "HTTP loopback mock, CREATE_NEW + SYNC before response, replays return the original receipt",
+    "kafkaTopic": "notification.requested.v1",
+    "group": "notification-worker-v1",
+    "consumers": 1,
+    "relayDelayMs": 100,
+    "shared": [
+      "MySQL",
+      "Redis",
+      "Kafka broker"
+    ],
+    "separate": [
+      "API/worker JVM",
+      "provider mock",
+      "Kafka group",
+      "topic",
+      "receipt directory"
+    ],
+    "quota": "Redis split 10/s, burst 10 with 8/s and burst 8 reserved for REALTIME. No simultaneous provider saturation test.",
+    "clients": 1,
+    "intervalBetweenStartsMsMinimum": 160,
+    "requestTimeoutMs": 5000,
+    "warmupPerRound": 8,
+    "samplesPerPhasePerRound": 32,
+    "order": [
+      "warmup",
+      "baseline",
+      "ownerWaiting",
+      "takeover",
+      "standbyWaiting",
+      "recovered"
+    ],
+    "apiP95TargetUs": 50000,
+    "percentiles": "Nearest rank ceil(n*p), computed over raw samples within each round or pooled by phase. Warmup excluded from performance comparison.",
+    "phaseDefinitions": {
+      "warmup": "First 8 messages, included in integrity checks only.",
+      "baseline": "After 30 normal campaigns, two live campaign Workers.",
+      "ownerWaiting": "Original owner waiting for evidence on campaign 31, before termination.",
+      "takeover": "Campaign 32 published after exit. Realtime checks complete before a new assignment callback is observed.",
+      "standbyWaiting": "Standby waiting for campaign 31 evidence. Campaign 32 remains unclaimed.",
+      "recovered": "After recording campaign 31 evidence and committing through campaign 33, one live campaign Worker."
+    }
+  },
+  "measurements": {
+    "requestMs": "Kill request to the start of creating the new campaign, following observed child exit.",
+    "startMs": "Kill request to the start of the POST for campaign activation. Includes creation and reading its 201 response.",
+    "responseMs": "Kill request to observing the activation 202 response.",
+    "publishedMs": "Time to observing Kafka end offset 32 from the kill request, including polling delay.",
+    "standbyJoinMs": "From the kill request to the first forwarded standby JoinGroup request. Broker expiry time is not directly measured.",
+    "lastOwnerBeatToStopMs": "Time between the last owner heartbeat forwarded by the proxy and the kill request. A negative value indicates a heartbeat forwarded after the kill request.",
+    "assignmentMs": "Kill request to observing the original standby assignment callback, via log polling.",
+    "killToAcceptUs": "Kill request to first durable mock receipt for the new campaign.",
+    "createToAcceptUs": "Beginning campaign creation to the same receipt. Includes both HTTP API calls.",
+    "startToAcceptUs": "Beginning the start request to the same receipt.",
+    "assignmentToAcceptUs": "Kill-to-acceptance minus observed assignmentMs. Approximate because the log is polled.",
+    "joinToAcceptUs": "Kill-to-acceptance minus observed standbyJoinMs.",
+    "releasedMs": "Kill request to releasing the mock success response after observing uncommitted state.",
+    "commitMs": "Time to observing committed offset 32 from the kill request, including the test response gate.",
+    "before": "Confirmed committed offset during the response gate.",
+    "after": "Confirmed committed offset after the first post-exit success response.",
+    "final": "End and committed offset after a follow-up from the surviving Worker.",
+    "calls": "All mock HTTP requests including any repeated attempt.",
+    "stoppedGets": "Successful GETs from immediately after requesting termination until the test thread observes the new durable receipt.",
+    "marginUs": "10000000 minus killToAcceptUs.",
+    "blockedOffset": "Observed committed offset before the predecessor receipt is registered.",
+    "queuedEnd": "Kafka end offset while the new record waits behind the unconfirmed predecessor.",
+    "waitingMs": "Time from the kill request to observing the receipt-wait log of the surviving standby.",
+    "holdMs": "Observed time between receipt wait detection and starting reconciliation. Includes the intentional 6 s hold and assertion overhead.",
+    "registerMs": "Kill request to submitting the receipt reconciliation command for the predecessor.",
+    "visibleMs": "Kill request to first observing the predecessor as ACCEPTED via MySQL.",
+    "visibilityWindowUs": "Interval between starting the last query returning unconfirmed and finishing the first query returning ACCEPTED. The database commit occurs within this interval.",
+    "registerToAcceptUs": "Submission of the reconciliation command to the new durable mock receipt. Includes starting the command JVM.",
+    "visibleToAcceptUs": "First observed ACCEPTED query result for the predecessor to new durable mock receipt. The exact commit can be earlier.",
+    "registrationObservationUs": "registerToAcceptUs minus visibleToAcceptUs.",
+    "maxDbCommitToAcceptUs": "Estimated upper bound from the start of the last query returning unconfirmed to the new receipt, subject to microsecond truncation."
+  },
+  "realtimeMeasurements": {
+    "apiUs": "From immediately before the HTTP client send to reading the full REALTIME HTTP 202 response.",
+    "acceptUs": "From the same start to completion of synchronous loopback receipt file write, measured using System.nanoTime in the client and mock JVM. Not device delivery.",
+    "elapsedMs": "Entire phase including request pacing, processing and verification.",
+    "offsets": "Cumulative REALTIME committed offsets in partition order 0..2. Each equals its Kafka end offset at the checkpoint.",
+    "calls": "Cumulative HTTP provider calls including any replays.",
+    "receipts": "Cumulative unique realtime HTTP mock receipts, verified against MySQL.",
+    "campaignCommitted": "Prepared FCM committed position asserted before and after the measured phase.",
+    "campaignEnd": "Prepared FCM end position asserted before and after the measured phase."
+  },
+  "assertionsPerRun": {
+    "noReassignmentDuringNormalTraffic": true,
+    "standbyMemberRetained": true,
+    "allClaimCountsOne": true,
+    "allDbReceiptsMatchMock": true,
+    "noExtraPosts": true,
+    "bothConsumerHeartbeatsThroughLink": true,
+    "metadataAdvertisesLink": true,
+    "noFurtherAssignmentDuringReceiptAndFollowUp": true,
+    "matchedWorkerAssignmentGeneration": true,
+    "receiverCallbacksStableBeforeStop": true,
+    "noRejoinBeforeStop": true,
+    "heartbeatGenerationMatchesAssignment": true,
+    "ownerExitObserved": true,
+    "ownerRestarted": false,
+    "standbyAdditionalAssignments": 1,
+    "followUpSentByStandby": true,
+    "newCampaignCreatedAfterExit": true,
+    "newRecordObservedBeforeStandbyAssignment": true,
+    "stateBeforeReply": "PENDING",
+    "receiptBeforeReply": false,
+    "committedBeforeReply": 31,
+    "freshReceiptAfterReply": "ACCEPTED",
+    "freshUnknownTimestampAbsent": true,
+    "freshAndFollowUpSentByStandby": true,
+    "earlierReceiptRegisteredOnce": true,
+    "predecessorResentByStandby": false,
+    "beforeRegistrationFreshStatus": "PENDING",
+    "beforeRegistrationFreshClaimCount": 0,
+    "predecessorDuringHold": "ACCEPTANCE_UNKNOWN",
+    "predecessorAfterConfirmation": "ACCEPTED",
+    "noNewReceiptBeforeReconciliation": true
+  },
+  "realtimeAssertionsPerPhase": [
+    "Each request ID uniquely matches the HTTP mock idempotency key, a durable receipt and the stored MySQL provider message ID.",
+    "Each matched REALTIME notification has one accepted attempt and one published NOTIFICATION_REQUESTED event with attempt_count 1.",
+    "Total HTTP calls equal distinct notification IDs. Request commits match Kafka ends by partition. Retry and DLQ ends are zero.",
+    "Measured phases verify the campaign committed and end offsets before and after the realtime checks. Warmup is outside the timed comparison."
+  ],
+  "runs": [
+    {
+      "normalMs": 43382,
+      "exitCode": 137,
+      "requestMs": 27,
+      "startMs": 48,
+      "responseMs": 61,
+      "publishedMs": 112,
+      "assignmentMs": 8813,
+      "killToAcceptUs": 17837110,
+      "createToAcceptUs": 17810017,
+      "startToAcceptUs": 17788180,
+      "releasedMs": 17845,
+      "commitMs": 17949,
+      "before": 31,
+      "after": 32,
+      "final": 33,
+      "calls": 33,
+      "run": 1,
+      "pending": {
+        "waitingMs": 9105,
+        "holdMs": 6093,
+        "registerMs": 15199,
+        "visibleMs": 16019,
+        "visibilityWindowUs": 15704,
+        "registerToAcceptUs": 2637810,
+        "visibleToAcceptUs": 1817801,
+        "blockedOffset": 30,
+        "queuedEnd": 32,
+        "registrationObservationUs": 820009,
+        "maxDbCommitToAcceptUs": 1833505
+      },
+      "assignmentToAcceptUs": 9024110,
+      "joinToAcceptUs": 9354110,
+      "withinTenSeconds": false,
+      "marginUs": -7837110,
+      "initialAssignment": {
+        "initialA": 1,
+        "initialB": 1,
+        "generation": 2,
+        "beforeA": 1,
+        "beforeB": 1,
+        "generationA": 2,
+        "generationB": 2
+      },
+      "beforeStop": {
+        "generation": 2,
+        "changes": 0,
+        "joins": 0,
+        "ownerBeats": 133,
+        "standbyBeats": 134,
+        "windowMs": 67145,
+        "heartbeatRequestBytes": 54735
+      },
+      "kafkaLink": {
+        "oneWayMs": 50,
+        "probeMedianUs": 108496,
+        "ownerBeats": 133,
+        "standbyBeats": 169,
+        "lastOwnerBeatToStopMs": 111,
+        "standbyJoinMs": 8483
+      },
+      "readLoad": {
+        "clients": 8,
+        "normalGets": 234602,
+        "beforeStopGets": 401883,
+        "stoppedGets": 121077,
+        "stoppedMs": 17829,
+        "totalGets": 558888,
+        "totalMs": 89744
+      },
+      "realTime": {
+        "warmup": {
+          "count": 8,
+          "elapsedMs": 1439,
+          "calls": 8,
+          "receipts": 8,
+          "offsets": [4, 3, 1],
+          "apiUs": [188253, 15380, 14376, 11941, 13173, 11992, 11137, 27047],
+          "acceptUs": [438619, 350948, 156842, 125335, 252458, 54385, 151572, 182363],
+          "campaignCommitted": 30,
+          "campaignEnd": 30,
+          "api": {
+            "n": 8,
+            "p50Us": 13173,
+            "p95Us": 188253,
+            "maxUs": 188253
+          },
+          "toReceipt": {
+            "n": 8,
+            "p50Us": 156842,
+            "p95Us": 438619,
+            "maxUs": 438619
+          }
+        },
+        "baseline": {
+          "count": 32,
+          "elapsedMs": 5187,
+          "calls": 40,
+          "receipts": 40,
+          "offsets": [17, 12, 11],
+          "apiUs": [48744, 47910, 22891, 26626, 23161, 17774, 11900, 20024, 15701, 11979, 9703, 77182, 13189, 22874, 12566, 11480, 9614, 11955, 13081, 11927, 25657, 14179, 15880, 9346, 10443, 16203, 15155, 10898, 12291, 12090, 8794, 48784],
+          "acceptUs": [207241, 454256, 208734, 750693, 629239, 372282, 159670, 187395, 580749, 465854, 347473, 663434, 538088, 413559, 143966, 138961, 76631, 49059, 123863, 526606, 318452, 468074, 338398, 103969, 478812, 358743, 117162, 78771, 73603, 156671, 125433, 128093],
+          "campaignCommitted": 30,
+          "campaignEnd": 30,
+          "api": {
+            "n": 32,
+            "p50Us": 13189,
+            "p95Us": 48784,
+            "maxUs": 77182
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 208734,
+            "p95Us": 663434,
+            "maxUs": 750693
+          }
+        },
+        "ownerWaiting": {
+          "count": 32,
+          "elapsedMs": 5542,
+          "calls": 72,
+          "receipts": 72,
+          "offsets": [27, 28, 17],
+          "apiUs": [22410, 22494, 18157, 13542, 18478, 9922, 17113, 10394, 13405, 11480, 13801, 19700, 16962, 10340, 13896, 11977, 20766, 20959, 39907, 12668, 10072, 11896, 10923, 17387, 10724, 9140, 11864, 13143, 12053, 8809, 9870, 8793],
+          "acceptUs": [172395, 122383, 89679, 55475, 440236, 242787, 248146, 38735, 118768, 290410, 87800, 520565, 406778, 154740, 606633, 571324, 445120, 563868, 440412, 314828, 191415, 564962, 440077, 173072, 154875, 93340, 56512, 410612, 289464, 163851, 139996, 494825],
+          "campaignCommitted": 30,
+          "campaignEnd": 31,
+          "api": {
+            "n": 32,
+            "p50Us": 12668,
+            "p95Us": 22494,
+            "maxUs": 39907
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 242787,
+            "p95Us": 571324,
+            "maxUs": 606633
+          }
+        },
+        "takeover": {
+          "count": 32,
+          "elapsedMs": 5298,
+          "calls": 104,
+          "receipts": 104,
+          "offsets": [39, 38, 27],
+          "apiUs": [20276, 12033, 8967, 15387, 14241, 12554, 10591, 36246, 12779, 10111, 12147, 10327, 10400, 11187, 14880, 12038, 9935, 12758, 19603, 9425, 9869, 14333, 14636, 12056, 7081, 16872, 37937, 14487, 12687, 15475, 10098, 17096],
+          "acceptUs": [179707, 139852, 257603, 65777, 135860, 502059, 375005, 143254, 109966, 463851, 339520, 106138, 463087, 338904, 104270, 65952, 421971, 304485, 173193, 437670, 313391, 194465, 453560, 325140, 207079, 392598, 195017, 324310, 135381, 511332, 380772, 254538],
+          "campaignCommitted": 30,
+          "campaignEnd": 32,
+          "api": {
+            "n": 32,
+            "p50Us": 12554,
+            "p95Us": 36246,
+            "maxUs": 37937
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 257603,
+            "p95Us": 502059,
+            "maxUs": 511332
+          }
+        },
+        "standbyWaiting": {
+          "count": 32,
+          "elapsedMs": 5572,
+          "calls": 136,
+          "receipts": 136,
+          "offsets": [50, 50, 36],
+          "apiUs": [32557, 14276, 14687, 12316, 11913, 9699, 11218, 12282, 10450, 10017, 9584, 14112, 12048, 10448, 10746, 8836, 9288, 9879, 10283, 9501, 9277, 12991, 14122, 22660, 13584, 30717, 14831, 9893, 16204, 27447, 15999, 11617],
+          "acceptUs": [125995, 86955, 78466, 441007, 245399, 160636, 47269, 120371, 96490, 53250, 445744, 246751, 49660, 394083, 269527, 42085, 138643, 263000, 63229, 133509, 105876, 347809, 145129, 110563, 271330, 73056, 306731, 107918, 362284, 159148, 122278, 479091],
+          "campaignCommitted": 30,
+          "campaignEnd": 32,
+          "api": {
+            "n": 32,
+            "p50Us": 11913,
+            "p95Us": 30717,
+            "maxUs": 32557
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 133509,
+            "p95Us": 445744,
+            "maxUs": 479091
+          }
+        },
+        "recovered": {
+          "count": 32,
+          "elapsedMs": 5121,
+          "calls": 168,
+          "receipts": 168,
+          "offsets": [59, 65, 44],
+          "apiUs": [40109, 13048, 11901, 51183, 55388, 16186, 13486, 9040, 11164, 11639, 15882, 11577, 11426, 11629, 9719, 10224, 11276, 10836, 28879, 18019, 14587, 11926, 9765, 9345, 11985, 42125, 21164, 15818, 14030, 11120, 9390, 7964],
+          "acceptUs": [93994, 540464, 432709, 340729, 268175, 66222, 148973, 534859, 406154, 178869, 301627, 93744, 503579, 307859, 107037, 75242, 41593, 138677, 106156, 80972, 436126, 308517, 81197, 46423, 430997, 218654, 143361, 321038, 123621, 274053, 77530, 40496],
+          "campaignCommitted": 33,
+          "campaignEnd": 33,
+          "api": {
+            "n": 32,
+            "p50Us": 11901,
+            "p95Us": 51183,
+            "maxUs": 55388
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 148973,
+            "p95Us": 534859,
+            "maxUs": 540464
+          }
+        }
+      },
+      "whileUnconfirmed": {
+        "api": {
+          "n": 96,
+          "p50Us": 12282,
+          "p95Us": 30717,
+          "maxUs": 39907
+        },
+        "toReceipt": {
+          "n": 96,
+          "p50Us": 195017,
+          "p95Us": 520565,
+          "maxUs": 606633
+        },
+        "apiOver50ms": 0,
+        "phaseRunsApiP95Within50ms": 3
+      }
+    },
+    {
+      "normalMs": 43205,
+      "exitCode": 137,
+      "requestMs": 16,
+      "startMs": 39,
+      "responseMs": 48,
+      "publishedMs": 74,
+      "assignmentMs": 8490,
+      "killToAcceptUs": 16422825,
+      "createToAcceptUs": 16406268,
+      "startToAcceptUs": 16383584,
+      "releasedMs": 16438,
+      "commitMs": 16543,
+      "before": 31,
+      "after": 32,
+      "final": 33,
+      "calls": 33,
+      "run": 2,
+      "pending": {
+        "waitingMs": 8729,
+        "holdMs": 6014,
+        "registerMs": 14744,
+        "visibleMs": 15452,
+        "visibilityWindowUs": 12795,
+        "registerToAcceptUs": 1678678,
+        "visibleToAcceptUs": 970401,
+        "blockedOffset": 30,
+        "queuedEnd": 32,
+        "registrationObservationUs": 708277,
+        "maxDbCommitToAcceptUs": 983196
+      },
+      "assignmentToAcceptUs": 7932825,
+      "joinToAcceptUs": 8330825,
+      "withinTenSeconds": false,
+      "marginUs": -6422825,
+      "initialAssignment": {
+        "initialA": 1,
+        "initialB": 1,
+        "generation": 2,
+        "beforeA": 1,
+        "beforeB": 1,
+        "generationA": 2,
+        "generationB": 2
+      },
+      "beforeStop": {
+        "generation": 2,
+        "changes": 0,
+        "joins": 0,
+        "ownerBeats": 131,
+        "standbyBeats": 133,
+        "windowMs": 66587,
+        "heartbeatRequestBytes": 54120
+      },
+      "kafkaLink": {
+        "oneWayMs": 50,
+        "probeMedianUs": 107747,
+        "ownerBeats": 131,
+        "standbyBeats": 165,
+        "lastOwnerBeatToStopMs": 351,
+        "standbyJoinMs": 8092
+      },
+      "readLoad": {
+        "clients": 8,
+        "normalGets": 251070,
+        "beforeStopGets": 408845,
+        "stoppedGets": 109365,
+        "stoppedMs": 16422,
+        "totalGets": 560904,
+        "totalMs": 88551
+      },
+      "realTime": {
+        "warmup": {
+          "count": 8,
+          "elapsedMs": 1392,
+          "calls": 8,
+          "receipts": 8,
+          "offsets": [3, 2, 3],
+          "apiUs": [163838, 21353, 18210, 91596, 14314, 27233, 19025, 11587],
+          "acceptUs": [388984, 498590, 273787, 232092, 115165, 493919, 296229, 217620],
+          "campaignCommitted": 30,
+          "campaignEnd": 30,
+          "api": {
+            "n": 8,
+            "p50Us": 19025,
+            "p95Us": 163838,
+            "maxUs": 163838
+          },
+          "toReceipt": {
+            "n": 8,
+            "p50Us": 273787,
+            "p95Us": 498590,
+            "maxUs": 498590
+          }
+        },
+        "baseline": {
+          "count": 32,
+          "elapsedMs": 5167,
+          "calls": 40,
+          "receipts": 40,
+          "offsets": [12, 15, 13],
+          "apiUs": [13008, 10857, 13298, 13653, 11489, 10551, 11319, 11918, 11841, 12642, 11453, 13361, 10769, 10067, 10752, 27308, 16668, 20503, 11141, 21388, 11382, 13590, 9283, 9911, 12579, 9742, 10919, 11047, 10176, 12205, 10556, 15432],
+          "acceptUs": [116625, 87684, 467236, 268381, 174294, 494652, 372216, 137810, 296672, 75667, 38320, 111623, 78051, 46497, 400727, 180516, 178272, 132612, 264498, 60359, 155146, 399119, 270992, 50742, 130245, 246520, 52719, 290249, 93508, 55704, 285548, 90567],
+          "campaignCommitted": 30,
+          "campaignEnd": 30,
+          "api": {
+            "n": 32,
+            "p50Us": 11453,
+            "p95Us": 21388,
+            "maxUs": 27308
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 137810,
+            "p95Us": 467236,
+            "maxUs": 494652
+          }
+        },
+        "ownerWaiting": {
+          "count": 32,
+          "elapsedMs": 5267,
+          "calls": 72,
+          "receipts": 72,
+          "offsets": [22, 25, 25],
+          "apiUs": [15475, 19589, 18700, 13288, 11239, 28443, 16489, 9258, 10521, 10986, 12217, 9059, 12195, 10638, 9353, 13990, 10568, 9401, 12895, 19319, 12963, 29434, 15686, 12787, 11885, 18870, 24125, 12054, 10112, 9374, 10438, 15400],
+          "acceptUs": [126574, 174505, 147646, 346306, 123967, 101598, 63511, 420774, 328801, 203162, 325823, 122140, 95520, 52078, 276435, 80322, 44429, 123745, 81915, 52244, 121054, 490633, 362102, 128662, 92149, 103423, 423334, 297330, 168552, 458925, 353217, 83108],
+          "campaignCommitted": 30,
+          "campaignEnd": 31,
+          "api": {
+            "n": 32,
+            "p50Us": 12217,
+            "p95Us": 28443,
+            "maxUs": 29434
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 126574,
+            "p95Us": 458925,
+            "maxUs": 490633
+          }
+        },
+        "takeover": {
+          "count": 32,
+          "elapsedMs": 5494,
+          "calls": 104,
+          "receipts": 104,
+          "offsets": [32, 32, 40],
+          "apiUs": [16019, 9775, 8199, 12357, 13432, 12014, 9444, 16760, 11245, 11096, 9760, 9384, 93718, 43943, 27303, 17400, 24248, 14621, 13532, 11488, 14913, 12359, 11722, 11885, 14675, 22146, 30115, 13875, 10293, 12496, 19865, 13892],
+          "acceptUs": [129262, 314705, 112354, 345983, 154473, 125682, 464142, 368513, 173445, 509892, 542110, 443499, 333393, 644645, 627415, 508443, 216877, 522592, 400489, 165128, 109891, 54603, 130748, 264320, 66565, 342873, 129597, 84315, 330604, 126005, 88181, 426680],
+          "campaignCommitted": 30,
+          "campaignEnd": 32,
+          "api": {
+            "n": 32,
+            "p50Us": 13432,
+            "p95Us": 43943,
+            "maxUs": 93718
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 264320,
+            "p95Us": 627415,
+            "maxUs": 644645
+          }
+        },
+        "standbyWaiting": {
+          "count": 32,
+          "elapsedMs": 5133,
+          "calls": 136,
+          "receipts": 136,
+          "offsets": [47, 45, 44],
+          "apiUs": [25218, 11489, 12367, 12157, 9774, 10524, 10744, 10467, 9756, 9772, 10245, 11024, 9751, 10895, 13318, 11999, 40307, 19404, 11332, 10678, 8587, 9225, 17218, 14674, 11897, 14476, 8980, 9493, 11210, 11403, 8888, 11413],
+          "acceptUs": [70688, 402309, 272888, 144759, 57227, 306577, 108570, 90044, 55104, 278270, 83221, 324282, 125806, 288075, 78833, 41862, 192043, 148688, 275369, 83712, 51132, 424344, 300255, 52023, 269708, 79304, 35553, 112070, 65507, 132950, 109792, 72438],
+          "campaignCommitted": 30,
+          "campaignEnd": 32,
+          "api": {
+            "n": 32,
+            "p50Us": 11024,
+            "p95Us": 25218,
+            "maxUs": 40307
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 109792,
+            "p95Us": 402309,
+            "maxUs": 424344
+          }
+        },
+        "recovered": {
+          "count": 32,
+          "elapsedMs": 5558,
+          "calls": 168,
+          "receipts": 168,
+          "offsets": [56, 50, 62],
+          "apiUs": [29614, 15958, 11583, 11726, 11741, 10793, 58331, 15869, 10858, 11806, 12375, 12330, 14381, 9084, 11064, 11582, 8749, 9011, 20784, 11693, 13831, 18910, 11576, 10881, 10629, 11393, 10401, 51361, 12094, 8909, 9406, 8893],
+          "acceptUs": [122704, 455153, 326344, 202218, 77618, 36743, 178856, 299487, 104972, 537930, 337828, 134534, 481396, 360958, 126926, 99435, 460216, 336942, 305751, 107725, 78921, 44388, 386958, 258676, 134416, 125488, 330157, 126216, 92869, 52673, 125150, 468062],
+          "campaignCommitted": 33,
+          "campaignEnd": 33,
+          "api": {
+            "n": 32,
+            "p50Us": 11583,
+            "p95Us": 51361,
+            "maxUs": 58331
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 134534,
+            "p95Us": 481396,
+            "maxUs": 537930
+          }
+        }
+      },
+      "whileUnconfirmed": {
+        "api": {
+          "n": 96,
+          "p50Us": 12014,
+          "p95Us": 29434,
+          "maxUs": 93718
+        },
+        "toReceipt": {
+          "n": 96,
+          "p50Us": 144759,
+          "p95Us": 509892,
+          "maxUs": 644645
+        },
+        "apiOver50ms": 1,
+        "phaseRunsApiP95Within50ms": 3
+      }
+    },
+    {
+      "normalMs": 43212,
+      "exitCode": 137,
+      "requestMs": 23,
+      "startMs": 103,
+      "responseMs": 126,
+      "publishedMs": 179,
+      "assignmentMs": 8816,
+      "killToAcceptUs": 17296843,
+      "createToAcceptUs": 17272873,
+      "startToAcceptUs": 17193675,
+      "releasedMs": 17309,
+      "commitMs": 17459,
+      "before": 31,
+      "after": 32,
+      "final": 33,
+      "calls": 33,
+      "run": 3,
+      "pending": {
+        "waitingMs": 9173,
+        "holdMs": 6085,
+        "registerMs": 15259,
+        "visibleMs": 15992,
+        "visibilityWindowUs": 14203,
+        "registerToAcceptUs": 2037656,
+        "visibleToAcceptUs": 1304655,
+        "blockedOffset": 30,
+        "queuedEnd": 32,
+        "registrationObservationUs": 733001,
+        "maxDbCommitToAcceptUs": 1318858
+      },
+      "assignmentToAcceptUs": 8480843,
+      "joinToAcceptUs": 8786843,
+      "withinTenSeconds": false,
+      "marginUs": -7296843,
+      "initialAssignment": {
+        "initialA": 2,
+        "initialB": 1,
+        "generation": 2,
+        "beforeA": 2,
+        "beforeB": 1,
+        "generationA": 2,
+        "generationB": 2
+      },
+      "beforeStop": {
+        "generation": 2,
+        "changes": 0,
+        "joins": 0,
+        "ownerBeats": 132,
+        "standbyBeats": 134,
+        "windowMs": 67168,
+        "heartbeatRequestBytes": 54530
+      },
+      "kafkaLink": {
+        "oneWayMs": 50,
+        "probeMedianUs": 108891,
+        "ownerBeats": 133,
+        "standbyBeats": 168,
+        "lastOwnerBeatToStopMs": -2,
+        "standbyJoinMs": 8510
+      },
+      "readLoad": {
+        "clients": 8,
+        "normalGets": 292935,
+        "beforeStopGets": 455480,
+        "stoppedGets": 115229,
+        "stoppedMs": 17296,
+        "totalGets": 615158,
+        "totalMs": 90137
+      },
+      "realTime": {
+        "warmup": {
+          "count": 8,
+          "elapsedMs": 1732,
+          "calls": 8,
+          "receipts": 8,
+          "offsets": [1, 2, 5],
+          "apiUs": [160126, 16404, 12967, 21345, 35265, 49222, 39621, 15731],
+          "acceptUs": [353107, 360191, 121207, 95741, 441877, 218208, 642454, 533585],
+          "campaignCommitted": 30,
+          "campaignEnd": 30,
+          "api": {
+            "n": 8,
+            "p50Us": 21345,
+            "p95Us": 160126,
+            "maxUs": 160126
+          },
+          "toReceipt": {
+            "n": 8,
+            "p50Us": 353107,
+            "p95Us": 642454,
+            "maxUs": 642454
+          }
+        },
+        "baseline": {
+          "count": 32,
+          "elapsedMs": 5455,
+          "calls": 40,
+          "receipts": 40,
+          "offsets": [8, 13, 19],
+          "apiUs": [24955, 350779, 41588, 22358, 17609, 42936, 71044, 27806, 12265, 16573, 10362, 70791, 18355, 10729, 13444, 16765, 10588, 14360, 10904, 11132, 11499, 12566, 22842, 11470, 12239, 10779, 13409, 10360, 11508, 94452, 24285, 23792],
+          "acceptUs": [558605, 531830, 119006, 301447, 89669, 470281, 251766, 284521, 81936, 50468, 145035, 125856, 463353, 349068, 321556, 117956, 82074, 51516, 129631, 528951, 397457, 146298, 479574, 351327, 221590, 521824, 425827, 438624, 489114, 258798, 300554, 92747],
+          "campaignCommitted": 30,
+          "campaignEnd": 30,
+          "api": {
+            "n": 32,
+            "p50Us": 14360,
+            "p95Us": 94452,
+            "maxUs": 350779
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 284521,
+            "p95Us": 531830,
+            "maxUs": 558605
+          }
+        },
+        "ownerWaiting": {
+          "count": 32,
+          "elapsedMs": 5242,
+          "calls": 72,
+          "receipts": 72,
+          "offsets": [20, 24, 28],
+          "apiUs": [11661, 19149, 17645, 23381, 17471, 9877, 18289, 11864, 13126, 11518, 11090, 10300, 9112, 11129, 15957, 11899, 10318, 13344, 73171, 42517, 12034, 11865, 20167, 10241, 11662, 11852, 16270, 21733, 11231, 10047, 9899, 10297],
+          "acceptUs": [179656, 382981, 136650, 106059, 73754, 313285, 107403, 115395, 243085, 41206, 423828, 302344, 183416, 66864, 150389, 131584, 116032, 232686, 217319, 277569, 46673, 149601, 520454, 392397, 151152, 515226, 381306, 149720, 263899, 63283, 295080, 94387],
+          "campaignCommitted": 30,
+          "campaignEnd": 31,
+          "api": {
+            "n": 32,
+            "p50Us": 11864,
+            "p95Us": 42517,
+            "maxUs": 73171
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 151152,
+            "p95Us": 515226,
+            "maxUs": 520454
+          }
+        },
+        "takeover": {
+          "count": 32,
+          "elapsedMs": 5232,
+          "calls": 104,
+          "receipts": 104,
+          "offsets": [29, 38, 37],
+          "apiUs": [17541, 9188, 10908, 10016, 11191, 29409, 16204, 18243, 11052, 23827, 22106, 32820, 14050, 34169, 8637, 12842, 14305, 9358, 14136, 9386, 34357, 11528, 9856, 11366, 11745, 10269, 12167, 17683, 19267, 28139, 12884, 16083],
+          "acceptUs": [136893, 90022, 51961, 416304, 314626, 201557, 295236, 57862, 127332, 277726, 67665, 176813, 166287, 533685, 340281, 245950, 294759, 101283, 457262, 207301, 178034, 513130, 379803, 244233, 124107, 80791, 42490, 320809, 94754, 344908, 135827, 96619],
+          "campaignCommitted": 30,
+          "campaignEnd": 32,
+          "api": {
+            "n": 32,
+            "p50Us": 12884,
+            "p95Us": 34169,
+            "maxUs": 34357
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 178034,
+            "p95Us": 513130,
+            "maxUs": 533685
+          }
+        },
+        "standbyWaiting": {
+          "count": 32,
+          "elapsedMs": 5275,
+          "calls": 136,
+          "receipts": 136,
+          "offsets": [40, 52, 44],
+          "apiUs": [30952, 12003, 17969, 17481, 44898, 15049, 11471, 11745, 11515, 12376, 60977, 22855, 9261, 9631, 14186, 10764, 9613, 11807, 11184, 11515, 16102, 11016, 11717, 16537, 15048, 10572, 9216, 10040, 11300, 49190, 16015, 10907],
+          "acceptUs": [89784, 51103, 132038, 482548, 323571, 487370, 357573, 126074, 524107, 404878, 282737, 322084, 134660, 95181, 433770, 331242, 133389, 57426, 130849, 87453, 76559, 128946, 282294, 80162, 309371, 110669, 253232, 43108, 323635, 115377, 239882, 43678],
+          "campaignCommitted": 30,
+          "campaignEnd": 32,
+          "api": {
+            "n": 32,
+            "p50Us": 11745,
+            "p95Us": 49190,
+            "maxUs": 60977
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 133389,
+            "p95Us": 487370,
+            "maxUs": 524107
+          }
+        },
+        "recovered": {
+          "count": 32,
+          "elapsedMs": 5596,
+          "calls": 168,
+          "receipts": 168,
+          "offsets": [50, 64, 54],
+          "apiUs": [20646, 9605, 11814, 10356, 8692, 9968, 16697, 11178, 13233, 15204, 15239, 19042, 11455, 10090, 9365, 11420, 16452, 44233, 26839, 12941, 23209, 14559, 9960, 11541, 9119, 9107, 10178, 9525, 10126, 14188, 12136, 12722],
+          "acceptUs": [167489, 280387, 78057, 307999, 107296, 335761, 140897, 115799, 457754, 328881, 207800, 145116, 96982, 471555, 348577, 105114, 410803, 210110, 141323, 143717, 107439, 485025, 359738, 123111, 87220, 60311, 144121, 515434, 394642, 163772, 134125, 472564],
+          "campaignCommitted": 33,
+          "campaignEnd": 33,
+          "api": {
+            "n": 32,
+            "p50Us": 11541,
+            "p95Us": 26839,
+            "maxUs": 44233
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 163772,
+            "p95Us": 485025,
+            "maxUs": 515434
+          }
+        }
+      },
+      "whileUnconfirmed": {
+        "api": {
+          "n": 96,
+          "p50Us": 11899,
+          "p95Us": 42517,
+          "maxUs": 73171
+        },
+        "toReceipt": {
+          "n": 96,
+          "p50Us": 176813,
+          "p95Us": 513130,
+          "maxUs": 533685
+        },
+        "apiOver50ms": 2,
+        "phaseRunsApiP95Within50ms": 3
+      }
+    },
+    {
+      "normalMs": 42756,
+      "exitCode": 137,
+      "requestMs": 20,
+      "startMs": 48,
+      "responseMs": 62,
+      "publishedMs": 123,
+      "assignmentMs": 8635,
+      "killToAcceptUs": 16667383,
+      "createToAcceptUs": 16646989,
+      "startToAcceptUs": 16619101,
+      "releasedMs": 16674,
+      "commitMs": 16779,
+      "before": 31,
+      "after": 32,
+      "final": 33,
+      "calls": 33,
+      "run": 4,
+      "pending": {
+        "waitingMs": 8888,
+        "holdMs": 6078,
+        "registerMs": 14966,
+        "visibleMs": 15679,
+        "visibilityWindowUs": 12497,
+        "registerToAcceptUs": 1700915,
+        "visibleToAcceptUs": 987824,
+        "blockedOffset": 30,
+        "queuedEnd": 32,
+        "registrationObservationUs": 713091,
+        "maxDbCommitToAcceptUs": 1000321
+      },
+      "assignmentToAcceptUs": 8032383,
+      "joinToAcceptUs": 8331383,
+      "withinTenSeconds": false,
+      "marginUs": -6667383,
+      "initialAssignment": {
+        "initialA": 1,
+        "initialB": 1,
+        "generation": 2,
+        "beforeA": 1,
+        "beforeB": 1,
+        "generationA": 2,
+        "generationB": 2
+      },
+      "beforeStop": {
+        "generation": 2,
+        "changes": 0,
+        "joins": 0,
+        "ownerBeats": 131,
+        "standbyBeats": 132,
+        "windowMs": 66401,
+        "heartbeatRequestBytes": 53915
+      },
+      "kafkaLink": {
+        "oneWayMs": 50,
+        "probeMedianUs": 116538,
+        "ownerBeats": 131,
+        "standbyBeats": 165,
+        "lastOwnerBeatToStopMs": 129,
+        "standbyJoinMs": 8336
+      },
+      "readLoad": {
+        "clients": 8,
+        "normalGets": 290775,
+        "beforeStopGets": 420697,
+        "stoppedGets": 125690,
+        "stoppedMs": 16667,
+        "totalGets": 587509,
+        "totalMs": 88400
+      },
+      "realTime": {
+        "warmup": {
+          "count": 8,
+          "elapsedMs": 1351,
+          "calls": 8,
+          "receipts": 8,
+          "offsets": [4, 3, 1],
+          "apiUs": [174276, 12461, 27546, 21258, 13627, 15935, 20376, 15057],
+          "acceptUs": [396865, 341780, 125486, 308493, 95258, 374008, 160346, 138655],
+          "campaignCommitted": 30,
+          "campaignEnd": 30,
+          "api": {
+            "n": 8,
+            "p50Us": 15935,
+            "p95Us": 174276,
+            "maxUs": 174276
+          },
+          "toReceipt": {
+            "n": 8,
+            "p50Us": 160346,
+            "p95Us": 396865,
+            "maxUs": 396865
+          }
+        },
+        "baseline": {
+          "count": 32,
+          "elapsedMs": 5352,
+          "calls": 40,
+          "receipts": 40,
+          "offsets": [13, 8, 19],
+          "apiUs": [13131, 12447, 14228, 10631, 10193, 14060, 14249, 12177, 14627, 20185, 38796, 12336, 10618, 16615, 22209, 56168, 15108, 14102, 19418, 20696, 17407, 25632, 18042, 17634, 13664, 14478, 13305, 11969, 12183, 16780, 11078, 10391],
+          "acceptUs": [61833, 407239, 290825, 677074, 446014, 315440, 218864, 641516, 377865, 264037, 571825, 477330, 204952, 555303, 445227, 321833, 665975, 402938, 285062, 569517, 458098, 345045, 590077, 520049, 316319, 236473, 539539, 283370, 167932, 554003, 342944, 127837],
+          "campaignCommitted": 30,
+          "campaignEnd": 30,
+          "api": {
+            "n": 32,
+            "p50Us": 14228,
+            "p95Us": 38796,
+            "maxUs": 56168
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 377865,
+            "p95Us": 665975,
+            "maxUs": 677074
+          }
+        },
+        "ownerWaiting": {
+          "count": 32,
+          "elapsedMs": 5275,
+          "calls": 72,
+          "receipts": 72,
+          "offsets": [23, 20, 29],
+          "apiUs": [13498, 15127, 14921, 24021, 27684, 45303, 34686, 22367, 20833, 16201, 10910, 12129, 19387, 10998, 10071, 12816, 11267, 13667, 13266, 15016, 14876, 21637, 12916, 14436, 14998, 11766, 11737, 11032, 16489, 69262, 24304, 38186],
+          "acceptUs": [160676, 133377, 96886, 539335, 465805, 467552, 215794, 365228, 152268, 538421, 414316, 295821, 170735, 271364, 67063, 427091, 295458, 57024, 168640, 135285, 493757, 381664, 263804, 498717, 378106, 253940, 122275, 66228, 417909, 302877, 210655, 116780],
+          "campaignCommitted": 30,
+          "campaignEnd": 31,
+          "api": {
+            "n": 32,
+            "p50Us": 14921,
+            "p95Us": 45303,
+            "maxUs": 69262
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 263804,
+            "p95Us": 538421,
+            "maxUs": 539335
+          }
+        },
+        "takeover": {
+          "count": 32,
+          "elapsedMs": 5235,
+          "calls": 104,
+          "receipts": 104,
+          "offsets": [34, 31, 39],
+          "apiUs": [24356, 10119, 10458, 10114, 11010, 45322, 9721, 18379, 10565, 14231, 12039, 12192, 12243, 11103, 11354, 10571, 10945, 9571, 18313, 10149, 8911, 8781, 10008, 10159, 12237, 10766, 12630, 9735, 11002, 12561, 10574, 11719],
+          "acceptUs": [143214, 262586, 66471, 435935, 311139, 185058, 181790, 141794, 102157, 69311, 436095, 320767, 75740, 493787, 296369, 95706, 467248, 272742, 175650, 514727, 289953, 152781, 499745, 305431, 310160, 113678, 233491, 35415, 108552, 329555, 133287, 106111],
+          "campaignCommitted": 30,
+          "campaignEnd": 32,
+          "api": {
+            "n": 32,
+            "p50Us": 10945,
+            "p95Us": 24356,
+            "maxUs": 45322
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 185058,
+            "p95Us": 499745,
+            "maxUs": 514727
+          }
+        },
+        "standbyWaiting": {
+          "count": 32,
+          "elapsedMs": 5277,
+          "calls": 136,
+          "receipts": 136,
+          "offsets": [50, 39, 47],
+          "apiUs": [13896, 11516, 15515, 11380, 33161, 11731, 10345, 9577, 9253, 11292, 9033, 8897, 8761, 9147, 11552, 9860, 9359, 12276, 10349, 11622, 17944, 10384, 97688, 16205, 10474, 8878, 58029, 18917, 21360, 14055, 15530, 12673],
+          "acceptUs": [63088, 159024, 120846, 75592, 411331, 276887, 144978, 321777, 126917, 252576, 47504, 297448, 92648, 49751, 127375, 88266, 319213, 121148, 76776, 323394, 119896, 425030, 229206, 237676, 39567, 111581, 115112, 449024, 326564, 205945, 282609, 71317],
+          "campaignCommitted": 30,
+          "campaignEnd": 32,
+          "api": {
+            "n": 32,
+            "p50Us": 11516,
+            "p95Us": 58029,
+            "maxUs": 97688
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 127375,
+            "p95Us": 425030,
+            "maxUs": 449024
+          }
+        },
+        "recovered": {
+          "count": 32,
+          "elapsedMs": 5353,
+          "calls": 168,
+          "receipts": 168,
+          "offsets": [58, 48, 62],
+          "apiUs": [25639, 19133, 9847, 9338, 9772, 9021, 11977, 8645, 9174, 14447, 18018, 9756, 10986, 11398, 13497, 29787, 11864, 22919, 31003, 11699, 32646, 28786, 9841, 11559, 11011, 24322, 10777, 12707, 10905, 9918, 9137, 8271],
+          "acceptUs": [107530, 58476, 140458, 551188, 308932, 189157, 485943, 355175, 221689, 256334, 56189, 293715, 99069, 408528, 202694, 124962, 446232, 326044, 77723, 454574, 329895, 90944, 54970, 395661, 277630, 147134, 522742, 323926, 235851, 524952, 324658, 225879],
+          "campaignCommitted": 33,
+          "campaignEnd": 33,
+          "api": {
+            "n": 32,
+            "p50Us": 11398,
+            "p95Us": 31003,
+            "maxUs": 32646
+          },
+          "toReceipt": {
+            "n": 32,
+            "p50Us": 256334,
+            "p95Us": 524952,
+            "maxUs": 551188
+          }
+        }
+      },
+      "whileUnconfirmed": {
+        "api": {
+          "n": 96,
+          "p50Us": 12039,
+          "p95Us": 45303,
+          "maxUs": 97688
+        },
+        "toReceipt": {
+          "n": 96,
+          "p50Us": 210655,
+          "p95Us": 498717,
+          "maxUs": 539335
+        },
+        "apiOver50ms": 3,
+        "phaseRunsApiP95Within50ms": 2
+      }
+    }
+  ],
+  "summary": {
+    "runs": 4,
+    "targets": 132,
+    "providerCalls": 132,
+    "uniqueMockReceipts": 132,
+    "matchedMysqlReceipts": 132,
+    "freshAfterExit": 4,
+    "withinTenSeconds": 0,
+    "withinTenSecondsFromCreate": 0,
+    "withinTenSecondsFromRegistration": 4,
+    "pending": {
+      "waitingMs": {
+        "min": 8729,
+        "median": 8996.5,
+        "max": 9173
+      },
+      "holdMs": {
+        "min": 6014,
+        "median": 6081.5,
+        "max": 6093
+      },
+      "registerMs": {
+        "min": 14744,
+        "median": 15082.5,
+        "max": 15259
+      },
+      "visibleMs": {
+        "min": 15452,
+        "median": 15835.5,
+        "max": 16019
+      },
+      "visibilityWindowUs": {
+        "min": 12497,
+        "median": 13499.0,
+        "max": 15704
+      },
+      "registrationObservationUs": {
+        "min": 708277,
+        "median": 723046.0,
+        "max": 820009
+      },
+      "registerToAcceptUs": {
+        "min": 1678678,
+        "median": 1869285.5,
+        "max": 2637810
+      },
+      "visibleToAcceptUs": {
+        "min": 970401,
+        "median": 1146239.5,
+        "max": 1817801
+      },
+      "maxDbCommitToAcceptUs": {
+        "min": 983196,
+        "median": 1159589.5,
+        "max": 1833505
+      }
+    },
+    "killToAcceptUs": {
+      "min": 16422825,
+      "median": 16982113.0,
+      "max": 17837110
+    },
+    "createToAcceptUs": {
+      "min": 16406268,
+      "median": 16959931.0,
+      "max": 17810017
+    },
+    "startToAcceptUs": {
+      "min": 16383584,
+      "median": 16906388.0,
+      "max": 17788180
+    },
+    "joinToAcceptUs": {
+      "min": 8330825,
+      "median": 8559113.0,
+      "max": 9354110
+    },
+    "assignmentToAcceptUs": {
+      "min": 7932825,
+      "median": 8256613.0,
+      "max": 9024110
+    },
+    "requestMs": {
+      "min": 16,
+      "median": 21.5,
+      "max": 27
+    },
+    "responseMs": {
+      "min": 48,
+      "median": 61.5,
+      "max": 126
+    },
+    "publishedMs": {
+      "min": 74,
+      "median": 117.5,
+      "max": 179
+    },
+    "assignmentMs": {
+      "min": 8490,
+      "median": 8724.0,
+      "max": 8816
+    },
+    "commitMs": {
+      "min": 16543,
+      "median": 17119.0,
+      "max": 17949
+    },
+    "standbyJoinMs": {
+      "min": 8092,
+      "median": 8409.5,
+      "max": 8510
+    },
+    "missingReceipts": 0,
+    "extraPosts": 0,
+    "duplicateAcceptances": 0,
+    "prematureCommitsObserved": 0,
+    "successfulGets": 2322459,
+    "getsWhileAwaitingAcceptance": 471361
+  },
+  "realtimeSummary": {
+    "includingWarmup": 672,
+    "measured": 640,
+    "whileCampaignUnconfirmed": 384,
+    "providerCalls": 672,
+    "uniqueMockReceipts": 672,
+    "matchedMysqlReceipts": 672,
+    "publishedOutbox": 672,
+    "committed": 672,
+    "retryRecords": 0,
+    "dlqRecords": 0,
+    "extraPosts": 0,
+    "missingReceipts": 0,
+    "duplicateAcceptances": 0,
+    "perPhase": {
+      "warmup": {
+        "api": {
+          "n": 32,
+          "p50Us": 18210,
+          "p95Us": 174276,
+          "maxUs": 188253
+        },
+        "toReceipt": {
+          "n": 32,
+          "p50Us": 252458,
+          "p95Us": 533585,
+          "maxUs": 642454
+        },
+        "apiOver50ms": 5,
+        "runsApiP95Within50ms": 0
+      },
+      "baseline": {
+        "api": {
+          "n": 128,
+          "p50Us": 13298,
+          "p95Us": 48784,
+          "maxUs": 350779
+        },
+        "toReceipt": {
+          "n": 128,
+          "p50Us": 284521,
+          "p95Us": 590077,
+          "maxUs": 750693
+        },
+        "apiOver50ms": 6,
+        "runsApiP95Within50ms": 3
+      },
+      "ownerWaiting": {
+        "api": {
+          "n": 128,
+          "p50Us": 12963,
+          "p95Us": 34686,
+          "maxUs": 73171
+        },
+        "toReceipt": {
+          "n": 128,
+          "p50Us": 183416,
+          "p95Us": 520565,
+          "maxUs": 606633
+        },
+        "apiOver50ms": 2,
+        "runsApiP95Within50ms": 4
+      },
+      "takeover": {
+        "api": {
+          "n": 128,
+          "p50Us": 12192,
+          "p95Us": 34169,
+          "maxUs": 93718
+        },
+        "toReceipt": {
+          "n": 128,
+          "p50Us": 233491,
+          "p95Us": 513130,
+          "maxUs": 644645
+        },
+        "apiOver50ms": 1,
+        "runsApiP95Within50ms": 4
+      },
+      "standbyWaiting": {
+        "api": {
+          "n": 128,
+          "p50Us": 11515,
+          "p95Us": 33161,
+          "maxUs": 97688
+        },
+        "toReceipt": {
+          "n": 128,
+          "p50Us": 132038,
+          "p95Us": 441007,
+          "maxUs": 524107
+        },
+        "apiOver50ms": 3,
+        "runsApiP95Within50ms": 3
+      },
+      "recovered": {
+        "api": {
+          "n": 128,
+          "p50Us": 11639,
+          "p95Us": 40109,
+          "maxUs": 58331
+        },
+        "toReceipt": {
+          "n": 128,
+          "p50Us": 202694,
+          "p95Us": 515434,
+          "maxUs": 551188
+        },
+        "apiOver50ms": 4,
+        "runsApiP95Within50ms": 2
+      }
+    },
+    "whileUnconfirmed": {
+      "api": {
+        "n": 384,
+        "p50Us": 12054,
+        "p95Us": 34169,
+        "maxUs": 97688
+      },
+      "toReceipt": {
+        "n": 384,
+        "p50Us": 178034,
+        "p95Us": 508443,
+        "maxUs": 644645
+      },
+      "apiOver50ms": 6,
+      "phaseRunsApiP95Within50ms": 11,
+      "phaseRuns": 12
+    }
+  },
+  "pairedComparison": {
+    "ownerWaiting": {
+      "matchedTo": "baseline",
+      "api": {
+        "changePooledP95Us": -14098,
+        "pairedP95DifferencesUs": [
+          -26290,
+          7055,
+          -51935,
+          6507
+        ],
+        "runsWithIncrease": 2
+      },
+      "toReceipt": {
+        "changePooledP95Us": -69512,
+        "pairedP95DifferencesUs": [
+          -92110,
+          -8311,
+          -16604,
+          -127554
+        ],
+        "runsWithIncrease": 0
+      }
+    },
+    "takeover": {
+      "matchedTo": "baseline",
+      "api": {
+        "changePooledP95Us": -14615,
+        "pairedP95DifferencesUs": [
+          -12538,
+          22555,
+          -60283,
+          -14440
+        ],
+        "runsWithIncrease": 1
+      },
+      "toReceipt": {
+        "changePooledP95Us": -76947,
+        "pairedP95DifferencesUs": [
+          -161375,
+          160179,
+          -18700,
+          -166230
+        ],
+        "runsWithIncrease": 1
+      }
+    },
+    "standbyWaiting": {
+      "matchedTo": "recovered",
+      "api": {
+        "changePooledP95Us": -6948,
+        "pairedP95DifferencesUs": [
+          -20466,
+          -26143,
+          22351,
+          27026
+        ],
+        "runsWithIncrease": 2
+      },
+      "toReceipt": {
+        "changePooledP95Us": -74427,
+        "pairedP95DifferencesUs": [
+          -89115,
+          -79087,
+          2345,
+          -99922
+        ],
+        "runsWithIncrease": 1
+      }
+    }
+  },
+  "priorExperiment": "prepared-fcm-local-pending-2026-12-15.json",
+  "regression": {
+    "workingTreeTests": [
+      "campaignOccupiesItsOnlyHttpAndWorkerSlotWhileRealtimeCompletes",
+      "campaignQuotaPauseAndContextRestartDoNotPauseRealtimeOrSpendItsReservation",
+      "confirmedReceiptResumesTheSameConsumerWithoutAnotherSend",
+      "flexibleCampaignUsesTwoWorkersAlongsideThreeRealtimeWorkers",
+      "migrationKeepsExistingVersionSixRowsInRealtime",
+      "newHostWithoutMarkersMustNotResendAfterLostResponseAndFailedUnknownWrite",
+      "onlyTheBoundSingleCampaignSendsAndCommitsItsReceipt",
+      "previousSoloCallbackDoesNotCompleteTheTwoMemberGeneration",
+      "requiresBothAdminMembersAndCompletedCallbacksOfTheTargetGroup",
+      "retriesDlqRedriveAndIdempotencyPreserveCampaignRole",
+      "sameMembersAndOwnershipDoNotHideARealRebalance",
+      "wrongTopicCannotPromoteCampaignWorkOrAdvanceRealtimeOffset"
+    ],
+    "workingTreeTestsPassed": 12,
+    "skipped": 0,
+    "selectedLongMethodsExcludedByTag": [
+      "loadedStandbyInheritsUnknownAcceptanceAfterOwnerKill",
+      "standbyAcceptsNewCampaignAfterOwnerExit",
+      "newCampaignWaitsBehindUnknownReceiptOnSamePartition",
+      "realtimeNotificationsCompleteWhileCampaignAwaitsReceipt"
+    ],
+    "otherExcludedTags": [
+      "campaign-partition-latency"
+    ]
+  }
+}

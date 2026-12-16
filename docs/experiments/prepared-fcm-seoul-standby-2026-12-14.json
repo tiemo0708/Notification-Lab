@@ -1,0 +1,110 @@
+{
+  "dateKst": "2026-12-14",
+  "commit": "8e673724edfad183b7dabdb29a4c4996b1f96f7d",
+  "jarSha256OnBothWorkers": "cbe93eed35495da705d3e2a21a2223ab7b2e7a00ace62a9e46e8a3403ed4d607",
+  "scope": {
+    "runs": 1,
+    "region": "ap-northeast-2",
+    "A": "m7i-flex.large",
+    "B": "t3.small",
+    "java": 21,
+    "workerMembersBeforeStop": 2,
+    "groupPartitions": 1,
+    "macViaLoopbackSsh": [
+      "API and Outbox relay",
+      "MySQL 8.4.8",
+      "Kafka 4.0.2",
+      "Redis 7.4.11",
+      "mock FCM with separate ports per worker"
+    ],
+    "kafkaClients": "3.9.2",
+    "groupProtocol": "classic",
+    "defaultSessionTimeoutMs": 45000,
+    "defaultHeartbeatIntervalMs": 3000,
+    "syntheticTargetCount": 1,
+    "realFcm": false,
+    "sharedWorkerFiles": false,
+    "dropResponseAfterPersistingMockReceipt": true,
+    "rejectMysqlWrite": false,
+    "stopMode": "standard EC2 stop with OS shutdown"
+  },
+  "timingNotes": [
+    "KST. The stop click is bracketed by the time before and after the console action. No provider-side stop timestamp was measured.",
+    "Kafka Admin sampled on the Mac with a 100 ms pause between requests. Timestamps denote sample arrival.",
+    "Kafka sample spacing and receipt command duration use the controller's monotonic clock. Wall-clock timestamps were logged separately to millisecond precision.",
+    "The standby log was timestamped on arrival on the Mac. SSH disconnect was observed on the Mac. Server timestamps were not used for durations."
+  ],
+  "eventsKst": {
+    "startBothRequested": "2026-12-14T18:08:38.204+09:00",
+    "twoMembersStable": "2026-12-14T18:12:39.675+09:00",
+    "aWaitingLogReceived": "2026-12-14T18:12:40.232+09:00",
+    "aUncommittedChecked": "2026-12-14T18:12:42.633+09:00",
+    "stopAClickStart": "2026-12-14T18:13:14.579+09:00",
+    "stopAClickReturn": "2026-12-14T18:13:14.923+09:00",
+    "aSshStreamClosed": "2026-12-14T18:13:15.347+09:00",
+    "aStoppedObserved": "2026-12-14T18:13:29.689+09:00",
+    "lastAOwnerObserved": "2026-12-14T18:13:58.329+09:00",
+    "firstBOwnerObserved": "2026-12-14T18:13:58.552+09:00",
+    "bWaitingLogReceived": "2026-12-14T18:13:58.655+09:00",
+    "bUncommittedChecked": "2026-12-14T18:14:05.040+09:00",
+    "receiptCommandReturned": "2026-12-14T18:14:05.616+09:00",
+    "firstCommitOneObserved": "2026-12-14T18:14:07.777+09:00",
+    "acceptedAndReceiptChecked": "2026-12-14T18:14:10.979+09:00",
+    "localServicesCleaned": "2026-12-14T18:14:14.225+09:00",
+    "bStopClickStart": "2026-12-14T18:14:59.959+09:00",
+    "bStopClickReturn": "2026-12-14T18:15:00.237+09:00",
+    "bStoppedObserved": "2026-12-14T18:15:16.636+09:00"
+  },
+  "controllerElapsedMs": {
+    "lastAOwnerObserved": 160477,
+    "firstBOwnerObserved": 160701,
+    "receiptCommandInvoked": 167192,
+    "receiptCommandReturned": 167765,
+    "firstCommitOneObserved": 169926
+  },
+  "timingsMs": {
+    "stopClickStartToStandbyLog": 44076,
+    "stopClickReturnToStandbyLog": 43732,
+    "sshStreamClosedToFirstBOwner": 43205,
+    "sshStreamClosedToStandbyLog": 43308,
+    "betweenLastAAndFirstBSamples": 224,
+    "standbyLogToUncommittedCheck": 6385,
+    "receiptCommandStartToCommitObserved": 2734,
+    "startRequestToBothStoppedObserved": 398432
+  },
+  "kafka": {
+    "samplesSinceReady": 416,
+    "samplesOwnedByA": 356,
+    "samplesOwnedByB": 60,
+    "sameStandbyMember": true,
+    "endOffset": 1,
+    "committedBeforeReceipt": null,
+    "committedAfterReceipt": 1
+  },
+  "result": {
+    "beforeStop": "ACCEPTANCE_UNKNOWN",
+    "afterHandoff": "ACCEPTANCE_UNKNOWN",
+    "afterReceipt": "ACCEPTED",
+    "receiptRegistration": "RECORDED",
+    "receiptMatch": true,
+    "dbAttempts": 1,
+    "httpCallsByWorker": {
+      "A": 1,
+      "B": 0
+    },
+    "mockAcceptances": 1,
+    "missingAcceptances": 0,
+    "duplicateAcceptances": 0
+  },
+  "cleanup": {
+    "stoppedInstances": 2,
+    "originalInboundRulesMatched": true,
+    "temporaryRulesRemaining": 0,
+    "workerATransientListenerAndTmpfs": "stopped with host, no post-stop login",
+    "workerBTemporaryListenerStopped": true,
+    "workerBTemporaryDirectoriesRemaining": 0,
+    "localContainers": 0,
+    "localVolumes": 0,
+    "localNetworks": 0
+  }
+}

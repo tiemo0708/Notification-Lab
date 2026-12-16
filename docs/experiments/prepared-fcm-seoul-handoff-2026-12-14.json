@@ -1,0 +1,109 @@
+{
+  "dateKst": "2026-12-14",
+  "commit": "8e673724edfad183b7dabdb29a4c4996b1f96f7d",
+  "jarSha256OnBothWorkers": "eba98ccd81def1f705b6dea3c69724ed318c9f7993a0998340e228863771e93b",
+  "scope": {
+    "region": "ap-northeast-2",
+    "runs": 1,
+    "preparedCampaignTargets": 1,
+    "workerA": "m7i-flex.large",
+    "workerB": "t3.small",
+    "workerJava": 21,
+    "workerStartOrder": "A, then B after EC2 stopped A",
+    "sharedWorkerFiles": false,
+    "sharedOnMac": [
+      "API and Outbox Relay",
+      "MySQL 8.4.8",
+      "Kafka 4.0.2",
+      "Redis 7.4.11",
+      "mock FCM"
+    ],
+    "partitions": 1,
+    "realFcm": false,
+    "deviceDeliveryMeasured": false
+  },
+  "provenance": {
+    "workerEvents": "Controller observations from MySQL, Kafka consumer group, mock receipt and worker logs. Times are observation times.",
+    "hostEvents": "EC2 console and SSH checks. First host used tmpfs and a transient listener. No post-stop login to A."
+  },
+  "hostTimesKst": {
+    "startRequestedBoth": "2026-12-14T17:07:26.894+09:00",
+    "aStopRequested": "2026-12-14T17:13:22.178+09:00",
+    "aStoppedObserved": "2026-12-14T17:13:58.650+09:00",
+    "bStopRequested": "2026-12-14T17:16:04.053+09:00",
+    "bStoppedObserved": "2026-12-14T17:16:35.178+09:00"
+  },
+  "faults": [
+    "drop HTTP response after mock acceptance",
+    "reject MySQL write to fcm_acceptance_unknown_at with a test trigger",
+    "stop EC2 A normally before starting worker B"
+  ],
+  "beforeHostStop": {
+    "workerAMarkers": 1,
+    "workerAReceiptFiles": 0,
+    "activeKafkaGroupMembers": 0,
+    "endOffset": 1
+  },
+  "observations": [
+    {
+      "observedKst": "2026-12-14T17:12:19.719+09:00",
+      "phase": "worker-A-write-failed",
+      "state": "PENDING",
+      "claims": 1,
+      "accepted": 1
+    },
+    {
+      "observedKst": "2026-12-14T17:14:04.290+09:00",
+      "phase": "after-A-stop",
+      "state": "PENDING",
+      "claims": 1,
+      "accepted": 1,
+      "hasReceipt": false
+    },
+    {
+      "observedKst": "2026-12-14T17:14:45.158+09:00",
+      "phase": "worker-B-wait",
+      "state": "ACCEPTANCE_UNKNOWN",
+      "calls": 1,
+      "committed": null,
+      "end": 1
+    },
+    {
+      "observedKst": "2026-12-14T17:14:54.479+09:00",
+      "phase": "worker-B-still-waiting",
+      "state": "ACCEPTANCE_UNKNOWN",
+      "calls": 1,
+      "committed": null,
+      "end": 1
+    },
+    {
+      "observedKst": "2026-12-14T17:15:03.661+09:00",
+      "phase": "worker-B-resumed",
+      "state": "ACCEPTED",
+      "calls": 1,
+      "accepted": 1,
+      "duplicates": 0,
+      "end": 1,
+      "committed": 1,
+      "receiptMatch": true
+    }
+  ],
+  "reconciliation": {
+    "source": "persisted mock acceptance",
+    "result": "RECORDED",
+    "sameConsumerOnB": true,
+    "workerBMarkers": 0,
+    "workerBResends": 0,
+    "missingAcceptances": 0
+  },
+  "cleanup": {
+    "instancesStopped": 2,
+    "originalInboundRulesMatched": true,
+    "temporaryRulesRemaining": 0,
+    "workerBTemporaryListenerStopped": true,
+    "workerBTempDirsRemaining": 0,
+    "controllerContainers": 0,
+    "controllerVolumes": 0,
+    "controllerNetworkRemoved": true
+  }
+}
