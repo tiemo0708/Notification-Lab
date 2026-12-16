@@ -13,6 +13,7 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +38,21 @@ final class DeliveryTiming {
         OUTBOX_CLAIM, OUTBOX_PUBLISHED, OUTBOX_FAILED, WORKER_INITIAL, WORKER_ADMITTED, WORKER_COMPLETE, CONSUMER, API_SUBMIT
     }
     enum Part { STORE_CALL, ACQUIRE, PREPARE, EXECUTE, COMMIT, ROLLBACK, AUTOCOMMIT_STATE, ISOLATION_STATE, READ_ONLY_STATE, CONNECTION_STATE, RELEASE, STATEMENT_CLOSE, COMMIT_SYNC, COMMIT_ASYNC_SUBMIT }
+    enum ClaimSql {
+        LOCK_NOTIFICATION, CHECK_EVENT, LOCK_TASK, MARK_PROCESSING, INCREMENT_ATTEMPT,
+        INSERT_ATTEMPT, READ_NOTIFICATION, OTHER;
+
+        static ClaimSql from(String sql) {
+            if (sql.contains("FROM notification WHERE notification_id = ? FOR UPDATE")) return LOCK_NOTIFICATION;
+            if (sql.contains("FROM campaign_target c JOIN outbox_event o")) return CHECK_EVENT;
+            if (sql.contains("FROM delivery_task WHERE notification_id = ? FOR UPDATE")) return LOCK_TASK;
+            if (sql.startsWith("UPDATE notification SET status = 'PROCESSING'")) return MARK_PROCESSING;
+            if (sql.startsWith("UPDATE delivery_task SET attempt_count = attempt_count + 1")) return INCREMENT_ATTEMPT;
+            if (sql.startsWith("INSERT INTO delivery_attempt ")) return INSERT_ATTEMPT;
+            if (sql.equals("SELECT * FROM notification WHERE notification_id = ?")) return READ_NOTIFICATION;
+            return OTHER;
+        }
+    }
     @FunctionalInterface interface Action<T, E extends Throwable> { T run() throws E; }
     @FunctionalInterface interface ApiObserver {
         void record(Part part, long nanos, boolean failed);
@@ -46,10 +62,12 @@ final class DeliveryTiming {
     interface ApiIoObserver extends ApiObserver {
         void starting(Part part);
         void connection(Connection connection) throws SQLException;
+        default String statementPrefix() { return ""; }
     }
 
     private final ThreadLocal<Phase> current = new ThreadLocal<>();
     private final Stats[][] stats = new Stats[Phase.values().length][Part.values().length];
+    private final Map<ClaimSql, Stats> admittedSql = new EnumMap<>(ClaimSql.class);
     private final AtomicInteger active = new AtomicInteger();
     private final AtomicInteger consumers = new AtomicInteger();
     private final List<HikariDataSource> pools = new ArrayList<>();
@@ -70,7 +88,25 @@ final class DeliveryTiming {
         }
     }
 
+    private CampaignClaimCommitHistory claimHistory;
+
+    static DeliveryTiming forCampaignClaims(CampaignClaimCommitHistory history) {
+        var timing = forCampaignClaims();
+        timing.claimHistory = history;
+        return timing;
+    }
+
+    static DeliveryTiming forCampaignClaims() {
+        var timing = new DeliveryTiming();
+        for (var kind : ClaimSql.values()) timing.admittedSql.put(kind, new Stats());
+        return timing;
+    }
+
     <T, E extends Throwable> T measure(Phase phase, Part part, Action<T, E> action) throws E {
+        return measure(phase, part, null, action);
+    }
+
+    private <T, E extends Throwable> T measure(Phase phase, Part part, Stats sqlStats, Action<T, E> action) throws E {
         long start = System.nanoTime();
         active.incrementAndGet();
         boolean failed = true;
@@ -82,6 +118,7 @@ final class DeliveryTiming {
         } finally {
             long nanos = System.nanoTime() - start;
             stats[phase.ordinal()][part.ordinal()].record(nanos, failed);
+            if (sqlStats != null) sqlStats.record(nanos, failed);
             active.decrementAndGet();
             if (phase == Phase.API_SUBMIT && apiObserver != null) apiObserver.record(part, nanos, failed);
         }
@@ -131,6 +168,7 @@ final class DeliveryTiming {
             Phase phase = switch (invocation.getMethod().getName()) {
                 case "campaignTargetsNeedPermits" -> worker ? Phase.WORKER_INITIAL : null;
                 case "claim" -> worker ? workerClaimPhase(invocation.getArguments()) : Phase.OUTBOX_CLAIM;
+                case "claimCampaignBatch" -> worker ? Phase.WORKER_ADMITTED : null;
                 case "published" -> worker ? null : Phase.OUTBOX_PUBLISHED;
                 case "failed" -> worker ? null : Phase.OUTBOX_FAILED;
                 case "complete" -> worker ? Phase.WORKER_COMPLETE : null;
@@ -195,15 +233,29 @@ final class DeliveryTiming {
                 case "setAutoCommit" -> Boolean.TRUE.equals(args[0]) ? ApiConnectionTiming.Method.SET_AUTO_COMMIT_TRUE : ApiConnectionTiming.Method.SET_AUTO_COMMIT_FALSE;
                 default -> null;
             };
+            boolean observeCommit = claimHistory != null && phase == Phase.WORKER_ADMITTED && part == Part.COMMIT;
+            long commitStart = observeCommit ? System.nanoTime() : 0;
             Object result = measure(phase, part, () -> {
+                if (phase == Phase.API_SUBMIT && name.equals("prepareStatement") && apiObserver instanceof ApiIoObserver observer) {
+                    String prefix = observer.statementPrefix();
+                    if (!prefix.isEmpty()) args[0] = prefix + args[0];
+                }
                 if (detail == null) return invoke(target, method, args);
                 long start = System.nanoTime(); boolean failed = true;
                 try { Object value = invoke(target, method, args); failed = false; return value; }
                 finally { apiObserver.connectionCall(detail, boundary.value, System.nanoTime() - start, failed); }
             });
+            if (observeCommit) claimHistory.completed(target, System.nanoTime() - commitStart);
             if (boundary != null && name.equals("commit")) boundary.value = ApiConnectionTiming.Boundary.AFTER_COMMIT;
             if (boundary != null && name.equals("rollback") && (args == null || args.length == 0)) boundary.value = ApiConnectionTiming.Boundary.AFTER_ROLLBACK;
-            return result instanceof Statement statement ? wrapStatement(statement, (Connection) proxy, phase, boundary) : result;
+            if (!(result instanceof Statement statement)) return result;
+            Stats sqlStats = null;
+            if (phase == Phase.WORKER_ADMITTED && !admittedSql.isEmpty()) {
+                var kind = args != null && args.length > 0 && args[0] instanceof String sql
+                        ? ClaimSql.from(sql) : ClaimSql.OTHER;
+                sqlStats = admittedSql.get(kind);
+            }
+            return wrapStatement(statement, (Connection) proxy, phase, boundary, sqlStats);
         });
     }
 
@@ -211,7 +263,7 @@ final class DeliveryTiming {
         ApiConnectionTiming.Boundary value = ApiConnectionTiming.Boundary.BEFORE_FIRST_SQL;
     }
 
-    private Statement wrapStatement(Statement target, Connection connection, Phase phase, ConnectionBoundary boundary) {
+    private Statement wrapStatement(Statement target, Connection connection, Phase phase, ConnectionBoundary boundary, Stats sqlStats) {
         Class<?> type = target instanceof CallableStatement ? CallableStatement.class : target instanceof PreparedStatement ? PreparedStatement.class : Statement.class;
         return (Statement) Proxy.newProxyInstance(Statement.class.getClassLoader(), new Class<?>[] {type}, (proxy, method, args) -> {
             if (method.getDeclaringClass() == Object.class) return objectMethod(proxy, method, args);
@@ -222,7 +274,8 @@ final class DeliveryTiming {
                 default -> null;
             };
             if (part == Part.EXECUTE && boundary != null) boundary.value = ApiConnectionTiming.Boundary.BEFORE_COMPLETION;
-            return part == null ? invoke(target, method, args) : measure(phase, part, () -> invoke(target, method, args));
+            return part == null ? invoke(target, method, args)
+                    : measure(phase, part, part == Part.EXECUTE ? sqlStats : null, () -> invoke(target, method, args));
         });
     }
 
@@ -263,9 +316,15 @@ final class DeliveryTiming {
             for (Part part : Part.values()) parts.put(part.name(), stats[phase.ordinal()][part.ordinal()].snapshot());
             phases.put(phase.name(), parts);
         }
-        return Map.of("version", apiObserver == null ? "jdbc-consumer-boundaries-v2" : "jdbc-consumer-api-boundaries-v3", "scope", "live app lifecycle including baseline, idle and shutdown; preload excluded",
+        Map<String, Object> snapshot = new LinkedHashMap<>(Map.of("version", apiObserver == null ? "jdbc-consumer-boundaries-v2" : "jdbc-consumer-api-boundaries-v3", "scope", "live app lifecycle including baseline, idle and shutdown; preload excluded",
                 "wrappedConsumers", consumers.get(), "pools", pools.size(), "poolsClosed", pools.stream().allMatch(HikariDataSource::isClosed),
-                "activeCalls", active.get(), "phases", phases);
+                "activeCalls", active.get(), "phases", phases));
+        if (!admittedSql.isEmpty()) {
+            var statements = new LinkedHashMap<String, Object>();
+            admittedSql.forEach((kind, values) -> statements.put(kind.name(), values.snapshot()));
+            snapshot.put("admittedSql", statements);
+        }
+        return snapshot;
     }
 
     private static final class Stats {

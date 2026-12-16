@@ -5,15 +5,22 @@ import com.github.dockerjava.api.model.PortBinding;
 import com.github.dockerjava.api.model.Ports;
 import dev.jinhyeon.notificationlab.NotificationLabApplication;
 import com.sun.net.httpserver.HttpServer;
+import dev.jinhyeon.notificationlab.campaign.CampaignChunk;
+import dev.jinhyeon.notificationlab.campaign.CampaignService;
+import dev.jinhyeon.notificationlab.campaign.batch.CampaignBatchService;
 import dev.jinhyeon.notificationlab.config.TrafficRouting;
 import dev.jinhyeon.notificationlab.config.WorkerProperties;
 import dev.jinhyeon.notificationlab.outbox.PipelineMetrics;
 import dev.jinhyeon.notificationlab.outbox.OutboxRelay;
+import dev.jinhyeon.notificationlab.ratelimit.RedisRateLimiter;
 import org.springframework.core.io.ClassPathResource;
 import org.flywaydb.core.Flyway;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -25,17 +32,32 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.sql.DriverManager;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.OffsetSpec;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.record.TimestampType;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.utils.Utils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInfo;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.batch.core.BatchStatus;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -56,6 +78,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Testcontainers
 class TrafficIsolationIntegrationTest {
+    private static final String PARTITION_LATENCY_PROBE = "campaign-partition-latency";
+    private static final int REALTIME_PROBES = 200;
+    private static final int WARMUP_PROBES = 15;
+    private static final int CHECKPOINT_MILLIS = 3000;
+
     @Container
     static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4.8")
             .withDatabaseName("notification_lab").withUsername("notification_test")
@@ -85,12 +112,19 @@ class TrafficIsolationIntegrationTest {
     private final AtomicInteger campaignCalls = new AtomicInteger();
     private final AtomicInteger campaignStatus = new AtomicInteger(202);
     private volatile CountDownLatch campaignGate = new CountDownLatch(0);
+    private final ObjectMapper mapper = new ObjectMapper();
+    private final CountDownLatch firstCampaignCall = new CountDownLatch(1);
+    private final java.util.Set<String> mockNotificationIds = ConcurrentHashMap.newKeySet();
+    private volatile CountDownLatch firstResponseGate = new CountDownLatch(0);
+    private volatile long firstResponseMillis;
+    private boolean latencyProbe;
     private String url;
     private String topic;
     private String quotaKey;
 
     @BeforeEach
-    void isolateDatabaseAndMessaging() throws Exception {
+    void isolateDatabaseAndMessaging(TestInfo test) throws Exception {
+        latencyProbe = test.getTags().contains(PARTITION_LATENCY_PROBE);
         String suffix = UUID.randomUUID().toString().replace("-", "");
         String database = "traffic_" + suffix;
         try (var connection = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
@@ -99,17 +133,28 @@ class TrafficIsolationIntegrationTest {
         topic = "traffic-" + suffix; quotaKey = "test:traffic:" + suffix;
         kafka = Admin.create(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()));
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 8);
-        serverExecutor = Executors.newFixedThreadPool(3);
+        serverExecutor = Executors.newFixedThreadPool(latencyProbe ? 8 : 3);
         server.setExecutor(serverExecutor);
         server.createContext("/pushes", exchange -> {
             try (exchange) {
-                String title = new ObjectMapper().readTree(exchange.getRequestBody()).path("title").asText();
+                var request = mapper.readTree(exchange.getRequestBody());
+                String title = request.path("title").asText();
                 boolean bulk = "CAMPAIGN".equals(title);
                 if (bulk) campaignCalls.incrementAndGet(); else realtimeCalls.incrementAndGet();
                 try {
                     if (bulk && !campaignGate.await(4, TimeUnit.SECONDS)) throw new java.io.IOException("Test gate timeout");
+                    if (latencyProbe && bulk && "synthetic-v1-1".equals(request.path("recipientId").asText())) {
+                        long started = System.nanoTime();
+                        firstCampaignCall.countDown();
+                        if (!firstResponseGate.await(4500, TimeUnit.MILLISECONDS)) throw new java.io.IOException("Probe gate timeout");
+                        firstResponseMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+                    }
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt(); throw new java.io.IOException("Test interrupted");
+                }
+                if (latencyProbe) {
+                    mockNotificationIds.add(request.path("notificationId").asText());
+                    exchange.getResponseHeaders().set("Connection", "close");
                 }
                 byte[] response = ("{\"providerMessageId\":\"http-mock-" + UUID.randomUUID() + "\"}").getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
@@ -120,8 +165,193 @@ class TrafficIsolationIntegrationTest {
         server.start();
         try (Jedis redis = redis()) {
             redis.eval(new ClassPathResource("redis/initialize-split-quota.lua").getContentAsString(StandardCharsets.UTF_8),
-                    List.of(quotaKey), List.of("10", "10", "2", "2"));
+                    List.of(quotaKey), latencyProbe ? List.of("1000", "1000", "400", "400") : List.of("10", "10", "2", "2"));
         }
+    }
+
+    @Tag(PARTITION_LATENCY_PROBE)
+    @ParameterizedTest(name = "trial {0}, delayed={1}")
+    @CsvSource({"1,false", "2,true", "3,true", "4,false"})
+    void groupedCampaignPartitionLatency(int trial, boolean delayed) throws Exception {
+        firstResponseGate = new CountDownLatch(delayed ? 1 : 0);
+        realtime = application("REALTIME", "--app.worker.consumers=3", "--app.worker.max-active=3");
+        campaign = applicationWithRole("--spring.profiles.active=campaign-flexible", "--app.campaign.batch.enabled=true");
+        assertThat(container(realtime).getContainers()).hasSize(3);
+        assertThat(container(campaign).getContainers()).hasSize(2);
+        String campaignTopic = campaign.getBean(TrafficRouting.class).topic();
+        var blocked = new TopicPartition(campaignTopic, 0);
+        var independent = new TopicPartition(campaignTopic, 2);
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+            assertThat(assigned(realtime)).isEqualTo(6);
+            assertThat(assigned(campaign)).isEqualTo(6);
+            var assignments = container(campaign).getContainers().stream().map(child -> child.getAssignedPartitions())
+                    .filter(partitions -> partitions != null).toList();
+            assertThat(assignments).anyMatch(partitions -> partitions.contains(blocked) && !partitions.contains(independent));
+            assertThat(assignments).anyMatch(partitions -> partitions.contains(independent) && !partitions.contains(blocked));
+        });
+
+        var durability = jdbc().queryForMap("""
+                SELECT CAST(@@GLOBAL.log_bin AS UNSIGNED) AS logBin, @@GLOBAL.sync_binlog AS syncBinlog,
+                    @@GLOBAL.innodb_flush_log_at_trx_commit AS innodbFlushLogAtTrxCommit
+                """);
+        assertThat(durability.values()).allMatch(value -> ((Number) value).longValue() == 1);
+        var report = new LinkedHashMap<String, Object>();
+        report.put("trial", trial);
+        report.put("delayed", delayed);
+        report.put("mysqlDurability", durability);
+        report.put("settings", Map.of("campaignWorkers", 2, "realtimeWorkers", 3, "campaignChunkSize", 100,
+                "realtimeSamples", REALTIME_PROBES, "warmupSamples", WARMUP_PROBES, "realtimePacingMillis", 10,
+                "redisConnectionsPerLane", 3, "providerConnectionsPerLane", 3));
+        UUID campaignId = preparePartitionedCampaign();
+        try (var http = HttpClient.newHttpClient(); var executor = Executors.newSingleThreadExecutor()) {
+            sendRealtimeProbes(http, WARMUP_PROBES, "WARMUP", 0);
+            await().atMost(Duration.ofSeconds(15)).until(() -> offsets(realtime) == WARMUP_PROBES);
+            assertThat(campaign.getBean(CampaignBatchService.class).execute(campaignId).getStatus()).isEqualTo(BatchStatus.COMPLETED);
+            assertThat(firstCampaignCall.await(10, TimeUnit.SECONDS)).isTrue();
+
+            long probesStart = System.nanoTime();
+            var probes = executor.submit(() -> {
+                var samples = sendRealtimeProbes(http, REALTIME_PROBES, "PROBE", 10);
+                return new RealtimeProbeSamples(samples, (System.nanoTime() - probesStart) / 1_000_000.0);
+            });
+            try {
+                Thread.sleep(CHECKPOINT_MILLIS);
+                var checkpoint = campaignProgress(blocked, independent);
+                report.put("checkpoint", checkpoint);
+                report.put("realtimeCompletedAtCheckpoint", jdbc().queryForObject("""
+                        SELECT COUNT(*) FROM notification WHERE traffic_class='REALTIME' AND title='PROBE'
+                            AND status='PROVIDER_ACCEPTED'
+                        """, Integer.class));
+                if (delayed) {
+                    assertThat(checkpoint).containsEntry("blockedEnd", 2L).containsEntry("blockedOffset", 0L)
+                            .containsEntry("independentOffset", 1L)
+                            .containsEntry("followerAttempts", 0L).containsEntry("activeCampaignWorkers", 1);
+                }
+            } finally { firstResponseGate.countDown(); }
+            var probeSamples = probes.get(20, TimeUnit.SECONDS);
+            report.put("realtimeIntakeMs", probeSamples.intakeMs());
+            report.put("realtimeIntakeP99Ms", percentile99(probeSamples.intakeMs()));
+            report.put("realtimeSubmissionSpanMs", probeSamples.spanMs());
+        }
+        int realtimeTotal = WARMUP_PROBES + REALTIME_PROBES;
+        try {
+            await().atMost(Duration.ofSeconds(30)).until(() -> offsets(campaign) == 3 && offsets(realtime) == realtimeTotal);
+        } catch (org.awaitility.core.ConditionTimeoutException timeout) {
+            System.out.println("PARTITION_PROBE_INCOMPLETE checkpoint=" + report.get("checkpoint") + " campaignOffset=" + offsets(campaign)
+                    + " realtimeOffset=" + offsets(realtime) + " campaignCalls=" + campaignCalls.get() + " realtimeCalls=" + realtimeCalls.get()
+                    + " databaseStates=" + jdbc().queryForList("SELECT traffic_class,status,COUNT(*) AS count FROM notification GROUP BY traffic_class,status")
+                    + " campaignQuota=" + campaign.getBean(RedisRateLimiter.class).diagnostics()
+                    + " realtimeQuota=" + realtime.getBean(RedisRateLimiter.class).diagnostics());
+            throw timeout;
+        }
+        var finalCampaign = campaignProgress(blocked, independent);
+        assertThat(finalCampaign).containsEntry("blockedEnd", 2L).containsEntry("blockedOffset", 2L)
+                .containsEntry("independentOffset", 1L).containsEntry("followerAttempts", 100L);
+        report.put("finalCampaign", finalCampaign);
+        report.put("finalRealtimeOffsetSum", offsets(realtime));
+        assertThat(campaignCalls.get()).isEqualTo(300);
+        assertThat(realtimeCalls.get()).isEqualTo(realtimeTotal);
+        assertThat(mockNotificationIds).hasSize(300 + realtimeTotal);
+        assertThat(jdbc().queryForObject("SELECT COUNT(*) FROM delivery_attempt WHERE attempt_no=1 AND outcome='PROVIDER_ACCEPTED'", Integer.class))
+                .isEqualTo(300 + realtimeTotal);
+        assertThat(jdbc().queryForObject("SELECT COUNT(*) FROM delivery_attempt", Integer.class)).isEqualTo(300 + realtimeTotal);
+        assertThat(jdbc().queryForObject("SELECT COUNT(*) FROM notification WHERE status='PROVIDER_ACCEPTED'", Integer.class))
+                .isEqualTo(300 + realtimeTotal);
+
+        var realtimeLatencies = jdbc().queryForList("""
+                SELECT TIMESTAMPDIFF(MICROSECOND, created_at, completed_at) / 1000.0
+                FROM notification WHERE traffic_class='REALTIME' AND title='PROBE' ORDER BY completed_at
+                """, Double.class);
+        assertThat(realtimeLatencies).hasSize(REALTIME_PROBES);
+        report.put("realtimeDeliveryMs", realtimeLatencies);
+        report.put("realtimeDeliveryP99Ms", percentile99(realtimeLatencies));
+        report.put("campaignChunks", campaignChunkWaits(campaignId, blocked, independent));
+        report.put("firstMockResponseHoldMs", firstResponseMillis);
+        report.put("accepted", Map.of("campaign", 300, "realtime", realtimeTotal, "duplicateMockCalls", 0));
+        Path root = Files.createDirectories(Path.of("build/reports/campaign-partition-latency"));
+        Path result = Files.createTempDirectory(root, "trial-" + trial + "-").resolve("result.json");
+        mapper.writerWithDefaultPrettyPrinter().writeValue(result.toFile(), report);
+        System.out.println("CAMPAIGN_PARTITION_LATENCY " + result);
+    }
+
+    private UUID preparePartitionedCampaign() {
+        // Keep the real Relay and producer. Choose a synthetic campaign key layout before it has any work.
+        UUID id = IntStream.rangeClosed(1, 512).mapToObj(seed -> new UUID(0, seed))
+                .filter(candidate -> chunkPartition(candidate, 1) == 0 && chunkPartition(candidate, 101) == 0
+                        && chunkPartition(candidate, 201) == 2).findFirst().orElseThrow();
+        jdbc().update("""
+                INSERT INTO campaign (campaign_id, idempotency_key, name, title, body, audience, target_count, status, created_at)
+                VALUES (?, ?, 'partition latency probe', 'CAMPAIGN', 'synthetic', 'SYNTHETIC_V1', 300, 'DRAFT', UTC_TIMESTAMP(6))
+                """, id.toString(), UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
+        campaign.getBean(CampaignService.class).start(id);
+        return id;
+    }
+
+    private int chunkPartition(UUID id, long firstOrdinal) {
+        var key = new CampaignChunk(id, firstOrdinal, 100).eventId().toString().getBytes(StandardCharsets.UTF_8);
+        return Utils.toPositive(Utils.murmur2(key)) % 3;
+    }
+
+    private Map<String, Object> campaignProgress(TopicPartition blocked, TopicPartition independent) throws Exception {
+        String group = campaign.getBean(TrafficRouting.class).group();
+        var offsets = kafka.listConsumerGroupOffsets(group).partitionsToOffsetAndMetadata().get(2, TimeUnit.SECONDS);
+        long blockedEnd = kafka.listOffsets(Map.of(blocked, OffsetSpec.latest())).all().get(2, TimeUnit.SECONDS)
+                .get(blocked).offset();
+        long followerAttempts = jdbc().queryForObject("""
+                SELECT COUNT(*) FROM delivery_attempt d JOIN campaign_target t ON t.task_id=d.task_id
+                WHERE t.target_ordinal BETWEEN 101 AND 200
+                """, Long.class);
+        return Map.of("blockedEnd", blockedEnd, "blockedOffset", offsets.containsKey(blocked) ? offsets.get(blocked).offset() : 0L,
+                "independentOffset", offsets.containsKey(independent) ? offsets.get(independent).offset() : 0L,
+                "followerAttempts", followerAttempts, "activeCampaignWorkers", campaign.getBean(WorkerAdmission.class).active());
+    }
+
+    private Map<Long, Map<String, Object>> campaignChunkWaits(UUID id, TopicPartition blocked, TopicPartition independent) throws Exception {
+        var result = new LinkedHashMap<Long, Map<String, Object>>();
+        try (var reader = new KafkaConsumer<>(Map.of("bootstrap.servers", KAFKA.getBootstrapServers(),
+                "enable.auto.commit", false), new StringDeserializer(), new StringDeserializer())) {
+            var partitions = List.of(blocked, independent);
+            reader.assign(partitions);
+            reader.seekToBeginning(partitions);
+            long end = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+            while (result.size() < 3 && System.nanoTime() < end) {
+                for (var record : reader.poll(Duration.ofMillis(300))) {
+                    assertThat(record.timestampType()).isEqualTo(TimestampType.CREATE_TIME);
+                    long ordinal = mapper.readTree(record.value()).path("firstOrdinal").asLong();
+                    var firstAttempt = jdbc().queryForObject("""
+                            SELECT d.started_at FROM campaign_target t JOIN delivery_attempt d ON d.task_id=t.task_id
+                            WHERE t.campaign_id=? AND t.target_ordinal=? AND d.attempt_no=1
+                            """, LocalDateTime.class, id.toString(), ordinal);
+                    double waitMs = Duration.between(Instant.ofEpochMilli(record.timestamp()), firstAttempt.toInstant(ZoneOffset.UTC))
+                            .toNanos() / 1_000_000.0;
+                    assertThat(waitMs).isNotNegative();
+                    result.put(ordinal, Map.of("partition", record.partition(), "offset", record.offset(), "firstAttemptWaitMs", waitMs));
+                }
+            }
+        }
+        assertThat(result).containsOnlyKeys(1L, 101L, 201L);
+        assertThat(result.get(1L)).containsEntry("partition", 0).containsEntry("offset", 0L);
+        assertThat(result.get(101L)).containsEntry("partition", 0).containsEntry("offset", 1L);
+        assertThat(result.get(201L)).containsEntry("partition", 2).containsEntry("offset", 0L);
+        return result;
+    }
+
+    private List<Double> sendRealtimeProbes(HttpClient http, int count, String title, int pauseMillis) throws Exception {
+        var latencies = new ArrayList<Double>(count);
+        for (int i = 0; i < count; i++) {
+            long start = System.nanoTime();
+            assertThat(post(http, realtime, "/notifications", payload(title), null).statusCode()).isEqualTo(202);
+            latencies.add((System.nanoTime() - start) / 1_000_000.0);
+            Thread.sleep(pauseMillis);
+        }
+        return latencies;
+    }
+
+    private record RealtimeProbeSamples(List<Double> intakeMs, double spanMs) { }
+
+    private double percentile99(List<Double> samples) {
+        var ordered = samples.stream().sorted().toList();
+        return ordered.get((int) Math.ceil(ordered.size() * .99) - 1);
     }
 
     @Test
@@ -306,14 +536,18 @@ class TrafficIsolationIntegrationTest {
         var arguments = new ArrayList<>(List.of(
                 "--server.port=0", "--app.provider.mode=HTTP",
                 "--app.provider.http.base-url=http://127.0.0.1:" + server.getAddress().getPort(),
-                "--app.provider.http.max-connections=1", "--app.provider.http.response-timeout-ms=5000", "--app.provider.http.deadline-ms=10000",
+                "--app.provider.http.max-connections=" + (latencyProbe ? 3 : 1),
+                "--app.provider.http.response-timeout-ms=5000", "--app.provider.http.deadline-ms=10000",
                 "--spring.datasource.url=" + url, "--spring.datasource.username=root", "--spring.datasource.password=" + MYSQL.getPassword(),
                 "--spring.kafka.bootstrap-servers=" + KAFKA.getBootstrapServers(), "--app.async.topic=" + topic, "--app.async.group=" + topic,
                 "--app.rate-limit.pause-enabled=true",
                 "--app.rate-limit.port=" + REDIS.getMappedPort(6379), "--app.rate-limit.key=" + quotaKey,
-                "--app.rate-limit.rate-per-second=10", "--app.rate-limit.burst=10", "--app.rate-limit.timeout-ms=250",
+                "--app.rate-limit.rate-per-second=" + (latencyProbe ? 1000 : 10),
+                "--app.rate-limit.burst=" + (latencyProbe ? 1000 : 10), "--app.rate-limit.timeout-ms=250",
                 "--app.delivery.max-attempts=2", "--app.delivery.retry-base-delay-ms=100", "--app.delivery.retry-max-delay-ms=100",
                 "--logging.level.root=WARN", "--spring.main.banner-mode=off"));
+        if (latencyProbe) arguments.addAll(List.of("--app.traffic.campaign-rate=400", "--app.traffic.campaign-burst=400",
+                "--app.rate-limit.max-connections=3"));
         arguments.addAll(List.of(options));
         return (ServletWebServerApplicationContext) new SpringApplicationBuilder(NotificationLabApplication.class)
                 .run(arguments.toArray(String[]::new));
@@ -322,6 +556,7 @@ class TrafficIsolationIntegrationTest {
     @AfterEach
     void close() {
         campaignGate.countDown();
+        firstResponseGate.countDown();
         if (campaign != null) campaign.close();
         if (realtime != null) realtime.close();
         if (server != null) server.stop(0);
@@ -339,11 +574,15 @@ class TrafficIsolationIntegrationTest {
     private String payload(String lane) { return "{\"recipientId\":\"synthetic\",\"title\":\"" + lane + "\",\"body\":\"test\"}"; }
     private HttpResponse<String> post(ServletWebServerApplicationContext app, String path, String body, String key) throws Exception {
         try (var http = HttpClient.newHttpClient()) {
-            var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + app.getWebServer().getPort() + path))
-                    .timeout(Duration.ofSeconds(5)).header("Content-Type", "application/json");
-            if (key != null) request.header("Idempotency-Key", key);
-            return http.send(request.POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
+            return post(http, app, path, body, key);
         }
+    }
+    private HttpResponse<String> post(HttpClient http, ServletWebServerApplicationContext app, String path, String body,
+                                      String key) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + app.getWebServer().getPort() + path))
+                .timeout(Duration.ofSeconds(5)).header("Content-Type", "application/json");
+        if (key != null) request.header("Idempotency-Key", key);
+        return http.send(request.POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
     }
     private Jedis redis() { return new Jedis("127.0.0.1", REDIS.getMappedPort(6379), 3000); }
     private long offsets(ServletWebServerApplicationContext app) throws Exception {

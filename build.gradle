@@ -54,7 +54,7 @@ tasks.withType(Test).configureEach {
 }
 
 tasks.named('test') {
-    useJUnitPlatform { excludeTags 'reconciliation', 'campaign-load', 'campaign-delivery-pilot', 'producer-batching-pilot', 'outbox-query-probe', 'outbox-statistics-probe', 'outbox-lock-probe', 'api-wait-probe', 'api-failure-persistence', 'api-failure-pilot-controls', 'prepared-campaign-api-trial' }
+    useJUnitPlatform { excludeTags 'reconciliation', 'campaign-load', 'campaign-delivery-pilot', 'campaign-partition-latency', 'producer-batching-pilot', 'outbox-query-probe', 'outbox-statistics-probe', 'outbox-lock-probe', 'api-wait-probe', 'api-failure-persistence', 'api-failure-pilot-controls', 'prepared-campaign-api-trial' }
     // CI runs the same test task on separate runners. First matching group wins.
     def ciGroup = providers.gradleProperty('ciTestGroup').orNull
     if (ciGroup != null) {
@@ -209,6 +209,19 @@ tasks.register('campaignLoadTest', Test) {
 // Bounded end-to-end calibration before the larger delivery experiments.
 tasks.register('campaignDeliveryPilot', Test) {
     description = 'Calibrate campaign HTTP delivery and concurrent realtime probes (1,000..10,000 targets)'
+    def mysqlHostComparison = providers.gradleProperty('mysqlHostComparison')
+    def tunneledMysql = mysqlHostComparison.getOrElse('local') == 'tunnel'
+    if (mysqlHostComparison.isPresent()) {
+        def placement = mysqlHostComparison.get()
+        if (!(placement in ['local', 'tunnel'])) throw new GradleException('mysqlHostComparison must be local or tunnel')
+        systemProperty 'campaign.delivery.mysqlHostComparison', placement
+    }
+    def binlogGroupCommitDelay = providers.gradleProperty('binlogGroupCommitDelayMicros')
+    if (binlogGroupCommitDelay.isPresent()) {
+        def delayMicros = binlogGroupCommitDelay.get()
+        if (!(delayMicros in ['0', '200'])) throw new GradleException('binlogGroupCommitDelayMicros must be 0 or 200')
+        systemProperty 'campaign.delivery.binlogGroupCommitDelayMicros', delayMicros
+    }
     group = 'verification'
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
@@ -216,9 +229,21 @@ tasks.register('campaignDeliveryPilot', Test) {
     maxHeapSize = '512m'
     maxParallelForks = 1
     timeout = Duration.ofMinutes(25)
-    systemProperty 'junit.jupiter.execution.timeout.test.method.default', '20m'
+    systemProperty 'junit.jupiter.execution.timeout.test.method.default', tunneledMysql ? '24m' : '20m'
     systemProperty 'campaign.delivery.targets', providers.gradleProperty('deliveryTargets').getOrElse('10000')
     systemProperty 'campaign.delivery.publishBatchSize', providers.gradleProperty('publishBatchSize').getOrElse('1')
+    outputs.upToDateWhen { false }
+    testLogging { events 'passed', 'skipped', 'failed'; showStandardStreams = true }
+}
+
+tasks.register('campaignPartitionLatencyProbe', Test) {
+    description = 'Compare grouped campaign partition waits under a single slow HTTP Mock response'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform { includeTags 'campaign-partition-latency' }
+    systemProperty 'user.timezone', 'UTC'
+    timeout = Duration.ofMinutes(5)
     outputs.upToDateWhen { false }
     testLogging { events 'passed', 'skipped', 'failed'; showStandardStreams = true }
 }
@@ -589,6 +614,105 @@ tasks.register('campaignDeliveryMillion', Test) {
     systemProperty 'campaign.delivery.transientQuotaRecovery', (recovery == 'ON').toString()
     outputs.upToDateWhen { false }
     testLogging { events 'passed', 'skipped', 'failed'; showStandardStreams = true }
+}
+
+['campaignDeliveryPilot', 'campaignDeliveryLoad'].each { name ->
+    tasks.named(name, Test) {
+        def completionBatchSize = providers.gradleProperty('campaignCompletionBatchSize')
+        if (completionBatchSize.isPresent()) {
+            if (!(completionBatchSize.get() in ['1', '5'])) throw new GradleException('campaignCompletionBatchSize must be 1 or 5')
+            systemProperty 'campaign.delivery.completionBatchSize', completionBatchSize.get()
+        }
+    }
+}
+
+// Compare Outbox grouping in the same delivery harness at each scale.
+['campaignDeliveryPilot', 'campaignDeliveryLoad', 'campaignDeliveryMillion'].each { name ->
+    tasks.named(name, Test) {
+        def groupedOutbox = providers.gradleProperty('groupedOutbox')
+        if (groupedOutbox.isPresent()) {
+            def mode = groupedOutbox.get()
+            if (!(mode in ['true', 'false'])) throw new GradleException('groupedOutbox must be true or false')
+            systemProperty 'campaign.delivery.groupedOutbox', mode
+            if (name != 'campaignDeliveryMillion') {
+                systemProperty 'campaign.delivery.transientQuotaRecovery', 'true'
+            }
+        }
+    }
+}
+
+['campaignDeliveryPilot', 'campaignDeliveryLoad', 'campaignDeliveryMillion'].each { name ->
+    tasks.named(name, Test) {
+        def traceAdmission = providers.gradleProperty('traceAdmission').getOrElse('false')
+        def observeAdmissionDb = providers.gradleProperty('observeAdmissionDb').getOrElse('false')
+        def observeChunkWait = providers.gradleProperty('observeChunkWait').getOrElse('false')
+        systemProperty 'campaign.delivery.campaignWorkerDbTiming', providers.gradleProperty('traceCampaignWorkerDb').getOrElse('false')
+        if (!(traceAdmission in ['true', 'false', 'commit'])) throw new GradleException('traceAdmission must be true, false or commit')
+        if (!(observeAdmissionDb in ['true', 'false'])) throw new GradleException('observeAdmissionDb must be true or false')
+        if (!(observeChunkWait in ['true', 'false'])) throw new GradleException('observeChunkWait must be true or false')
+        if (observeAdmissionDb == 'true' && traceAdmission != 'true') {
+            throw new GradleException('observeAdmissionDb requires traceAdmission=true')
+        }
+        def campaignConsumers = providers.gradleProperty('campaignConsumers')
+        def groupedCampaignPartitions = providers.gradleProperty('groupedCampaignPartitions')
+        def groupedCampaignSeed = providers.gradleProperty('groupedCampaignSeed')
+        def groupedCampaignRate = providers.gradleProperty('groupedCampaignRate')
+        if (observeChunkWait == 'true') {
+            if (name == 'campaignDeliveryMillion' || campaignConsumers.getOrElse('3') != '2' || traceAdmission != 'commit') {
+                throw new GradleException('Chunk wait observation requires the grouped two-consumer pilot or 100k load with commit timing')
+            }
+            systemProperty 'campaign.delivery.observeChunkWait', 'true'
+        }
+        if (groupedCampaignPartitions.isPresent()) {
+            def count = groupedCampaignPartitions.get()
+            if (observeChunkWait != 'true' || !(count in ['3', '4'])) {
+                throw new GradleException('Grouped campaign partition comparison requires observeChunkWait=true and 3 or 4 partitions')
+            }
+            systemProperty 'campaign.delivery.groupedCampaignPartitions', count
+        }
+        if (groupedCampaignSeed.isPresent()) {
+            def seed = groupedCampaignSeed.get()
+            if (!groupedCampaignPartitions.isPresent() || !(seed ==~ /[1-9][0-9]{0,8}/)) {
+                throw new GradleException('groupedCampaignSeed requires a grouped partition comparison and a positive integer of up to nine digits')
+            }
+            systemProperty 'campaign.delivery.groupedCampaignSeed', seed
+        }
+        if (groupedCampaignRate.isPresent()) {
+            def rate = groupedCampaignRate.get()
+            if (!groupedCampaignPartitions.isPresent() || !(rate in ['160', '200'])) {
+                throw new GradleException('groupedCampaignRate requires the grouped partition comparison and rate 160 or 200')
+            }
+            systemProperty 'campaign.delivery.groupedCampaignRate', rate
+        }
+        if (name == 'campaignDeliveryMillion' && traceAdmission != 'false'
+                && (traceAdmission != 'commit' || !campaignConsumers.isPresent())) {
+            throw new GradleException('Million delivery timing requires traceAdmission=commit and campaignConsumers')
+        }
+        if (traceAdmission != 'false') {
+            if (!providers.gradleProperty('groupedOutbox').isPresent()) {
+                throw new GradleException('traceAdmission requires an explicit groupedOutbox=true or false')
+            }
+            systemProperty 'campaign.delivery.apiTiming', 'true'
+            systemProperty 'campaign.delivery.connectionCalls', (traceAdmission == 'true').toString()
+            systemProperty 'campaign.delivery.commitOnlyTrace', (traceAdmission == 'commit').toString()
+        }
+        if (observeAdmissionDb == 'true') {
+            systemProperty 'campaign.delivery.dbObservation', 'true'
+            systemProperty 'campaign.delivery.dbMinCallMillis', '20'
+        }
+        if (campaignConsumers.isPresent()) {
+            def count = campaignConsumers.get()
+            if (!(count in ['2', '3'])) throw new GradleException('Grouped delivery comparison requires 2 or 3 campaign consumers')
+            if (providers.gradleProperty('groupedOutbox').getOrElse('false') != 'true' || traceAdmission == 'false') {
+                throw new GradleException('campaignConsumers requires groupedOutbox=true and admission timing')
+            }
+            systemProperty 'campaign.delivery.consumerComparison', 'true'
+            systemProperty 'campaign.delivery.campaignConsumers', count
+        }
+        if (traceAdmission == 'commit' && !campaignConsumers.isPresent()) {
+            throw new GradleException('Commit timing requires the grouped campaign consumer comparison')
+        }
+    }
 }
 
 // SQL-only diagnosis: fixed 10k/100k datasets, no provider delivery or million-target rerun.

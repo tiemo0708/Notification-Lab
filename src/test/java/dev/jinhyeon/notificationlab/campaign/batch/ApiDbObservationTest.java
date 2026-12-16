@@ -16,6 +16,65 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ApiDbObservationTest {
     @Test
+    void matchesSlowAutocommitWaitToTheSecondConnectionCall() throws Exception {
+        var clock = new AtomicLong();
+        try (var observation = new ApiDbObservation(session -> new ApiDbObservation.Observation(true, true,
+                ApiDbObservation.Kind.SET_OPTION, 0, ApiDbObservation.WaitKind.SOCKET_IO, null),
+                (part, nanos, failed) -> { }, () -> "MIXED", true, 20, clock::get, 5000, true)) {
+            observation.starting(Part.STORE_CALL);
+            observation.connection(connection());
+            observation.starting(Part.AUTOCOMMIT_STATE);
+            observation.record(Part.AUTOCOMMIT_STATE, 0, false);
+            observation.starting(Part.AUTOCOMMIT_STATE);
+            clock.set(20_000_000);
+            observation.pollOnce();
+            observation.record(Part.AUTOCOMMIT_STATE, 20_000_000, false);
+            observation.record(Part.STORE_CALL, 20_000_000, false);
+
+            assertThat(observation.snapshot()).containsEntry("longCalls", 1).containsEntry("observedLongCalls", 1);
+            var samples = (List<?>) rows(observation).getFirst().get("samples");
+            assertThat(samples).hasSize(1);
+            assertThat(samples.getFirst()).isEqualTo(Map.of(
+                    "callAgeAtQueryStartMillis", 20.0, "part", "AUTOCOMMIT_STATE", "sqlOrdinal", 0,
+                    "connectionCallOrdinal", 2, "sessionPresent", true, "serverStatementActive", true,
+                    "statementKind", "SET_OPTION", "rowWaitEdges", 0, "waitKind", "SOCKET_IO"));
+        }
+    }
+
+    @Test
+    void reservesQueriesForLaterProgressAndSkipsAlreadyFullRequests() throws Exception {
+        try (var observation = new ApiDbObservation(session -> new ApiDbObservation.Observation(true, true,
+                ApiDbObservation.Kind.INSERT, 0), (part, nanos, failed) -> { }, () -> "MIXED", true, 0,
+                System::nanoTime, 5000, true)) {
+            for (int i = 0; i < 32; i++) {
+                begin(observation);
+                for (int j = 0; j < 10; j++) observation.pollOnce();
+                finish(observation);
+            }
+            begin(observation); observation.pollOnce(); finish(observation);
+            observation.campaignProgress(87_500, 100_000);
+            begin(observation); observation.pollOnce(); finish(observation);
+            assertThat(observation.snapshot()).containsEntry("queries", 257)
+                    .containsEntry("fullRequestPollsSkipped", 64).containsEntry("fullProgressBandPollsSkipped", 1)
+                    .containsEntry("queriesByProgressBand", List.of(256, 0, 0, 0, 0, 0, 0, 1))
+                    .containsEntry("samplesByProgressBand", List.of(256, 0, 0, 0, 0, 0, 0, 1));
+            assertThat(rows(observation)).allMatch(row -> row.get("samplesNotRetained").equals(0));
+        }
+    }
+
+    @Test
+    void classifiesKnownFileInstrumentsAndOperationsWithoutRetainingNames() {
+        assertThat(ApiDbObservation.classifyFileWait("wait/io/file/sql/binlog", "sync", 42.0))
+                .isEqualTo(new ApiDbObservation.FileWait(ApiDbObservation.FileKind.BINLOG, ApiDbObservation.FileOperation.SYNC, 42.0));
+        assertThat(ApiDbObservation.classifyFileWait("wait/io/file/innodb/innodb_log_file", "write", 12.0).kind())
+                .isEqualTo(ApiDbObservation.FileKind.REDO_LOG);
+        assertThat(ApiDbObservation.classifyFileWait("wait/io/file/innodb/innodb_data_file", "read", 9.0).kind())
+                .isEqualTo(ApiDbObservation.FileKind.DATA_FILE);
+        assertThat(ApiDbObservation.classifyFileWait("unrecognized", "open", null))
+                .isEqualTo(new ApiDbObservation.FileWait(ApiDbObservation.FileKind.OTHER, ApiDbObservation.FileOperation.OTHER, null));
+    }
+
+    @Test
     void savesQueryBudgetForCallsAtTheThresholdAndCountsUnsampledLongCalls() throws Exception {
         var clock = new AtomicLong();
         try (var observation = new ApiDbObservation(s -> new ApiDbObservation.Observation(true, true, ApiDbObservation.Kind.INSERT, 1),

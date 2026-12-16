@@ -2,15 +2,18 @@ package dev.jinhyeon.notificationlab.campaign.batch;
 
 /** Resource limits for opt-in experiments, never application delivery settings. */
 record CampaignDeliveryBounds(int targets, int maxRealtimeProbes, int drainLimitSeconds) {
+    static final int MAX_LOAD_PROBES = 20_000;
+    static final int MAX_MILLION_PROBES = 150_000;
+
     static CampaignDeliveryBounds forRun(boolean load, int targets) {
         if (!load && targets >= 1000 && targets <= 10_000) {
             return new CampaignDeliveryBounds(targets, 5000, 900);
         }
         if (load && targets == 100_000) {
-            return new CampaignDeliveryBounds(targets, 20_000, 3600);
+            return new CampaignDeliveryBounds(targets, MAX_LOAD_PROBES, 3600);
         }
         if (load && targets == 1_000_000) {
-            return new CampaignDeliveryBounds(targets, 150_000, 8 * 3600);
+            return new CampaignDeliveryBounds(targets, MAX_MILLION_PROBES, 8 * 3600);
         }
         throw new IllegalArgumentException("Pilot targets must be 1000..10000; load targets must be 100000 or 1000000");
     }
@@ -20,6 +23,14 @@ record CampaignDeliveryBounds(int targets, int maxRealtimeProbes, int drainLimit
             throw new IllegalArgumentException("Consumer comparison requires isolated 10k pilot and 1..3 campaign consumers");
         }
         return forRun(false, targets);
+    }
+
+    static CampaignDeliveryBounds forGroupedConsumerRun(boolean load, int targets, int consumers,
+                                                         boolean commitOnlyTrace, boolean conflictingMode) {
+        if ((load && targets == 1_000_000 && !commitOnlyTrace) || (consumers != 2 && consumers != 3) || conflictingMode) {
+            throw new IllegalArgumentException("Grouped consumer comparison requires 2 or 3 campaign consumers and bounded timing");
+        }
+        return forRun(load, targets);
     }
 
     static CampaignDeliveryBounds forPartitionRun(boolean load, int targets, int partitions, boolean conflictingMode) {

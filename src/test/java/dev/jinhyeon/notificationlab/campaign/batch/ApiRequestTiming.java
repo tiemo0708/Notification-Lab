@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +31,8 @@ final class ApiRequestTiming {
     private final AtomicReference<Capture> pending = new AtomicReference<>();
     private final ThreadLocal<Capture> serving = new ThreadLocal<>();
     private final List<Map<String, Object>> rows = new ArrayList<>();
+    private final double[] commitMillis;
+    private int completed;
     private final long originNanos = System.nanoTime();
     private double drainStartAfterMillis = -1;
 
@@ -38,9 +41,21 @@ final class ApiRequestTiming {
     }
 
     ApiRequestTiming(int capacity, boolean connectionCalls) {
-        if (capacity < 1 || capacity > 5000) throw new IllegalArgumentException("API timing capacity must be 1..5000");
+        this(capacity, connectionCalls, false);
+    }
+
+    static ApiRequestTiming forCommitTrace(int capacity) {
+        return new ApiRequestTiming(capacity, false, true);
+    }
+
+    private ApiRequestTiming(int capacity, boolean connectionCalls, boolean commitOnly) {
+        int limit = commitOnly ? CampaignDeliveryBounds.MAX_MILLION_PROBES : CampaignDeliveryBounds.MAX_LOAD_PROBES;
+        if (capacity < 1 || capacity > limit) {
+            throw new IllegalArgumentException("API timing capacity outside the bounded delivery load");
+        }
         this.capacity = capacity;
         this.connectionCalls = connectionCalls;
+        this.commitMillis = commitOnly ? new double[capacity] : null;
     }
 
     static final class Capture {
@@ -58,7 +73,7 @@ final class ApiRequestTiming {
     }
 
     Capture open(Window window) {
-        if (rows.size() >= capacity) throw new IllegalStateException("API timing capacity exceeded");
+        if (completed >= capacity) throw new IllegalStateException("API timing capacity exceeded");
         var capture = new Capture(window);
         if (!pending.compareAndSet(null, capture)) throw new IllegalStateException("Only one API probe may be pending");
         return capture;
@@ -119,11 +134,15 @@ final class ApiRequestTiming {
                     || capture.counts[DeliveryTiming.Part.ROLLBACK.ordinal()] != 0) {
                 throw new IllegalStateException("Unexpected API SQL or rollback count");
             }
+            if (commitMillis != null) {
+                commitMillis[completed++] = capture.nanos[DeliveryTiming.Part.COMMIT.ordinal()] / 1_000_000.0;
+                return;
+            }
             var row = new LinkedHashMap<String, Object>();
             row.put("window", capture.window.name()); row.put("clientMillis", clientMillis);
             row.put("startAfterMillis", (capture.startedNanos - originNanos) / 1_000_000.0);
             row.put("serverMillis", capture.serverNanos / 1_000_000.0);
-            row.put("sqlExecutionMillis", java.util.Arrays.stream(capture.executions).mapToDouble(n -> n / 1_000_000.0).boxed().toList());
+            row.put("sqlExecutionMillis", Arrays.stream(capture.executions).mapToDouble(n -> n / 1_000_000.0).boxed().toList());
             var parts = new LinkedHashMap<String, Object>();
             for (var part : DeliveryTiming.Part.values()) {
                 parts.put(part.name(), Map.of("count", capture.counts[part.ordinal()], "millis", capture.nanos[part.ordinal()] / 1_000_000.0));
@@ -135,6 +154,7 @@ final class ApiRequestTiming {
                 row.put("connectionCalls", capture.connection.snapshot());
             }
             rows.add(row);
+            completed++;
         } finally { pending.compareAndSet(capture, null); }
     }
 
@@ -149,7 +169,11 @@ final class ApiRequestTiming {
     void markDrainStart(long nanos) { drainStartAfterMillis = (nanos - originNanos) / 1_000_000.0; }
 
     Map<String, Object> snapshot() {
-        return Map.of("version", connectionCalls ? "paired-api-jdbc-v2" : "paired-api-jdbc-v1", "capacity", capacity, "completed", rows.size(),
+        if (commitMillis != null) {
+            return Map.of("version", "paired-api-commit-v1", "capacity", capacity, "completed", completed,
+                    "pending", pending.get() != null, "commitMillis", Arrays.copyOf(commitMillis, completed));
+        }
+        return Map.of("version", connectionCalls ? "paired-api-jdbc-v2" : "paired-api-jdbc-v1", "capacity", capacity, "completed", completed,
                 "pending", pending.get() != null, "drainStartAfterMillis", drainStartAfterMillis, "rows", List.copyOf(rows));
     }
 

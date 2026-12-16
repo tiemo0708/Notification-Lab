@@ -17,6 +17,33 @@ class PilotFinalizationTest {
     @TempDir Path directory;
 
     @Test
+    void quotaAssertionRetainsCompletedWorkerTiming() {
+        var primary = new AssertionError("campaign permit count");
+        var timing = DeliveryTiming.forCampaignClaims();
+        timing.scope(DeliveryTiming.Phase.WORKER_ADMITTED, () -> null);
+        var report = new LinkedHashMap<String, Object>();
+        CampaignDeliveryPilotTest.recordFailedCampaignDbTiming(report, timing, primary);
+        var snapshot = new ObjectMapper().valueToTree(report.get("campaignWorkerDbTiming"));
+        assertThat(snapshot.at("/phases/WORKER_ADMITTED/STORE_CALL/count").asInt()).isOne();
+        assertThat(snapshot.at("/admittedSql/CHECK_EVENT/count").asInt(-1)).isZero();
+        assertThat(primary.getSuppressed()).isEmpty();
+    }
+
+    @Test
+    void inFlightWorkerTimingPreservesThePrimaryFailure() {
+        var primary = new AssertionError("campaign permit count");
+        var timing = DeliveryTiming.forCampaignClaims();
+        var report = new LinkedHashMap<String, Object>();
+        timing.scope(DeliveryTiming.Phase.WORKER_ADMITTED, () -> {
+            CampaignDeliveryPilotTest.recordFailedCampaignDbTiming(report, timing, primary);
+            return null;
+        });
+        assertThat(report).containsEntry("campaignWorkerDbTimingError", "IllegalStateException")
+                .doesNotContainKey("campaignWorkerDbTiming");
+        assertThat(primary.getSuppressed()).hasSize(1);
+    }
+
+    @Test
     void actualReportWriteFailureCannotReplaceThePendingHttpTimeout() throws Exception {
         var primary = new HttpTimeoutException("PRIVATE_TIMEOUT");
         var target = Files.createDirectory(directory.resolve("PRIVATE_TARGET"));

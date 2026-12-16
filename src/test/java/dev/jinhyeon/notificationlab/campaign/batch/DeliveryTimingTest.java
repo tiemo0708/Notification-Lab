@@ -160,6 +160,30 @@ class DeliveryTimingTest {
     }
 
     @Test
+    void countsOnlyAdmittedSqlByFixedOperationAndPreservesExecutionTotals() throws Exception {
+        var timing = DeliveryTiming.forCampaignClaims();
+        var source = timing.dataSource(new JdbcDriver());
+        var jdbc = new JdbcTemplate(source);
+        var tx = new TransactionTemplate(new JdbcTransactionManager(source));
+        String sql = "UPDATE delivery_task SET attempt_count = attempt_count + 1 WHERE task_id = ?";
+        timing.scope(Phase.WORKER_INITIAL, () -> tx.execute(status -> jdbc.update(sql, "PRIVATE_TARGET")));
+        timing.scope(Phase.WORKER_ADMITTED, () -> tx.execute(status -> {
+            jdbc.update(sql, "PRIVATE_TARGET");
+            return jdbc.update("PRIVATE_SQL", "PRIVATE_TARGET");
+        }));
+        var snapshot = new ObjectMapper().valueToTree(timing.snapshot());
+        var operations = snapshot.path("admittedSql");
+        var counted = operations.path("INCREMENT_ATTEMPT");
+        var other = operations.path("OTHER");
+        assertThat(counted.path("count").asLong()).isEqualTo(1);
+        assertThat(other.path("count").asLong()).isEqualTo(1);
+        assertThat(counted.path("totalMillis").asDouble() + other.path("totalMillis").asDouble())
+                .isCloseTo(snapshot.at("/phases/WORKER_ADMITTED/EXECUTE/totalMillis").asDouble(),
+                        org.assertj.core.data.Offset.offset(0.000001));
+        assertThat(snapshot.toString()).doesNotContain("PRIVATE_SQL", "PRIVATE_TARGET");
+    }
+
+    @Test
     void preservesOriginalSqlFailureAndRollbackInsteadOfCommitting() throws Exception {
         var driver = new JdbcDriver();
         var timing = new DeliveryTiming();

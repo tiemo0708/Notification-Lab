@@ -13,6 +13,29 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ApiRequestTimingTest {
     @Test
+    void compactTimingKeepsOnlyCommitMillisInSuccessfulRequestOrder() throws Exception {
+        assertThatThrownBy(() -> ApiRequestTiming.forCommitTrace(CampaignDeliveryBounds.MAX_MILLION_PROBES + 1))
+                .isInstanceOf(IllegalArgumentException.class);
+        var longTrace = ApiRequestTiming.forCommitTrace(CampaignDeliveryBounds.MAX_MILLION_PROBES);
+        assertThat(longTrace.snapshot()).containsEntry("capacity", CampaignDeliveryBounds.MAX_MILLION_PROBES);
+        var timing = ApiRequestTiming.forCommitTrace(2);
+        var baseline = timing.open(ApiRequestTiming.Window.BASELINE);
+        timing.serve(() -> successfulTransaction(timing));
+        timing.complete(baseline, 10, 202);
+        var abandoned = timing.open(ApiRequestTiming.Window.MIXED);
+        timing.abort(abandoned);
+        var mixed = timing.open(ApiRequestTiming.Window.MIXED);
+        timing.serve(() -> successfulTransaction(timing, 25_000_000));
+        timing.complete(mixed, 30, 202);
+
+        var snapshot = timing.snapshot();
+        assertThat(snapshot).containsEntry("version", "paired-api-commit-v1").containsEntry("completed", 2)
+                .containsEntry("pending", false).doesNotContainKey("rows");
+        assertThat((double[]) snapshot.get("commitMillis")).containsExactly(0.001, 25.0);
+        assertThatThrownBy(() -> timing.open(ApiRequestTiming.Window.MIXED)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     void rejectsMissingConnectionCallsWrongCompletionAndUnboundedDetails() {
         var calls = new ApiConnectionTiming();
         calls.record(ApiConnectionTiming.Method.GET_AUTO_COMMIT, ApiConnectionTiming.Boundary.BEFORE_FIRST_SQL, 1000, false);
@@ -98,7 +121,8 @@ class ApiRequestTimingTest {
 
     @Test
     void rejectsUncommittedOrUnexpectedSqlAndBoundsStorageBeforeSendingAnotherRequest() throws Exception {
-        assertThatThrownBy(() -> new ApiRequestTiming(5001)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ApiRequestTiming(CampaignDeliveryBounds.MAX_LOAD_PROBES + 1))
+                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new ApiRequestTiming(0)).isInstanceOf(IllegalArgumentException.class);
         var timing = new ApiRequestTiming(1);
         var capture = timing.open(ApiRequestTiming.Window.MIXED);
@@ -108,7 +132,11 @@ class ApiRequestTimingTest {
     }
 
     private static void successfulTransaction(ApiRequestTiming timing) {
+        successfulTransaction(timing, 1000);
+    }
+
+    private static void successfulTransaction(ApiRequestTiming timing, long commitNanos) {
         for (var part : new Part[] {Part.ACQUIRE, Part.EXECUTE, Part.EXECUTE, Part.EXECUTE, Part.EXECUTE,
-                Part.COMMIT, Part.RELEASE, Part.STORE_CALL}) timing.jdbc(part, 1000, false);
+                Part.COMMIT, Part.RELEASE, Part.STORE_CALL}) timing.jdbc(part, part == Part.COMMIT ? commitNanos : 1000, false);
     }
 }

@@ -98,6 +98,23 @@ class CampaignDeliveryBoundsTest {
     }
 
     @Test
+    void tracedGroupedConsumerComparisonSupportsTheHundredThousandRunAndARehearsal() {
+        for (int workers : new int[]{2, 3}) {
+            assertThat(CampaignDeliveryBounds.forGroupedConsumerRun(true, 100_000, workers, false, false).maxRealtimeProbes())
+                    .isEqualTo(20_000);
+            assertThat(CampaignDeliveryBounds.forGroupedConsumerRun(false, 1000, workers, true, false).targets()).isEqualTo(1000);
+            assertThat(CampaignDeliveryBounds.forGroupedConsumerRun(true, 1_000_000, workers, true, false).maxRealtimeProbes())
+                    .isEqualTo(CampaignDeliveryBounds.MAX_MILLION_PROBES);
+        }
+        assertThatThrownBy(() -> CampaignDeliveryBounds.forGroupedConsumerRun(true, 1_000_000, 2, false, false))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> CampaignDeliveryBounds.forGroupedConsumerRun(true, 100_000, 1, false, false))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> CampaignDeliveryBounds.forGroupedConsumerRun(true, 100_000, 2, false, true))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void offsetComparisonAllowsOnlySmallPilotsOrTheExplicitHundredThousandRun() {
         assertThat(CampaignDeliveryBounds.forOffsetRun(false, 1000).targets()).isEqualTo(1000);
         assertThat(CampaignDeliveryBounds.forOffsetRun(false, 10_000).targets()).isEqualTo(10_000);

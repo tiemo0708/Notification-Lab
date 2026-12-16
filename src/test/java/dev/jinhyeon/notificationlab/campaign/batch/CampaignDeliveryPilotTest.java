@@ -5,6 +5,7 @@ import com.github.dockerjava.api.command.CreateContainerCmd;
 import com.github.dockerjava.api.model.PortBinding;
 import com.github.dockerjava.api.model.Ports;
 import dev.jinhyeon.notificationlab.NotificationLabApplication;
+import dev.jinhyeon.notificationlab.campaign.CampaignChunk;
 import dev.jinhyeon.notificationlab.campaign.CampaignRequest;
 import dev.jinhyeon.notificationlab.campaign.CampaignService;
 import dev.jinhyeon.notificationlab.config.TrafficRouting;
@@ -26,16 +27,20 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TimeZone;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.admin.OffsetSpec;
@@ -57,6 +62,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.ContentCachingRequestWrapper;
 import org.testcontainers.containers.GenericContainer;
@@ -74,12 +80,17 @@ class CampaignDeliveryPilotTest {
     private static final String PARTITION_TOPIC = "partition-pilot.requested";
     private static final String PARTITION_RETRY = "partition-pilot.retry";
     private static final String PARTITION_DLQ = "partition-pilot.dlq";
+    private static final int REALTIME_RATE = 800;
+    private static final int TOTAL_BURST = 100;
+    private static final int CAMPAIGN_BURST = 20;
     private boolean partitionComparison;
+    private boolean groupedPartitionComparison;
     private boolean compressionComparison;
     private boolean windowComparison;
     private int campaignWindow = 1;
     private String campaignCompression = "none";
     private int campaignPartitions = 3;
+    private int campaignRate = 200;
     private static final int BASELINE_PROBES = 50;
     private static final int QUERY_PAGE = 1000;
     private final ObjectMapper mapper = new ObjectMapper();
@@ -90,6 +101,11 @@ class CampaignDeliveryPilotTest {
     private int maxProbes;
     private int relayInstances;
     private int campaignConsumers = 3;
+    private boolean groupedOutbox;
+    private boolean groupingDbObservation;
+    private boolean commitOnlyTrace;
+    private boolean campaignWorkerDbTiming;
+    private final Integer completionBatchSize = Integer.getInteger("campaign.delivery.completionBatchSize");
     private ApiRequestTiming apiRequestTiming;
     private ApiDbObservation apiDbObservation;
     private ApiFailurePilotSupport failureSupport;
@@ -100,9 +116,22 @@ class CampaignDeliveryPilotTest {
         boolean load = Boolean.getBoolean("campaign.delivery.load");
         boolean scaling = Boolean.getBoolean("campaign.delivery.scaling");
         boolean fineTiming = Boolean.getBoolean("campaign.delivery.fineTiming");
+        campaignWorkerDbTiming = Boolean.getBoolean("campaign.delivery.campaignWorkerDbTiming");
         boolean offsetComparison = Boolean.getBoolean("campaign.delivery.offsetComparison");
+        boolean groupingComparison = System.getProperty("campaign.delivery.groupedOutbox") != null;
+        groupedOutbox = Boolean.getBoolean("campaign.delivery.groupedOutbox");
         boolean apiTiming = Boolean.getBoolean("campaign.delivery.apiTiming");
+        boolean observeChunkWait = Boolean.getBoolean("campaign.delivery.observeChunkWait");
+        groupedPartitionComparison = System.getProperty("campaign.delivery.groupedCampaignPartitions") != null;
+        int syntheticCampaignSeed = Integer.getInteger("campaign.delivery.groupedCampaignSeed", 1);
+        boolean groupedRateComparison = System.getProperty("campaign.delivery.groupedCampaignRate") != null;
+        campaignRate = Integer.getInteger("campaign.delivery.groupedCampaignRate", 200);
+        if (groupedRateComparison && (!groupedPartitionComparison || (campaignRate != 160 && campaignRate != 200))) {
+            throw new IllegalArgumentException("Grouped rate comparison requires prepared topics and rate 160 or 200");
+        }
+        commitOnlyTrace = Boolean.getBoolean("campaign.delivery.commitOnlyTrace");
         boolean dbObservation = Boolean.getBoolean("campaign.delivery.dbObservation");
+        groupingDbObservation = groupingComparison && dbObservation;
         boolean connectionPilot = Boolean.getBoolean("campaign.delivery.connectionPilot");
         boolean failureWindow = Boolean.getBoolean("campaign.delivery.failureWindow");
         boolean consumerComparison = Boolean.getBoolean("campaign.delivery.consumerComparison");
@@ -113,26 +142,61 @@ class CampaignDeliveryPilotTest {
         if (!windowComparison && campaignWindow != 1) throw new IllegalArgumentException("Window override requires the window comparison task");
         campaignCompression = System.getProperty("campaign.delivery.campaignCompression", "none");
         if (!compressionComparison && !campaignCompression.equals("none")) throw new IllegalArgumentException("Compression override requires the compression comparison task");
-        campaignPartitions = Integer.getInteger("campaign.delivery.campaignPartitions", 3);
-        if (!partitionComparison && campaignPartitions != 3) throw new IllegalArgumentException("Partition override requires the partition comparison task");
+        campaignPartitions = groupedPartitionComparison ? Integer.getInteger("campaign.delivery.groupedCampaignPartitions")
+                : Integer.getInteger("campaign.delivery.campaignPartitions", 3);
+        if (groupedPartitionComparison && (!observeChunkWait || (campaignPartitions != 3 && campaignPartitions != 4))) {
+            throw new IllegalArgumentException("Grouped partition comparison requires chunk wait observation and 3 or 4 partitions");
+        }
+        if (!usesPreparedPartitions() && campaignPartitions != 3) throw new IllegalArgumentException("Partition override requires the partition comparison task");
         if (connectionPilot && (!apiTiming || dbObservation || load)) throw new IllegalArgumentException("Connection pilot requires only bounded API timing");
         if (dbObservation && !apiTiming) throw new IllegalArgumentException("DB observation requires API timing");
-        if (apiTiming && (load || !offsetComparison)) throw new IllegalArgumentException("API timing requires the small offset pilot");
+        int targets = Integer.getInteger("campaign.delivery.targets", 10_000);
+        if (apiTiming && !((!load && offsetComparison) || (groupingComparison && (targets <= 100_000 || commitOnlyTrace)))) {
+            throw new IllegalArgumentException("API timing requires a bounded offset or Outbox grouping comparison");
+        }
+        if (commitOnlyTrace && !(apiTiming && groupedOutbox && consumerComparison && !dbObservation)) {
+            throw new IllegalArgumentException("Commit timing requires the grouped campaign consumer comparison");
+        }
         var offsetMode = offsetComparison ? OffsetCommitPolicy.mode(System.getProperty("campaign.delivery.offsetMode", "RECORD")) : OffsetCommitPolicy.Mode.RECORD;
         if (offsetComparison && !fineTiming) throw new IllegalArgumentException("Offset comparison requires fine timing");
         if (fineTiming && !scaling) throw new IllegalArgumentException("Fine timing requires the bounded scaling pilot");
         if (scaling && load && !offsetComparison) throw new IllegalArgumentException("Relay scaling load requires the explicit offset comparison");
         relayInstances = scaling ? CampaignRelayGroup.validate(Integer.parseInt(System.getProperty("campaign.delivery.relayInstances", "1"))) : 0;
-        int targets = Integer.getInteger("campaign.delivery.targets", 10_000);
+        int campaignRecords = groupedOutbox ? Math.ceilDiv(targets, CampaignChunk.SIZE) : targets;
         ApiFailureObservationPlan observation = failureWindow ? new ApiFailureObservationPlan(
                 ApiFailureObservationPlan.Profile.valueOf(System.getProperty("campaign.delivery.failureProfile", "PILOT")),
                 ApiFailurePilotSupport.Mode.valueOf(System.getProperty("campaign.delivery.failureMode", "NONE"))) : null;
         if (observation != null) observation.validate(load, targets, fineTiming, offsetComparison, scaling,
                 apiTiming || dbObservation || connectionPilot);
         campaignConsumers = Integer.getInteger("campaign.delivery.campaignConsumers", 3);
+        if (completionBatchSize != null && !groupedOutbox) {
+            throw new IllegalArgumentException("Completion batching applies only to grouped campaign records");
+        }
         if (!consumerComparison && campaignConsumers != 3) throw new IllegalArgumentException("Campaign consumer override requires the consumer comparison task");
-        var bounds = consumerComparison ? CampaignDeliveryBounds.forConsumerRun(load, targets, campaignConsumers,
-                scaling || fineTiming || offsetComparison || apiTiming || dbObservation || connectionPilot || failureWindow || partitionComparison || compressionComparison || windowComparison)
+        boolean groupedConsumerComparison = consumerComparison && groupedOutbox && apiTiming;
+        String mysqlHostComparison = System.getProperty("campaign.delivery.mysqlHostComparison");
+        if (mysqlHostComparison != null && !(groupedConsumerComparison && groupedPartitionComparison && commitOnlyTrace
+                && !load && campaignConsumers == 2 && List.of("local", "tunnel").contains(mysqlHostComparison))) {
+            throw new IllegalArgumentException("MySQL host comparison requires a grouped two-consumer pilot with commit tracing");
+        }
+        boolean tunneledMysql = "tunnel".equals(mysqlHostComparison);
+        Integer binlogGroupCommitDelayMicros = Integer.getInteger("campaign.delivery.binlogGroupCommitDelayMicros");
+        if (binlogGroupCommitDelayMicros != null && !(groupedConsumerComparison && groupedPartitionComparison && commitOnlyTrace
+                && !load && campaignConsumers == 2 && (binlogGroupCommitDelayMicros == 0 || binlogGroupCommitDelayMicros == 200))) {
+            throw new IllegalArgumentException("Binlog group commit comparison requires a grouped two-consumer pilot with commit tracing");
+        }
+        if (campaignWorkerDbTiming && !(groupedConsumerComparison && commitOnlyTrace && targets <= 100_000)) {
+            throw new IllegalArgumentException("Campaign worker DB timing requires a bounded grouped delivery run with commit tracing");
+        }
+        if (observeChunkWait && !(groupedConsumerComparison && commitOnlyTrace && campaignConsumers == 2 && targets <= 100_000)) {
+            throw new IllegalArgumentException("Chunk wait observation requires bounded grouped delivery with two campaign consumers");
+        }
+        boolean incompatibleConsumerMode = scaling || fineTiming || offsetComparison || connectionPilot
+                || failureWindow || partitionComparison || compressionComparison || windowComparison;
+        var bounds = groupedConsumerComparison ? CampaignDeliveryBounds.forGroupedConsumerRun(load, targets,
+                campaignConsumers, commitOnlyTrace, incompatibleConsumerMode)
+                : consumerComparison ? CampaignDeliveryBounds.forConsumerRun(load, targets, campaignConsumers,
+                        incompatibleConsumerMode || groupingComparison || apiTiming || dbObservation)
                 : partitionComparison ? CampaignDeliveryBounds.forPartitionRun(load, targets, campaignPartitions,
                         consumerComparison || scaling || fineTiming || offsetComparison || apiTiming || dbObservation || connectionPilot || failureWindow || compressionComparison || windowComparison)
                 : windowComparison ? CampaignDeliveryBounds.forWindowRun(load, targets, campaignWindow,
@@ -141,7 +205,11 @@ class CampaignDeliveryPilotTest {
                 : compressionComparison ? CampaignDeliveryBounds.forCompressionRun(load, targets, campaignCompression,
                         consumerComparison || partitionComparison || scaling || fineTiming || offsetComparison || apiTiming || dbObservation || connectionPilot || failureWindow)
                 : offsetComparison ? CampaignDeliveryBounds.forOffsetRun(load, targets) : CampaignDeliveryBounds.forRun(load, targets);
-        Path comparisonOutput = consumerComparison ? Files.createTempDirectory(
+        Path comparisonOutput = groupedPartitionComparison ? Files.createTempDirectory(
+                Files.createDirectories(Path.of("build/reports/grouped-campaign-partitions")), "partitions-" + campaignPartitions + "-")
+                : groupingComparison ? Files.createTempDirectory(
+                Files.createDirectories(Path.of("build/reports/campaign-outbox-comparison")), groupedOutbox ? "grouped-" : "individual-")
+                : consumerComparison ? Files.createTempDirectory(
                 Files.createDirectories(Path.of("build/reports/consumer-scaling")), "consumers-" + campaignConsumers + "-")
                 : partitionComparison ? Files.createTempDirectory(Files.createDirectories(Path.of("build/reports/partition-scaling")),
                         "partitions-" + campaignPartitions + "-")
@@ -157,8 +225,16 @@ class CampaignDeliveryPilotTest {
         report.put("startedAtUtc", Instant.now().toString());
         report.put("scope", "preloaded campaign HTTP delivery " + (load ? targets + " target load" : "pilot") + "; same JVM independent app contexts");
         report.put("targets", targets);
+        if (groupingComparison) {
+            report.put("groupedOutbox", groupedOutbox);
+            report.put("campaignRequestRecords", campaignRecords);
+        }
         if (consumerComparison) report.put("consumerComparison", Map.of("campaignConsumers", campaignConsumers,
-                "realtimeConsumers", 3, "campaignWorkerMaxActive", campaignConsumers, "realtimeWorkerMaxActive", 3, "partitionsPerTopic", 3));
+                "realtimeConsumers", 3, "campaignWorkerMaxActive", campaignConsumers, "realtimeWorkerMaxActive", 3,
+                groupedPartitionComparison ? "campaignRequestPartitions" : "partitionsPerTopic", campaignPartitions));
+        if (groupedPartitionComparison) report.put("groupedPartitionComparison", Map.of("campaignRequestPartitions", campaignPartitions,
+                "retryPartitions", 3, "deadLetterPartitions", 3, "realtimePartitionsPerTopic", 3,
+                "fixedSyntheticCampaignKey", true, "syntheticCampaignSeed", syntheticCampaignSeed));
         if (partitionComparison) report.put("partitionComparison", Map.of("campaignRequestAndRetryPartitions", campaignPartitions,
                 "realtimePartitionsPerTopic", 3, "deadLetterPartitionsPerLane", 3, "recoveryCapacityPerLane", 12,
                 "campaignConsumers", 3, "realtimeConsumers", 3, "campaignWorkerMaxActive", 3, "realtimeWorkerMaxActive", 3));
@@ -181,14 +257,14 @@ class CampaignDeliveryPilotTest {
         report.put("verificationVersion", "paged-latency-and-target-mapping-v2");
         report.put("diagnosticsVersion", "live-pools-and-cgroup-counters-v1");
         report.put("redisConnectionsPerLane", 3);
-        var settings = new LinkedHashMap<String, Object>(Map.of("totalRate", 1000, "totalBurst", 100, "campaignRate", 200,
-                "campaignBurst", 20, "workersPerLane", 3, "httpConnectionsPerLane", 3,
+        var settings = new LinkedHashMap<String, Object>(Map.of("totalRate", totalRate(), "totalBurst", TOTAL_BURST, "campaignRate", campaignRate,
+                "campaignBurst", CAMPAIGN_BURST, "workersPerLane", 3, "httpConnectionsPerLane", 3,
                 "probeDelayMillis", 200, "baselineProbes", BASELINE_PROBES, "mockDelayMillis", 1));
         if (consumerComparison) {
             settings.remove("workersPerLane");
             settings.put("campaignWorkerMaxActive", campaignConsumers); settings.put("realtimeWorkerMaxActive", 3);
         }
-        if (partitionComparison || compressionComparison || windowComparison) settings.put("recoveryCapacityPerLane", 12);
+        if (usesPreparedPartitions() || compressionComparison || windowComparison) settings.put("recoveryCapacityPerLane", 12);
         report.put("settings", settings);
         report.put("publishBatchSize", Integer.getInteger("campaign.delivery.publishBatchSize", 1));
         report.put("campaignRelayInstances", relayInstances == 0 ? 1 : relayInstances);
@@ -207,13 +283,19 @@ class CampaignDeliveryPilotTest {
         report.put("os", System.getProperty("os.name") + " " + System.getProperty("os.version") + " " + System.getProperty("os.arch"));
         report.put("jvmMaxHeapBytes", Runtime.getRuntime().maxMemory());
         report.put("availableProcessors", Runtime.getRuntime().availableProcessors());
+        if (mysqlHostComparison != null) report.put("mysqlHostPlacement", mysqlHostComparison);
         report.put("infra", Map.of("mysql", "8.4.8", "mysqlCpu", 2, "mysqlMemoryMiB", 2048,
                 "mysqlBufferPoolMiB", 512, "kafka", "4.0.2", "kafkaCpu", 1, "kafkaMemoryMiB", 1024,
                 "redis", "7.4.11", "redisMemoryMiB", 256));
+        var mysqlArguments = new ArrayList<>(List.of("--default-time-zone=+00:00", "--innodb-buffer-pool-size=536870912"));
+        if (groupingDbObservation) mysqlArguments.add("--performance-schema-consumer-events-waits-current=ON");
+        if (binlogGroupCommitDelayMicros != null) {
+            mysqlArguments.add("--binlog-group-commit-sync-delay=" + binlogGroupCommitDelayMicros);
+        }
         Throwable primaryFailure = null;
-        try (var mysql = new MySQLContainer<>("mysql:8.4.8")
+        try (var mysql = tunneledMysql ? null : new MySQLContainer<>("mysql:8.4.8")
                      .withDatabaseName("notification_lab").withUsername("notification_test").withPassword(UUID.randomUUID().toString())
-                     .withCommand("--default-time-zone=+00:00", "--innodb-buffer-pool-size=536870912")
+                     .withCommand(mysqlArguments.toArray(String[]::new))
                      .withUrlParam("connectionTimeZone", "UTC").withUrlParam("forceConnectionTimeZoneToSession", "true")
                      .withUrlParam("connectTimeout", "3000").withUrlParam("socketTimeout", "60000")
                      .withCreateContainerCmdModifier(cmd -> limit(cmd, 2048, 2));
@@ -225,24 +307,75 @@ class CampaignDeliveryPilotTest {
                      .withCreateContainerCmdModifier(cmd -> limit(cmd, 256, 1));
              var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()) {
             if (observation != null) failureSupport = ApiFailurePilotSupport.create(maxProbes, observation.mode());
-            mysql.start(); kafka.start(); redis.start();
-            if (partitionComparison) preparePartitionTopics(kafka);
+            MysqlEndpoint database;
+            if (mysql == null) {
+                database = MysqlEndpoint.forLoopback();
+                database.requireEmptySchema();
+            } else {
+                mysql.start();
+                database = new MysqlEndpoint(mysql.getJdbcUrl(), mysql.getUsername(), mysql.getPassword(), mysql.getPassword());
+            }
+            // Both placements omit per-container sampling to keep the mixed-probe loop comparable.
+            var sampledMysql = mysqlHostComparison == null ? mysql : null;
+            kafka.start(); redis.start();
+            if (usesPreparedPartitions()) preparePartitionTopics(kafka);
             UUID campaignId;
-            try (var batch = application(mysql, kafka, redis, "CAMPAIGN", false)) {
+            try (var batch = application(database, kafka, redis, "CAMPAIGN", false)) {
+                var db = batch.getBean(JdbcTemplate.class);
+                if (groupedConsumerComparison) {
+                    var durability = db.queryForMap("""
+                            SELECT CAST(@@GLOBAL.log_bin AS UNSIGNED) AS logBin,
+                                   @@GLOBAL.sync_binlog AS syncBinlog,
+                                   @@GLOBAL.innodb_flush_log_at_trx_commit AS innodbFlushLogAtTrxCommit,
+                                   @@GLOBAL.innodb_flush_method AS innodbFlushMethod
+                            """);
+                    for (String variable : List.of("logBin", "syncBinlog", "innodbFlushLogAtTrxCommit")) {
+                        assertThat(((Number) durability.get(variable)).longValue()).as(variable).isEqualTo(1);
+                    }
+                    assertThat(durability.get("innodbFlushMethod")).isEqualTo("O_DIRECT");
+                    report.put("mysqlDurability", durability);
+                }
+                if (binlogGroupCommitDelayMicros != null) {
+                    var groupCommit = db.queryForMap("""
+                            SELECT @@GLOBAL.binlog_group_commit_sync_delay AS delayMicros,
+                                   @@GLOBAL.binlog_group_commit_sync_no_delay_count AS noDelayCount
+                            """);
+                    assertThat(((Number) groupCommit.get("delayMicros")).intValue()).isEqualTo(binlogGroupCommitDelayMicros);
+                    assertThat(((Number) groupCommit.get("noDelayCount")).longValue()).isZero();
+                    report.put("mysqlBinlogGroupCommit", groupCommit);
+                }
                 var service = batch.getBean(CampaignService.class);
-                campaignId = service.create(new CampaignRequest("delivery pilot", "CAMPAIGN", "synthetic body", targets), UUID.randomUUID().toString())
+                UUID createdCampaign = service.create(new CampaignRequest("delivery pilot", "CAMPAIGN", "synthetic body", targets), UUID.randomUUID().toString())
                         .campaign().campaignId();
+                campaignId = groupedPartitionComparison ? new UUID(0, syntheticCampaignSeed) : createdCampaign;
+                if (groupedPartitionComparison) {
+                    // Reuse the same synthetic record keys across fresh brokers before creating any dependent rows.
+                    assertThat(db.update("UPDATE campaign SET campaign_id=? WHERE campaign_id=? AND status='DRAFT'",
+                            campaignId.toString(), createdCampaign.toString())).isEqualTo(1);
+                }
                 service.start(campaignId);
                 long begin = System.nanoTime();
                 var execution = batch.getBean(CampaignBatchService.class).execute(campaignId);
                 assertThat(execution.getStatus()).isEqualTo(BatchStatus.COMPLETED);
                 report.put("preloadSeconds", seconds(begin));
-                assertThat(batch.getBean(JdbcTemplate.class).queryForObject("SELECT COUNT(*) FROM delivery_attempt", Long.class)).isZero();
+                assertThat(db.queryForObject("SELECT COUNT(*) FROM delivery_attempt", Long.class)).isZero();
+                if (groupingComparison) {
+                    assertThat(db.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE status='PENDING'", Long.class))
+                            .isEqualTo(campaignRecords);
+                }
             }
             try (var connection = new Jedis("127.0.0.1", redis.getMappedPort(6379))) {
+                var policy = List.of(Integer.toString(totalRate()), Integer.toString(TOTAL_BURST),
+                        Integer.toString(campaignRate), Integer.toString(CAMPAIGN_BURST));
                 assertThat(connection.eval(new ClassPathResource("redis/initialize-split-quota.lua")
-                        .getContentAsString(StandardCharsets.UTF_8), List.of(quotaKey), List.of("1000", "100", "200", "20")))
+                        .getContentAsString(StandardCharsets.UTF_8), List.of(quotaKey), policy))
                         .isEqualTo("QUOTA_INITIALIZED_EMPTY");
+                if (groupedRateComparison) {
+                    assertThat(connection.hmget(quotaKey, "rate", "burst", "campaign_rate", "campaign_burst"))
+                            .containsExactlyElementsOf(policy);
+                    report.put("quotaPolicy", Map.of("campaignRate", campaignRate, "campaignBurst", CAMPAIGN_BURST,
+                            "realtimeRate", REALTIME_RATE, "realtimeBurst", TOTAL_BURST - CAMPAIGN_BURST));
+                }
             }
             var audit = new Audit(campaignId, targets, maxProbes);
             var mockApplication = new SpringApplication(MockServerApplication.class, AuditConfiguration.class);
@@ -253,12 +386,12 @@ class CampaignDeliveryPilotTest {
                          "--mock.http.requests-per-window=10000", "--mock.http.window-ms=1000",
                          "--logging.level.root=WARN", "--spring.main.banner-mode=off")) {
                 mockUrl = "http://127.0.0.1:" + mock.getWebServer().getPort();
-                try (var realtime = application(mysql, kafka, redis, "REALTIME", true);
+                try (var realtime = application(database, kafka, redis, "REALTIME", true);
                      var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()))) {
                     try {
                         ready(realtime);
                         if (consumerComparison || partitionComparison || compressionComparison || windowComparison) report.put("realtimeConsumerConfiguration", consumerConfiguration(realtime, 3));
-                        if (partitionComparison || compressionComparison || windowComparison) report.put("realtimePartitionConfiguration", partitionConfiguration(admin, realtime, 3));
+                        if (usesPreparedPartitions() || compressionComparison || windowComparison) report.put("realtimePartitionConfiguration", partitionConfiguration(admin, realtime, 3));
                         if (compressionComparison || windowComparison) {
                             report.put("realtimeProducerConfiguration", producerConfiguration(realtime, "none"));
                             report.put("realtimeTopicCompression", topicCompression(admin, realtime));
@@ -274,24 +407,27 @@ class CampaignDeliveryPilotTest {
                         awaitOffsets(admin, realtime, BASELINE_PROBES);
                         report.put("baselineSeconds", seconds(baselineStart));
                         report.put("baselineLatencyMs", latency(jdbc, "title='BASELINE' AND traffic_class='REALTIME'", BASELINE_PROBES));
+                        var binlogIoStart = binlogGroupCommitDelayMicros == null ? null : binlogFileIo(database);
                         long drainStart = System.nanoTime(); // Includes campaign app startup; excludes preload and baseline.
                         if (apiRequestTiming != null) apiRequestTiming.markDrainStart(drainStart);
                         var samples = new ArrayList<Map<String, Object>>();
                         report.put("samples", samples);
-                        try (var campaign = application(mysql, kafka, redis, "CAMPAIGN", true);
+                        try (var campaign = application(database, kafka, redis, "CAMPAIGN", true);
                              var relays = scaling ? CampaignRelayGroup.start(campaign, relayInstances) : null) {
                             try {
                                 ready(campaign);
                                 if (consumerComparison || partitionComparison || compressionComparison || windowComparison) report.put("campaignConsumerConfiguration", consumerConfiguration(campaign,
-                                        campaignConsumers, partitionComparison ? campaignPartitions * 2 : 6));
-                                if (partitionComparison || compressionComparison || windowComparison) report.put("campaignPartitionConfiguration", partitionConfiguration(admin, campaign, campaignPartitions));
+                                        campaignConsumers, campaignListenerPartitionCount()));
+                                if (usesPreparedPartitions() || compressionComparison || windowComparison) report.put("campaignPartitionConfiguration", partitionConfiguration(admin, campaign, campaignPartitions));
                                 if (compressionComparison || windowComparison) {
                                     report.put("campaignProducerConfiguration", producerConfiguration(campaign, campaignCompression));
                                     report.put("campaignTopicCompression", topicCompression(admin, campaign));
                                 }
                                 if (windowComparison) report.put("campaignRelayConfiguration", relayConfiguration(campaign, campaignWindow));
+                                var chunkWait = observeChunkWait ? new CampaignChunkWaitObservation(campaign, campaignPartitions) : null;
                                 long nextSample = 0;
-                                while (completed(campaign) < targets) {
+                                double campaignCompleted;
+                                while ((campaignCompleted = completed(campaign)) < targets) {
                                     if (seconds(drainStart) > drainLimitSeconds) {
                                         var exceeded = new IllegalStateException("Delivery drain exceeded " + drainLimitSeconds + " seconds");
                                         captureFailure(exceeded, ApiFailureWindow.Stop.RUN_LIMIT, realtime); throw exceeded;
@@ -299,10 +435,12 @@ class CampaignDeliveryPilotTest {
                                     checkRunning(campaign, "campaign");
                                     checkRunning(realtime, "realtime");
                                     if (relays != null) relays.checkHealthy();
+                                    if (groupingDbObservation) apiDbObservation.campaignProgress(campaignCompleted, targets);
                                     probe(http, realtime, "MIXED");
                                     if (System.nanoTime() >= nextSample) {
                                         if (samples.size() >= bounds.maxResourceSamples()) throw new IllegalStateException("Resource sample bound exceeded");
-                                        samples.add(sample(mysql, campaign, realtime, drainStart));
+                                        if (chunkWait != null) chunkWait.sample(campaignCompleted);
+                                        samples.add(sample(sampledMysql, campaign, realtime, drainStart));
                                         nextSample = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
                                         System.out.printf("DELIVERY_PILOT targets=%d completed=%.0f realtimeProbes=%d elapsedSeconds=%.3f%n",
                                                 targets, completed(campaign), probes.size() - BASELINE_PROBES, seconds(drainStart));
@@ -313,18 +451,44 @@ class CampaignDeliveryPilotTest {
                                 report.put("campaignDrainSeconds", drainSeconds);
                                 report.put("campaignPerSecond", targets / drainSeconds);
                                 if (samples.size() >= bounds.maxResourceSamples()) throw new IllegalStateException("Resource sample bound exceeded");
-                                samples.add(sample(mysql, campaign, realtime, drainStart));
-                                int mixed = probes.size() - BASELINE_PROBES;
+                                samples.add(sample(sampledMysql, campaign, realtime, drainStart));
+                                var mixedRequests = probes.subList(BASELINE_PROBES, probes.size());
+                                int mixed = mixedRequests.size();
                                 assertThat(mixed).as("overlapping realtime observations").isGreaterThanOrEqualTo(10);
-                                await().atMost(Duration.ofSeconds(30)).until(() -> accepted(jdbc, "REALTIME") == probes.size());
+                                report.put("mixedProbes", mixed);
+                                if (groupingComparison) {
+                                    report.put("mixedApiTimeline", Map.of(
+                                            "startedSecondsSinceDrainStart", mixedRequests.stream().mapToDouble(
+                                                    probe -> (probe.startedNanos() - drainStart) / 1_000_000_000.0).toArray(),
+                                            "latencyMillis", mixedRequests.stream().mapToDouble(Probe::apiMillis).toArray()));
+                                }
+                                long realtimeCatchupStart = System.nanoTime();
+                                if (mysqlHostComparison != null) {
+                                    report.put("realtimePendingAtCampaignCompletion", probes.size() - accepted(jdbc, "REALTIME"));
+                                }
+                                // An SSH tunnel can leave realtime work draining after the measured campaign window.
+                                await().atMost(Duration.ofSeconds(tunneledMysql ? 150 : 30))
+                                        .until(() -> accepted(jdbc, "REALTIME") == probes.size());
+                                if (mysqlHostComparison != null) {
+                                    report.put("postCampaignRealtimeDrainSeconds", seconds(realtimeCatchupStart));
+                                }
                                 long offsetWaitStart = System.nanoTime();
-                                awaitOffsets(admin, campaign, targets);
+                                awaitOffsets(admin, campaign, campaignRecords);
                                 if (offsetComparison) {
                                     report.put("campaignOffsetWaitSeconds", seconds(offsetWaitStart));
                                     // Includes the final resource sample/realtime completion wait after campaign completion.
                                     report.put("campaignCompletionToOffsetsSeconds", seconds(drainStart) - drainSeconds);
                                 }
                                 awaitOffsets(admin, realtime, probes.size());
+                                if (binlogIoStart != null) {
+                                    var binlogIoEnd = binlogFileIo(database);
+                                    long miscOperations = binlogIoEnd.miscOperations() - binlogIoStart.miscOperations();
+                                    long miscPicoseconds = binlogIoEnd.miscPicoseconds() - binlogIoStart.miscPicoseconds();
+                                    assertThat(miscOperations).isPositive();
+                                    assertThat(miscPicoseconds).isPositive();
+                                    report.put("binlogFileMiscIoDuringDrain", Map.of("operations", miscOperations,
+                                            "totalWaitMillis", miscPicoseconds / 1_000_000_000.0));
+                                }
                                 if (windowComparison) {
                                     // Worker completion/offsets can precede the Relay's final ACK-to-DB drain.
                                     // Audit only after both lanes finish that boundary; this wait is outside drain throughput.
@@ -339,27 +503,45 @@ class CampaignDeliveryPilotTest {
                                     assertThat(relays.snapshot()).containsEntry("maxConcurrentRuns", relayInstances)
                                             .containsEntry("activeRuns", 0).containsEntry("queuedPeriodicTasks", 0).containsEntry("terminated", true);
                                 }
-                                report.put("mixedProbes", mixed);
                                 long verificationStart = System.nanoTime();
-                                report.put("mixedLatencyMs", latency(jdbc, "title='MIXED' AND traffic_class='REALTIME'", mixed));
+                                Map<String, Double> mixedDelivery = groupedPartitionComparison ? new LinkedHashMap<>() : null;
+                                report.put("mixedLatencyMs", latency(jdbc, "title='MIXED' AND traffic_class='REALTIME'", mixed, mixedDelivery));
                                 report.put("campaignCreatedToCompletedMs", latency(jdbc, "traffic_class='CAMPAIGN'", targets));
                                 verifyTargetMappings(jdbc, campaignId, targets);
-                                reconcile(jdbc, targets, audit, mock.getBean(MockPushEndpoint.class));
+                                reconcile(jdbc, targets, campaignRecords, audit, mock.getBean(MockPushEndpoint.class));
+                                if (completionBatchSize != null) {
+                                    var completions = CampaignCompletionExperiment.snapshot(campaign.getBean(MeterRegistry.class), completionBatchSize);
+                                    assertThat(completions).containsEntry("rows", (long) targets);
+                                    report.put("campaignCompletions", completions);
+                                }
+                                if (chunkWait != null) report.put("campaignChunkWait", chunkWait.summarize(jdbc, campaignId,
+                                        kafka.getBootstrapServers(), campaignRecords, targets));
+                                if (mixedDelivery != null) {
+                                    report.put("mixedDeliveryMillisInRequestOrder", mixedRequests.stream().mapToDouble(
+                                            probe -> Objects.requireNonNull(mixedDelivery.get(probe.id()))).toArray());
+                                }
                                 report.put("verificationSeconds", seconds(verificationStart));
                                 report.put("campaignOffsets", offsets(admin, campaign));
                                 report.put("realtimeOffsets", offsets(admin, realtime));
                                 report.put("mockStats", mock.getBean(MockPushEndpoint.class).stats());
                                 report.put("campaignAllowed", counter(campaign, "notification.rate.limit.decisions", "outcome", "allowed"));
                                 report.put("realtimeAllowed", counter(realtime, "notification.rate.limit.decisions", "outcome", "allowed"));
+                                if (groupedRateComparison) {
+                                    report.put("campaignRateLimited", counter(campaign, "notification.rate.limit.decisions", "outcome", "limited"));
+                                    report.put("realtimeRateLimited", counter(realtime, "notification.rate.limit.decisions", "outcome", "limited"));
+                                }
                                 report.put("stageTimingVersion", windowComparison ? "window-aware-relay-ack-observation-v2" : "caller-side-transaction-and-ack-v1");
                                 if (windowComparison) report.put("relayAckTimingSemantics", Map.of("realtime", "serial-send-to-ack",
                                         "campaign", campaignWindow == 1 ? "serial-send-to-ack" : "submission-to-drain-including-other-claims-and-ack-waits"));
                                 report.put("campaignStageTimings", stageTimings(campaign));
                                 report.put("realtimeStageTimings", stageTimings(realtime));
-                                assertThat(counter(campaign, "notification.rate.limit.decisions", "outcome", "allowed")).isEqualTo(targets);
-                                assertThat(counter(realtime, "notification.rate.limit.decisions", "outcome", "allowed")).isEqualTo(probes.size());
+                                report.put("campaignEventLookupBatchEnabled", campaign.getEnvironment().getProperty(
+                                        "app.worker.campaign-event-lookup-batch-enabled", Boolean.class, false));
                                 report.put("quotaDiagnostics", Map.of("campaign", CampaignDeliveryDiagnostics.application(campaign).get("redisQuota"),
                                         "realtime", CampaignDeliveryDiagnostics.application(realtime).get("redisQuota")));
+                                assertThat(counter(campaign, "notification.rate.limit.decisions", "outcome", "allowed"))
+                                        .as("campaign permit count").isEqualTo(targets);
+                                assertThat(counter(realtime, "notification.rate.limit.decisions", "outcome", "allowed")).isEqualTo(probes.size());
                                 if (compressionComparison || windowComparison) report.put("producerLifetimeMetrics", Map.of("campaign", producerMetrics(campaign, targets),
                                         "realtime", producerMetrics(realtime, probes.size())));
                                 report.put("result", "PASS");
@@ -395,8 +577,19 @@ class CampaignDeliveryPilotTest {
                 assertThat(snapshots).hasSize(2);
                 report.put("fineTimings", snapshots);
             }
+            if (campaignWorkerDbTiming) {
+                var snapshot = timings.get("CAMPAIGN").snapshot();
+                assertThat(snapshot).containsEntry("pools", 1).containsEntry("poolsClosed", true)
+                        .containsEntry("activeCalls", 0).containsEntry("wrappedConsumers", campaignConsumers);
+                verifyWorkerTiming(snapshot, targets, true);
+                report.put("campaignWorkerDbTiming", snapshot);
+            }
         } catch (Exception | AssertionError failure) {
             primaryFailure = failure;
+            var campaignTiming = timings.get("CAMPAIGN");
+            if (campaignWorkerDbTiming && campaignTiming != null) {
+                recordFailedCampaignDbTiming(report, campaignTiming, failure);
+            }
             captureFailure(failure, ApiFailureWindow.Stop.INFRA_FAILURE, null);
             report.put("result", "FAIL"); report.put("failureType", failure.getClass().getSimpleName());
             throw failure;
@@ -423,22 +616,86 @@ class CampaignDeliveryPilotTest {
         }
     }
 
+    static void recordFailedCampaignDbTiming(Map<String, Object> report, DeliveryTiming timing, Throwable primary) {
+        try {
+            report.put("campaignWorkerDbTiming", timing.snapshot());
+        } catch (RuntimeException diagnosticFailure) {
+            primary.addSuppressed(diagnosticFailure);
+            report.put("campaignWorkerDbTimingError", diagnosticFailure.getClass().getSimpleName());
+        }
+    }
+
+    private static BinlogFileIo binlogFileIo(MysqlEndpoint database) throws SQLException {
+        try (var connection = database.openRootConnection();
+             var statement = connection.createStatement();
+             var result = statement.executeQuery("""
+                     SELECT COUNT_MISC, SUM_TIMER_MISC
+                     FROM performance_schema.file_summary_by_event_name
+                     WHERE EVENT_NAME = 'wait/io/file/sql/binlog'
+                     """)) {
+            assertThat(result.next()).as("binlog file I/O row").isTrue();
+            return new BinlogFileIo(result.getLong(1), result.getLong(2));
+        }
+    }
+
+    private record BinlogFileIo(long miscOperations, long miscPicoseconds) { }
+
+    private record MysqlEndpoint(String jdbcUrl, String username, String password, String rootPassword) {
+        private static MysqlEndpoint forLoopback() {
+            int port = Integer.parseInt(requiredEnvironment("NOTIFICATION_PILOT_MYSQL_PORT"));
+            if (port < 1024 || port > 65535) throw new IllegalArgumentException("Expected a loopback MySQL tunnel port");
+            String url = "jdbc:mysql://127.0.0.1:" + port + "/notification_lab"
+                    + "?connectTimeout=3000&socketTimeout=60000&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true";
+            return new MysqlEndpoint(url, "notification_test", requiredEnvironment("NOTIFICATION_PILOT_MYSQL_PASSWORD"),
+                    requiredEnvironment("NOTIFICATION_PILOT_MYSQL_ROOT_PASSWORD"));
+        }
+
+        private static String requiredEnvironment(String name) {
+            String value = System.getenv(name);
+            if (value == null || value.isBlank()) throw new IllegalArgumentException("Missing " + name);
+            return value;
+        }
+
+        private void requireEmptySchema() throws SQLException {
+            try (var connection = DriverManager.getConnection(jdbcUrl, username, password);
+                 var statement = connection.createStatement();
+                 var result = statement.executeQuery("""
+                         SELECT VERSION(), COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()
+                         """)) {
+                assertThat(result.next()).isTrue();
+                assertThat(result.getString(1)).startsWith("8.4.8");
+                assertThat(result.getLong(2)).as("tunneled test schema must start empty").isZero();
+            }
+        }
+
+        private Connection openRootConnection() throws SQLException {
+            return DriverManager.getConnection(jdbcUrl, "root", rootPassword);
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private void verifyTiming(DeliveryTiming timing, long expectedJobs, OffsetCommitPolicy.Mode mode) {
-        var phases = (Map<String, Map<String, Map<String, Object>>>) timing.snapshot().get("phases");
-        for (String phase : List.of("WORKER_INITIAL", "WORKER_ADMITTED", "WORKER_COMPLETE")) {
-            long calls = ((Number) phases.get(phase).get("STORE_CALL").get("count")).longValue();
-            // A quota pause can retry its read-only initial check without another provider attempt.
-            if (mode == OffsetCommitPolicy.Mode.COUNT_TIME && phase.equals("WORKER_INITIAL")) assertThat(calls).isGreaterThanOrEqualTo(expectedJobs);
-            else assertThat(calls).as(phase + "/STORE_CALL").isEqualTo(expectedJobs);
-            for (String part : List.of("ACQUIRE", "COMMIT")) assertThat(phases.get(phase).get(part).get("count")).as(phase + "/" + part).isEqualTo(calls);
-            assertThat(phases.get(phase).get("ROLLBACK").get("count")).isEqualTo(0L);
-        }
+        var snapshot = timing.snapshot();
+        verifyWorkerTiming(snapshot, expectedJobs, mode == OffsetCommitPolicy.Mode.COUNT_TIME);
+        var phases = (Map<String, Map<String, Map<String, Object>>>) snapshot.get("phases");
         assertThat(phases.get("OUTBOX_PUBLISHED").get("EXECUTE").get("count")).isEqualTo(expectedJobs);
         long commits = ((Number) phases.get("CONSUMER").get("COMMIT_SYNC").get("count")).longValue();
         if (mode == OffsetCommitPolicy.Mode.RECORD) assertThat(commits).isGreaterThanOrEqualTo(expectedJobs);
         else assertThat(commits).as("COUNT_TIME actually reduces synchronous calls").isPositive().isLessThan(expectedJobs);
         assertThat(phases.get("CONSUMER").get("COMMIT_ASYNC_SUBMIT").get("count")).isEqualTo(0L);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void verifyWorkerTiming(Map<String, Object> snapshot, long expectedJobs, boolean allowInitialRepeat) {
+        var phases = (Map<String, Map<String, Map<String, Object>>>) snapshot.get("phases");
+        for (String phase : List.of("WORKER_INITIAL", "WORKER_ADMITTED", "WORKER_COMPLETE")) {
+            long calls = ((Number) phases.get(phase).get("STORE_CALL").get("count")).longValue();
+            // A quota pause can retry its read-only initial check without another provider attempt.
+            if (allowInitialRepeat && phase.equals("WORKER_INITIAL")) assertThat(calls).isGreaterThanOrEqualTo(expectedJobs);
+            else assertThat(calls).as(phase + "/STORE_CALL").isEqualTo(expectedJobs);
+            for (String part : List.of("ACQUIRE", "COMMIT")) assertThat(phases.get(phase).get(part).get("count")).as(phase + "/" + part).isEqualTo(calls);
+            assertThat(phases.get(phase).get("ROLLBACK").get("count")).isEqualTo(0L);
+        }
     }
 
     private Map<String, Object> stageTimings(ConfigurableApplicationContext app) {
@@ -456,12 +713,14 @@ class CampaignDeliveryPilotTest {
         return result;
     }
 
-    private ConfigurableApplicationContext application(MySQLContainer<?> mysql, KafkaContainer kafka,
+    private ConfigurableApplicationContext application(MysqlEndpoint database, KafkaContainer kafka,
                                                        GenericContainer<?> redis, String lane, boolean live) {
         var builder = new SpringApplicationBuilder(NotificationLabApplication.class)
                 .web(live ? WebApplicationType.SERVLET : WebApplicationType.NONE);
         ApiRequestTiming api = live && lane.equals("REALTIME") && Boolean.getBoolean("campaign.delivery.apiTiming")
-                ? new ApiRequestTiming(maxProbes, Boolean.getBoolean("campaign.delivery.connectionCalls")) : null;
+                ? commitOnlyTrace ? ApiRequestTiming.forCommitTrace(maxProbes)
+                        : new ApiRequestTiming(maxProbes, Boolean.getBoolean("campaign.delivery.connectionCalls"))
+                : null;
         if (api != null) {
             apiRequestTiming = api;
             builder.sources(ApiRequestTiming.Wiring.class)
@@ -472,17 +731,19 @@ class CampaignDeliveryPilotTest {
             builder.sources(ApiFailurePilotSupport.Wiring.class)
                     .initializers(context -> context.getBeanFactory().registerSingleton("apiFailureSupport", failure));
         }
-        if (live && (Boolean.getBoolean("campaign.delivery.fineTiming") || failure != null)) {
+        boolean observeCampaignWorkerDb = campaignWorkerDbTiming && lane.equals("CAMPAIGN");
+        if (live && (Boolean.getBoolean("campaign.delivery.fineTiming") || observeCampaignWorkerDb || failure != null || api != null)) {
             DeliveryTiming.ApiObserver observer = failure != null ? failure.window : api == null ? null : api.observer();
             if (api != null && Boolean.getBoolean("campaign.delivery.dbObservation")) {
                 try {
-                    apiDbObservation = ApiDbObservation.connect(DriverManager.getConnection(mysql.getJdbcUrl(), "root", mysql.getPassword()),
+                    apiDbObservation = ApiDbObservation.connect(database.openRootConnection(),
                             api.observer(), api::currentWindow, Boolean.parseBoolean(System.getProperty("campaign.delivery.dbObserveEnabled", "true")),
-                            Long.getLong("campaign.delivery.dbMinCallMillis", 0));
+                            Long.getLong("campaign.delivery.dbMinCallMillis", 0), maxProbes, groupingDbObservation);
                     observer = apiDbObservation;
                 } catch (Exception setupFailure) { throw new IllegalStateException("DB observation setup failed", setupFailure); }
             }
-            var timing = failure == null ? new DeliveryTiming(observer) : new DeliveryTiming(observer, failure::dataSource);
+            var timing = observeCampaignWorkerDb ? DeliveryTiming.forCampaignClaims()
+                    : failure == null ? new DeliveryTiming(observer) : new DeliveryTiming(observer, failure::dataSource);
             timings.put(lane, timing);
             builder.sources(DeliveryTiming.Wiring.class)
                     .initializers(context -> context.getBeanFactory().registerSingleton("deliveryTiming", timing));
@@ -494,27 +755,32 @@ class CampaignDeliveryPilotTest {
                         "--server.port=0", "--app.provider.mode=HTTP", "--app.provider.http.base-url=" + (mockUrl == null ? "http://127.0.0.1:18081" : mockUrl),
                         "--app.provider.http.max-connections=3", "--app.worker.consumers=" + (lane.equals("CAMPAIGN") ? campaignConsumers : 3), "--app.worker.max-active=" + (lane.equals("CAMPAIGN") ? campaignConsumers : 3),
                         "--app.worker.queue-capacity=0", "--app.campaign.batch.enabled=" + !live,
+                        "--app.campaign.batch.grouped-outbox=" + groupedOutbox,
                         "--app.async.relay.publish-batch-size=" + (lane.equals("CAMPAIGN") ? Integer.getInteger("campaign.delivery.publishBatchSize", 1) : 1),
                         "--app.campaign.batch.chunk-size=100", "--app.async.relay-enabled=" + (live && !(lane.equals("CAMPAIGN") && relayInstances > 0)), "--app.async.worker-enabled=" + live,
                         "--app.traffic.split-enabled=true", "--app.traffic.lane=" + lane,
-                        "--app.traffic.campaign-rate=200", "--app.traffic.campaign-burst=20",
+                        "--app.traffic.campaign-rate=" + campaignRate, "--app.traffic.campaign-burst=" + CAMPAIGN_BURST,
                         "--app.rate-limit.transient-recovery-enabled=" + Boolean.getBoolean("campaign.delivery.transientQuotaRecovery"),
                         "--app.rate-limit.client-enabled=true", "--app.rate-limit.pause-enabled=true", "--app.rate-limit.max-connections=3",
-                        "--app.rate-limit.rate-per-second=1000", "--app.rate-limit.burst=100",
+                        "--app.rate-limit.rate-per-second=" + totalRate(), "--app.rate-limit.burst=" + TOTAL_BURST,
                         "--app.rate-limit.port=" + redis.getMappedPort(6379), "--app.rate-limit.key=" + quotaKey,
-                        "--spring.datasource.url=" + mysql.getJdbcUrl(), "--spring.datasource.username=" + mysql.getUsername(),
-                        "--spring.datasource.password=" + mysql.getPassword(), "--spring.datasource.hikari.maximum-pool-size=4",
+                        "--spring.datasource.url=" + database.jdbcUrl(), "--spring.datasource.username=" + database.username(),
+                        "--spring.datasource.password=" + database.password(), "--spring.datasource.hikari.maximum-pool-size=4",
                         "--spring.kafka.bootstrap-servers=" + kafka.getBootstrapServers(),
                         "--logging.level.root=WARN", "--spring.main.banner-mode=off",
                         "--notification.test.offset.mode=" + (lane.equals("CAMPAIGN") && Boolean.getBoolean("campaign.delivery.offsetComparison")
                                 ? System.getProperty("campaign.delivery.offsetMode", "RECORD") : "RECORD")));
-        if (partitionComparison) arguments.addAll(List.of("--app.rate-limit.transient-recovery-max-records=12",
+        if (usesPreparedPartitions()) arguments.addAll(List.of("--app.rate-limit.transient-recovery-max-records=12",
                 "--app.async.topic=" + PARTITION_TOPIC, "--app.async.retry-topic=" + PARTITION_RETRY,
                 "--app.async.dead-letter-topic=" + PARTITION_DLQ, "--app.async.group=partition-pilot-worker"));
         if (compressionComparison || windowComparison) arguments.addAll(List.of("--app.rate-limit.transient-recovery-max-records=12",
                 "--spring.kafka.producer.compression-type=" + (lane.equals("CAMPAIGN") ? campaignCompression : "none"),
                 "--spring.kafka.producer.properties.linger.ms=0", "--spring.kafka.producer.batch-size=16384"));
         if (windowComparison) arguments.add("--app.async.relay.submission-window-size=" + (lane.equals("CAMPAIGN") ? campaignWindow : 1));
+        if (live && lane.equals("CAMPAIGN") && completionBatchSize != null) {
+            builder.profiles("campaign-flexible");
+            arguments.add("--app.worker.campaign-completion-batch-enabled=" + (completionBatchSize == 5));
+        }
         return builder.run(arguments.toArray(String[]::new));
     }
 
@@ -536,7 +802,7 @@ class CampaignDeliveryPilotTest {
             if (failureSupport != null) failureSupport.window.complete(response.statusCode(), clientMillis);
             assertThat(response.statusCode()).isEqualTo(202);
             if (capture != null) apiRequestTiming.complete(capture, clientMillis, response.statusCode());
-            probes.add(new Probe(mapper.readTree(response.body()).path("notificationId").asText(), clientMillis));
+            probes.add(new Probe(mapper.readTree(response.body()).path("notificationId").asText(), clientMillis, start));
         } catch (Exception | AssertionError failure) {
             captureFailure(failure, ApiFailurePilotSupport.classify(failure), app); throw failure;
         } finally {
@@ -558,17 +824,24 @@ class CampaignDeliveryPilotTest {
         return failureSupport.directory();
     }
 
-    private void reconcile(JdbcTemplate jdbc, int targets, Audit audit, MockPushEndpoint mock) {
+    private void reconcile(JdbcTemplate jdbc, int targets, int campaignRecords, Audit audit, MockPushEndpoint mock) {
         int total = targets + probes.size();
-        for (String table : List.of("notification", "delivery_task", "outbox_event", "delivery_attempt")) {
+        for (String table : List.of("notification", "delivery_task", "delivery_attempt")) {
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Long.class)).as(table).isEqualTo(total);
         }
+        long publications = campaignRecords + probes.size();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_event", Long.class)).isEqualTo(publications);
         assertThat(accepted(jdbc, "CAMPAIGN")).isEqualTo(targets);
         assertThat(accepted(jdbc, "REALTIME")).isEqualTo(probes.size());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM campaign_target", Long.class)).isEqualTo(targets);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM delivery_task WHERE attempt_count=1", Long.class)).isEqualTo(total);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM delivery_attempt WHERE attempt_no=1 AND outcome='PROVIDER_ACCEPTED'", Long.class)).isEqualTo(total);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox_event WHERE status='PUBLISHED' AND event_type='NOTIFICATION_REQUESTED'", Long.class)).isEqualTo(total);
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM outbox_event WHERE status='PUBLISHED' AND traffic_class='CAMPAIGN' AND event_type=?
+                """, Long.class, groupedOutbox ? CampaignChunk.EVENT_TYPE : "NOTIFICATION_REQUESTED")).isEqualTo(campaignRecords);
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM outbox_event WHERE status='PUBLISHED' AND traffic_class='REALTIME' AND event_type='NOTIFICATION_REQUESTED'
+                """, Long.class)).isEqualTo(probes.size());
         await().atMost(Duration.ofSeconds(5)).until(() -> audit.count() == total);
         assertThat(audit.invalid).isZero(); assertThat(audit.duplicates).isZero();
         assertThat(audit.campaignSeen.cardinality()).isEqualTo(targets);
@@ -584,8 +857,9 @@ class CampaignDeliveryPilotTest {
         if (apiRequestTiming != null) {
             assertThat(apiRequestTiming.snapshot()).containsEntry("completed", probes.size()).containsEntry("pending", false);
             if (apiDbObservation != null) {
-                assertThat(apiDbObservation.snapshot()).containsEntry("errors", 0).containsEntry("openRequests", 0);
-                assertThat((List<?>) apiDbObservation.snapshot().get("rows")).hasSize(probes.size());
+                var observation = apiDbObservation.snapshot();
+                assertThat(observation).containsEntry("errors", 0).containsEntry("openRequests", 0);
+                assertThat((List<?>) observation.get("rows")).hasSize(probes.size());
             }
         }
     }
@@ -609,6 +883,7 @@ class CampaignDeliveryPilotTest {
             result.put(entry.getKey(), gauges);
             result.put(entry.getKey() + "State", CampaignDeliveryDiagnostics.application(entry.getValue()));
         }
+        if (mysql == null) return result;
         var memory = mysql.execInContainer("cat", "/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory.events", "/sys/fs/cgroup/cpu.stat");
         assertThat(memory.getExitCode()).isZero();
         String[] parts = memory.getStdout().strip().split("\\R", 2);
@@ -618,6 +893,10 @@ class CampaignDeliveryPilotTest {
     }
 
     private Map<String, Object> latency(JdbcTemplate jdbc, String condition, int expected) {
+        return latency(jdbc, condition, expected, null);
+    }
+
+    private Map<String, Object> latency(JdbcTemplate jdbc, String condition, int expected, Map<String, Double> byNotification) {
         // Fixed-size primitive storage and at most 1,000 JDBC rows; no full result object graph.
         double[] values = new double[expected];
         int count = 0;
@@ -635,6 +914,7 @@ class CampaignDeliveryPilotTest {
                 assertThat(Double.isFinite(value) && value >= 0).isTrue();
                 values[count++] = value;
                 after = (String) row.get("notification_id");
+                if (byNotification != null) byNotification.put(after, value);
             }
         }
         assertThat(count).isEqualTo(expected).isPositive();
@@ -649,7 +929,8 @@ class CampaignDeliveryPilotTest {
                 SELECT /*+ NO_BNL(n, t, o, a) */ c.target_ordinal, c.notification_id, c.task_id, c.event_id,
                        n.recipient_id, n.status, n.traffic_class, t.notification_id AS task_notification,
                        t.target_id, t.attempt_count, o.notification_id AS event_notification,
-                       o.payload->>'$.taskId' AS payload_task, o.status AS event_status,
+                       o.payload->>'$.taskId' AS payload_task, o.status AS event_status, o.event_type,
+                       o.payload->>'$.firstOrdinal' AS first_ordinal, o.payload->>'$.targetCount' AS chunk_size,
                        a.outcome, a.completed_at
                 FROM (SELECT target_ordinal, notification_id, task_id, event_id FROM campaign_target
                       WHERE campaign_id=? AND target_ordinal>? ORDER BY target_ordinal LIMIT 1000) c
@@ -674,12 +955,22 @@ class CampaignDeliveryPilotTest {
                 var ids = CampaignTargetIds.of(campaignId, ordinal);
                 assertThat(row.get("notification_id")).isEqualTo(ids.notificationId().toString());
                 assertThat(row.get("task_id")).isEqualTo(ids.taskId().toString());
-                assertThat(row.get("event_id")).isEqualTo(ids.eventId().toString());
                 assertThat(row.get("recipient_id")).isEqualTo("synthetic-v1-" + ordinal);
                 assertThat((byte[]) row.get("target_id")).isEqualTo(("synthetic-v1-" + ordinal).getBytes(StandardCharsets.UTF_8));
                 assertThat(row.get("task_notification")).isEqualTo(row.get("notification_id"));
-                assertThat(row.get("event_notification")).isEqualTo(row.get("notification_id"));
-                assertThat(row.get("payload_task")).isEqualTo(row.get("task_id"));
+                if (groupedOutbox) {
+                    int first = ((ordinal - 1) / CampaignChunk.SIZE) * CampaignChunk.SIZE + 1;
+                    var chunk = new CampaignChunk(campaignId, first, Math.min(CampaignChunk.SIZE, targets - first + 1));
+                    assertThat(row.get("event_id")).isEqualTo(chunk.eventId().toString());
+                    assertThat(row.get("event_type")).isEqualTo(CampaignChunk.EVENT_TYPE);
+                    assertThat(row.get("event_notification")).isNull();
+                    assertThat(row.get("first_ordinal")).isEqualTo(Integer.toString(first));
+                    assertThat(row.get("chunk_size")).isEqualTo(Integer.toString(chunk.targetCount()));
+                } else {
+                    assertThat(row.get("event_id")).isEqualTo(ids.eventId().toString());
+                    assertThat(row.get("event_notification")).isEqualTo(row.get("notification_id"));
+                    assertThat(row.get("payload_task")).isEqualTo(row.get("task_id"));
+                }
                 assertThat(row.get("traffic_class")).isEqualTo("CAMPAIGN");
                 assertThat(row.get("status")).isEqualTo("PROVIDER_ACCEPTED");
                 assertThat(row.get("event_status")).isEqualTo("PUBLISHED");
@@ -797,11 +1088,17 @@ class CampaignDeliveryPilotTest {
         }
         await().atMost(Duration.ofSeconds(20)).until(() -> {
             var partitions = app.getBean(KafkaListenerEndpointRegistry.class).getListenerContainer("notification-worker").getAssignedPartitions();
-            int expected = partitionComparison && "CAMPAIGN".equals(app.getEnvironment().getProperty("app.traffic.lane"))
-                    ? campaignPartitions * 2 : 6;
+            int expected = "CAMPAIGN".equals(app.getEnvironment().getProperty("app.traffic.lane")) ? campaignListenerPartitionCount() : 6;
             return partitions != null && partitions.size() == expected;
         });
     }
+
+    private boolean usesPreparedPartitions() { return partitionComparison || groupedPartitionComparison; }
+
+    private int totalRate() { return REALTIME_RATE + campaignRate; }
+
+    private int campaignListenerPartitionCount() { return campaignPartitions + (groupedPartitionComparison ? 3 : campaignPartitions); }
+
     private void preparePartitionTopics(KafkaContainer kafka) throws Exception {
         try (var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers(),
                 "default.api.timeout.ms", 10000, "request.timeout.ms", 5000))) {
@@ -810,7 +1107,7 @@ class CampaignDeliveryPilotTest {
                 String suffix = lane.equals("CAMPAIGN") ? ".campaign" : "";
                 int count = lane.equals("CAMPAIGN") ? campaignPartitions : 3;
                 topics.add(new NewTopic(PARTITION_TOPIC + suffix, count, (short) 1));
-                topics.add(new NewTopic(PARTITION_RETRY + suffix, count, (short) 1));
+                topics.add(new NewTopic(PARTITION_RETRY + suffix, groupedPartitionComparison ? 3 : count, (short) 1));
                 topics.add(new NewTopic(PARTITION_DLQ + suffix, 3, (short) 1));
             }
             admin.createTopics(topics).all().get(10, TimeUnit.SECONDS);
@@ -832,17 +1129,35 @@ class CampaignDeliveryPilotTest {
         var routing = app.getBean(TrafficRouting.class);
         var topics = admin.describeTopics(List.of(routing.topic(), routing.retryTopic(), routing.deadLetterTopic())).allTopicNames().get(5, TimeUnit.SECONDS);
         assertThat(topics.get(routing.topic()).partitions()).hasSize(expected);
-        assertThat(topics.get(routing.retryTopic()).partitions()).hasSize(expected);
+        int expectedRetry = groupedPartitionComparison ? 3 : expected;
+        assertThat(topics.get(routing.retryTopic()).partitions()).hasSize(expectedRetry);
         assertThat(topics.get(routing.deadLetterTopic()).partitions()).hasSize(3);
-        var listener = (org.springframework.kafka.listener.ConcurrentMessageListenerContainer<?, ?>) app.getBean(KafkaListenerEndpointRegistry.class)
+        var listener = (ConcurrentMessageListenerContainer<?, ?>) app.getBean(KafkaListenerEndpointRegistry.class)
                 .getListenerContainer("notification-worker");
+        int consumers = listener.getConcurrency();
+        var requestCounts = expectedAssignmentCounts(expected, consumers);
+        var retryCounts = expectedAssignmentCounts(expectedRetry, consumers);
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+            assertThat(assignedCounts(listener, routing.topic())).isEqualTo(requestCounts);
+            assertThat(assignedCounts(listener, routing.retryTopic())).isEqualTo(retryCounts);
+        });
         var perChild = listener.getContainers().stream().map(child -> child.getAssignedPartitions().size()).sorted().toList();
-        assertThat(perChild).containsExactly(expected * 2 / 3, expected * 2 / 3, expected * 2 / 3);
         int capacity = app.getBean(dev.jinhyeon.notificationlab.worker.WorkerPauseErrorHandler.class).transientRecordLimit();
         assertThat(capacity).isEqualTo(12);
         return Map.of("requestedPartitions", topics.get(routing.topic()).partitions().size(),
-                "retryPartitions", topics.get(routing.retryTopic()).partitions().size(), "deadLetterPartitions", 3,
-                "assignedPerConsumer", perChild, "recoveryCapacity", capacity);
+                "retryPartitions", expectedRetry, "deadLetterPartitions", 3, "requestedPerConsumer", requestCounts,
+                "retryPerConsumer", retryCounts, "assignedPerConsumer", perChild, "recoveryCapacity", capacity);
+    }
+
+    private List<Integer> assignedCounts(ConcurrentMessageListenerContainer<?, ?> listener, String topic) {
+        return listener.getContainers().stream().map(child -> child.getAssignedPartitions()).filter(Objects::nonNull)
+                .map(partitions -> (int) partitions.stream().filter(partition -> partition.topic().equals(topic)).count())
+                .sorted().toList();
+    }
+
+    private List<Integer> expectedAssignmentCounts(int partitions, int consumers) {
+        return IntStream.range(0, consumers).map(index -> partitions / consumers + (index < partitions % consumers ? 1 : 0))
+                .sorted().boxed().toList();
     }
 
     private List<Map<String, Object>> offsets(Admin admin, ConfigurableApplicationContext app) throws Exception {
@@ -872,7 +1187,7 @@ class CampaignDeliveryPilotTest {
         cmd.getHostConfig().withMemory(mib * 1024 * 1024).withNanoCPUs(cpus * 1_000_000_000L)
                 .withPortBindings(Arrays.stream(cmd.getExposedPorts()).map(port -> new PortBinding(Ports.Binding.bindIpAndPort("127.0.0.1", 0), port)).toList());
     }
-    private record Probe(String id, double apiMillis) { }
+    private record Probe(String id, double apiMillis, long startedNanos) { }
 
     static class Audit {
         private final ObjectMapper mapper = new ObjectMapper();
